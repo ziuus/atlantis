@@ -1950,7 +1950,7 @@ impl IslandWidget {
 
     pub fn save_config(&self) {
         let home = std::env::var("HOME").unwrap_or_default();
-        let dir = format!("{}/.config/liquid-glass", home);
+        let dir = format!("{}/.config/atlantis", home);
         let _ = std::fs::create_dir_all(&dir);
         let conf_path = format!("{dir}/config.json");
         let mut root_val = std::fs::read_to_string(&conf_path)
@@ -4319,7 +4319,7 @@ impl IslandWidget {
                 } else {
                     "App BG: Glass"
                 };
-                let ab_cx = cx + island_w * 0.5 - 70.0;
+                let ab_cx = cx + island_w * 0.5 - 134.0;
                 let ab_cy = island_top + 22.0;
                 let ab_hw = 44.0;
                 let dnd_cx = ab_cx - 72.0;
@@ -5413,7 +5413,7 @@ impl IslandWidget {
                 self.set_mode(return_mode);
             }
             IslandMode::ControlCenter => {
-                let ab_cx = island_cx + island_w * 0.5 - 70.0;
+                let ab_cx = island_cx + island_w * 0.5 - 134.0;
                 let ab_cy = island_top + 22.0;
                 let dnd_cx = ab_cx - 72.0;
                 let eco_cx = dnd_cx - 52.0;

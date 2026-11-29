@@ -790,7 +790,207 @@ fn drain_config_inotify(fd: i32) -> bool {
     reload_relevant
 }
 
+fn atlantis_config_path() -> std::path::PathBuf {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let primary = std::path::PathBuf::from(&home).join(".config/atlantis/config.json");
+    if primary.exists() {
+        return primary;
+    }
+    let legacy = std::path::PathBuf::from(&home).join(".config/liquid-glass/config.json");
+    if legacy.exists() {
+        return legacy;
+    }
+    primary
+}
+
+fn send_fifo_cmd(cmd: &str) -> bool {
+    use std::io::Write;
+    let path = if std::path::Path::new("/tmp/liquid_island.fifo").exists() {
+        "/tmp/liquid_island.fifo"
+    } else if std::path::Path::new("/tmp/atlantis.fifo").exists() {
+        "/tmp/atlantis.fifo"
+    } else {
+        return false;
+    };
+    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(path) {
+        return writeln!(f, "{}", cmd).is_ok();
+    }
+    false
+}
+
+fn update_config_json(mutator: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>)) {
+    let path = atlantis_config_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut root = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if let Some(obj) = root.as_object_mut() {
+        mutator(obj);
+        if let Ok(formatted) = serde_json::to_string_pretty(&root) {
+            let _ = std::fs::write(&path, formatted);
+        }
+    }
+}
+
+fn print_cli_help() {
+    println!(
+        "atlantis {} — Liquid Glass Wayland Desktop Shell\n\n\
+         USAGE:\n  \
+           atlantis                       Start the desktop shell\n  \
+           atlantis <COMMAND> [ARGS]\n\n\
+         COMMANDS:\n  \
+           -V, --version, version         Print version and build info\n  \
+           -h, --help, help               Show this help message\n  \
+           status                         Show service & config status\n  \
+           eco <on|off|toggle>            Control power-save / eco mode\n  \
+           power-mode <on|off|toggle>     Alias for eco\n  \
+           theme <auto|dark|light>        Set theme mode\n  \
+           style <liquid|frost|obsidian>  Set glass style mode\n  \
+           color <bw|slate|ocean|...|#hex> Set color theme or accent\n  \
+           toggle | show | hide           Toggle/show/hide Dynamic Island\n  \
+           launcher | clock | todo | dock Toggle widget panels\n  \
+           notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
+           reload                         Reload config.json\n  \
+           restart                        Restart atlantis.service",
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
+fn handle_cli_if_present() -> Option<i32> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        return None;
+    }
+    let cmd = args[0].as_str();
+    let arg = args.get(1).map(|s| s.as_str()).unwrap_or("");
+    match cmd {
+        "-V" | "--version" | "version" => {
+            println!("atlantis {}", env!("CARGO_PKG_VERSION"));
+            Some(0)
+        }
+        "-h" | "--help" | "help" => {
+            print_cli_help();
+            Some(0)
+        }
+        "status" => {
+            let active = std::process::Command::new("systemctl")
+                .args(["--user", "is-active", "atlantis.service"])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_else(|_| "unknown".into());
+            let cfg_path = atlantis_config_path();
+            let cfg: serde_json::Value = std::fs::read_to_string(&cfg_path)
+                .ok()
+                .and_then(|c| serde_json::from_str(&c).ok())
+                .unwrap_or_else(|| serde_json::json!({}));
+            let eco = cfg
+                .get("power_save")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let pure_bw = cfg.get("pure_bw").and_then(|v| v.as_bool()).unwrap_or(true);
+            let theme = cfg.get("theme_mode").and_then(|v| v.as_u64()).unwrap_or(0);
+            let style = cfg
+                .get("style_mode")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(2.0);
+            println!(
+                "atlantis {} | service: {} | power_save: {} | pure_bw: {} | theme_mode: {} | style_mode: {}\nconfig: {}",
+                env!("CARGO_PKG_VERSION"),
+                active,
+                eco,
+                pure_bw,
+                theme,
+                style,
+                cfg_path.display()
+            );
+            Some(0)
+        }
+        "eco" | "power-mode" | "power_mode" | "power_save" => {
+            let next = match arg {
+                "on" | "true" | "1" | "enable" => Some(true),
+                "off" | "false" | "0" | "disable" => Some(false),
+                "toggle" | "" => None,
+                _ => {
+                    eprintln!("Usage: atlantis {} <on|off|toggle>", cmd);
+                    return Some(2);
+                }
+            };
+            let mut resulting = false;
+            update_config_json(|obj| {
+                let cur = obj
+                    .get("power_save")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                resulting = next.unwrap_or(!cur);
+                obj.insert("power_save".into(), serde_json::json!(resulting));
+            });
+            let fifo_msg = if resulting { "eco on" } else { "eco off" };
+            let live = send_fifo_cmd(fifo_msg);
+            println!(
+                "power_save: {} ({})",
+                if resulting { "ON (Eco)" } else { "OFF (Full)" },
+                if live {
+                    "applied live"
+                } else {
+                    "saved to config"
+                }
+            );
+            Some(0)
+        }
+        "color" => {
+            if arg.is_empty() {
+                eprintln!(
+                    "Usage: atlantis color <bw|slate|ocean|purple|emerald|crimson|amber|#rrggbb>"
+                );
+                return Some(2);
+            }
+            update_config_json(|obj| {
+                if arg.starts_with('#') {
+                    obj.insert("pure_bw".into(), serde_json::json!(false));
+                    obj.insert("accent_color".into(), serde_json::json!(arg));
+                } else {
+                    obj.insert("color_theme".into(), serde_json::json!(arg));
+                }
+            });
+            let _ = send_fifo_cmd("reload");
+            println!("color updated to '{}'", arg);
+            Some(0)
+        }
+        "restart" => {
+            let st = std::process::Command::new("systemctl")
+                .args(["--user", "restart", "atlantis.service"])
+                .status();
+            match st {
+                Ok(s) if s.success() => {
+                    println!("atlantis.service restarted");
+                    Some(0)
+                }
+                _ => {
+                    eprintln!("Failed to restart atlantis.service");
+                    Some(1)
+                }
+            }
+        }
+        _ => {
+            let full = args.join(" ");
+            if send_fifo_cmd(&full) {
+                println!("sent: {}", full);
+                Some(0)
+            } else {
+                eprintln!("Unknown command or atlantis is not running: '{}'\nRun 'atlantis --help' for usage.", full);
+                Some(1)
+            }
+        }
+    }
+}
+
 fn main() {
+    if let Some(code) = handle_cli_if_present() {
+        std::process::exit(code);
+    }
     env_logger::init();
     log::info!("Starting unified liquid-shell (Phase 2 Shared GPU)...");
 
