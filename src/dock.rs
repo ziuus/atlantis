@@ -457,7 +457,12 @@ impl DockWidget {
 
     pub fn load_config(&mut self) {
         let home = std::env::var("HOME").unwrap_or_default();
-        let conf_path = format!("{}/.config/liquid-glass/config.json", home);
+        let conf_path =
+            if std::path::Path::new(&format!("{}/.config/atlantis/config.json", home)).exists() {
+                format!("{}/.config/atlantis/config.json", home)
+            } else {
+                format!("{}/.config/liquid-glass/config.json", home)
+            };
         if let Ok(content) = std::fs::read_to_string(&conf_path) {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
                 if let Some(d) = val.get("dock") {
@@ -507,7 +512,12 @@ impl DockWidget {
 
     pub fn save_config(&self) {
         let home = std::env::var("HOME").unwrap_or_default();
-        let conf_path = format!("{}/.config/liquid-glass/config.json", home);
+        let conf_path =
+            if std::path::Path::new(&format!("{}/.config/atlantis/config.json", home)).exists() {
+                format!("{}/.config/atlantis/config.json", home)
+            } else {
+                format!("{}/.config/liquid-glass/config.json", home)
+            };
         if let Ok(content) = std::fs::read_to_string(&conf_path) {
             if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&content) {
                 if let Some(dock_obj) = val.get_mut("dock").and_then(|d| d.as_object_mut()) {
