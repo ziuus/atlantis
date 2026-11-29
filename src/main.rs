@@ -867,7 +867,7 @@ fn handle_cli_if_present() -> Option<i32> {
     let cmd = args[0].as_str();
     let arg = args.get(1).map(|s| s.as_str()).unwrap_or("");
     match cmd {
-        "-V" | "--version" | "version" => {
+        "-v" | "-V" | "--version" | "version" => {
             println!("atlantis {}", env!("CARGO_PKG_VERSION"));
             Some(0)
         }
