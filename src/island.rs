@@ -788,8 +788,10 @@ impl IslandWidget {
             body: body.to_string(),
             timestamp: Instant::now(),
         };
+        self.notif_history
+            .retain(|n| !(n.app == data.app && n.summary == data.summary));
         self.notif_history.insert(0, data.clone());
-        self.notif_history.truncate(15);
+        self.notif_history.truncate(6);
         self.active_notif = Some(data);
         self.set_mode(IslandMode::Notification);
     }
@@ -2198,8 +2200,10 @@ impl IslandWidget {
                     self.save_config();
                 }
                 IslandIpcEvent::Notification(notif) => {
+                    self.notif_history
+                        .retain(|n| !(n.app == notif.app && n.summary == notif.summary));
                     self.notif_history.insert(0, notif.clone());
-                    self.notif_history.truncate(15);
+                    self.notif_history.truncate(6);
                     if !self.dnd_enabled {
                         self.active_notif = Some(notif);
                         self.set_mode(IslandMode::Notification);
@@ -3853,11 +3857,16 @@ impl IslandWidget {
                 );
             }
             IslandMode::Notifications => {
+                let hdr_title = if self.notif_history.is_empty() {
+                    "NOTIFICATIONS".to_string()
+                } else {
+                    format!("NOTIFICATIONS ({})", self.notif_history.len())
+                };
                 self.font.draw_text(
                     buf,
                     self.width,
                     self.height,
-                    "NOTIFICATIONS",
+                    &hdr_title,
                     cx - island_w * 0.5 + 32.0,
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION - 0.5,
@@ -3868,8 +3877,8 @@ impl IslandWidget {
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
                 let cur_ly = self.cursor_pos[1] * (self.height as f32);
 
-                // DND toggle pill
-                let dnd_x = cx + island_w * 0.5 - 172.0;
+                // DND toggle pill (shifted left of page dots)
+                let dnd_x = cx + island_w * 0.5 - 186.0;
                 let dnd_y = island_top + 22.0;
                 let dnd_bg = if self.dnd_enabled {
                     if is_light {
@@ -3911,7 +3920,7 @@ impl IslandWidget {
                 );
 
                 if !self.notif_history.is_empty() {
-                    let clr_x = cx + island_w * 0.5 - 114.0;
+                    let clr_x = cx + island_w * 0.5 - 124.0;
                     let clr_y = island_top + 22.0;
                     let clr_bg = if is_light {
                         [0, 0, 0, 16]
@@ -5358,7 +5367,7 @@ impl IslandWidget {
                 }
             }
             IslandMode::Notifications => {
-                let dnd_x = island_cx + island_w * 0.5 - 172.0;
+                let dnd_x = island_cx + island_w * 0.5 - 186.0;
                 let hdr_y = island_top + 22.0;
                 if (lx - dnd_x).abs() <= 30.0 && (ly - hdr_y).abs() <= 12.0 {
                     self.dnd_enabled = !self.dnd_enabled;
@@ -5366,9 +5375,10 @@ impl IslandWidget {
                     return;
                 }
                 if !self.notif_history.is_empty() {
-                    let clr_x = island_cx + island_w * 0.5 - 114.0;
+                    let clr_x = island_cx + island_w * 0.5 - 124.0;
                     if (lx - clr_x).abs() <= 24.0 && (ly - hdr_y).abs() <= 12.0 {
                         self.notif_history.clear();
+                        self.active_notif = None;
                         self.needs_redraw = true;
                         return;
                     }
@@ -6104,15 +6114,29 @@ class NotificationServer(dbus.service.Object):
         super().__init__(bus_name, '/org/freedesktop/Notifications')
         self._next_id = 1
 
+    @dbus.service.signal('org.freedesktop.Notifications', signature='uu')
+    def NotificationClosed(self, id, reason):
+        pass
+
     @dbus.service.method('org.freedesktop.Notifications', in_signature='susssasa{sv}i', out_signature='u')
     def Notify(self, app_name, replaces_id, app_icon, summary, body, actions, hints, timeout):
-        nid = self._next_id
-        self._next_id += 1
+        nid = int(replaces_id) if int(replaces_id) > 0 else self._next_id
+        if int(replaces_id) == 0:
+            self._next_id += 1
         raw_app = str(app_name).strip()
         if not raw_app:
             raw_app = "System"
         payload = json.dumps({"type": "notification", "app": raw_app, "summary": str(summary), "body": str(body)})
         q.put(payload)
+        expire_ms = int(timeout) if int(timeout) > 0 else 5000
+        expire_ms = max(1500, min(expire_ms, 15000))
+        def _expire():
+            try:
+                self.NotificationClosed(nid, 1)
+            except Exception:
+                pass
+            return False
+        GLib.timeout_add(expire_ms, _expire)
         return nid
 
     @dbus.service.method('org.freedesktop.Notifications', in_signature='', out_signature='ssss')
@@ -6125,7 +6149,10 @@ class NotificationServer(dbus.service.Object):
 
     @dbus.service.method('org.freedesktop.Notifications', in_signature='u', out_signature='')
     def CloseNotification(self, id):
-        pass
+        try:
+            self.NotificationClosed(int(id), 3)
+        except Exception:
+            pass
 
 try:
     server = NotificationServer(bus)

@@ -97,17 +97,17 @@ install_dependencies() {
     echo "==> Detecting system package manager for dependencies..."
     if command -v pacman &>/dev/null; then
         echo "==> Installing dependencies via pacman (Arch/Manjaro)..."
-        sudo pacman -S --needed --noconfirm rust wayland wayland-protocols libxkbcommon playerctl wireplumber brightnessctl btop
+        sudo pacman -S --needed --noconfirm rust git curl ffmpeg wayland wayland-protocols libxkbcommon playerctl wireplumber brightnessctl btop python python-dbus python-gobject
     elif command -v dnf &>/dev/null; then
         echo "==> Installing dependencies via dnf (Fedora)..."
-        sudo dnf install -y rust cargo wayland-devel wayland-protocols-devel libxkbcommon-devel playerctl wireplumber brightnessctl btop
+        sudo dnf install -y rust cargo git curl ffmpeg wayland-devel wayland-protocols-devel libxkbcommon-devel playerctl wireplumber brightnessctl btop python3 python3-dbus python3-gobject
     elif command -v apt-get &>/dev/null; then
         echo "==> Installing dependencies via apt (Debian/Ubuntu)..."
         sudo apt-get update
-        sudo apt-get install -y rustc cargo libwayland-dev wayland-protocols libxkbcommon-dev playerctl wireplumber brightnessctl btop
+        sudo apt-get install -y rustc cargo git curl ffmpeg libwayland-dev wayland-protocols libxkbcommon-dev playerctl wireplumber brightnessctl btop python3 python3-dbus python3-gi
     elif command -v xbps-install &>/dev/null; then
         echo "==> Installing dependencies via xbps (Void)..."
-        sudo xbps-install -Sy rust cargo wayland-devel wayland-protocols libxkbcommon-devel playerctl wireplumber brightnessctl btop
+        sudo xbps-install -Sy rust cargo git curl ffmpeg wayland-devel wayland-protocols libxkbcommon-devel playerctl wireplumber brightnessctl btop python3 python3-dbus python3-gobject
     else
         echo "==> Package manager not recognized. Please install manually:"
         echo "    Rust (cargo), wayland, wayland-protocols, libxkbcommon, playerctl, wireplumber, brightnessctl, btop"
@@ -219,6 +219,7 @@ After=graphical-session.target
 
 [Service]
 Type=simple
+KillMode=process
 ExecStart=$BIN_DIR/atlantis
 Restart=on-failure
 RestartSec=1

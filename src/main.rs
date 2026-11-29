@@ -854,7 +854,8 @@ fn print_cli_help() {
            launcher | clock | todo | dock Toggle widget panels\n  \
            notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
            reload                         Reload config.json\n  \
-           restart                        Restart atlantis.service",
+           restart                        Restart atlantis.service\n  \
+           update                         Pull latest from GitHub, rebuild & restart",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -958,6 +959,42 @@ fn handle_cli_if_present() -> Option<i32> {
             let _ = send_fifo_cmd("reload");
             println!("color updated to '{}'", arg);
             Some(0)
+        }
+        "update" => {
+            let home = std::env::var("HOME").unwrap_or_default();
+            let src_dir = std::env::var("ATLANTIS_SRC")
+                .map(std::path::PathBuf::from)
+                .ok()
+                .filter(|p| p.join("Cargo.toml").exists())
+                .or_else(|| {
+                    let dev = std::path::PathBuf::from(&home).join("Projects/atlantis");
+                    if dev.join(".git").exists() {
+                        Some(dev)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| {
+                    std::path::PathBuf::from(&home).join(".local/share/atlantis-src")
+                });
+            let script = format!(
+                "set -e; \
+                 if [ ! -d '{d}/.git' ]; then \
+                   mkdir -p '$(dirname '{d}')' && git clone --depth 1 https://github.com/ziuus/atlantis.git '{d}'; \
+                 fi; \
+                 cd '{d}' && git pull --ff-only && ./install.sh",
+                d = src_dir.display()
+            );
+            let st = std::process::Command::new("bash")
+                .args(["-c", &script])
+                .status();
+            match st {
+                Ok(s) if s.success() => Some(0),
+                _ => {
+                    eprintln!("Update failed. Try: curl -sSL https://raw.githubusercontent.com/ziuus/atlantis/master/install.sh | bash");
+                    Some(1)
+                }
+            }
         }
         "restart" => {
             let st = std::process::Command::new("systemctl")
