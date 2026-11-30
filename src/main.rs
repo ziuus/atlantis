@@ -548,6 +548,17 @@ impl ShellApp {
                     self.dock.pure_bw = bw;
                     self.launcher.pure_bw = bw;
                 }
+                if let Some(wp) = val.get("wallpaper") {
+                    if let Some(me) = wp.get("music_enabled").and_then(|v| v.as_bool()) {
+                        self.island.wp_music_enabled = me;
+                    }
+                    if let Some(mp) = wp.get("music_path").and_then(|v| v.as_str()) {
+                        self.island.wp_music_path = mp.to_string();
+                    }
+                    if let Some(v) = wp.get("volume").and_then(|v| v.as_u64()) {
+                        self.island.wp_volume = (v as u32).min(100);
+                    }
+                }
                 if let Some(b) = val
                     .get("blur_radius")
                     .or_else(|| val.get("blur"))
@@ -853,6 +864,11 @@ fn print_cli_help() {
            toggle | show | hide           Toggle/show/hide Dynamic Island\n  \
            launcher | clock | todo | dock Toggle widget panels\n  \
            notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
+           overview                       Open System Overview + workspace switcher\n  \
+           workspace <1..5>               Switch active workspace (alias: ws)\n  \
+           wallpaper <path>               Set image/GIF/video wallpaper (alias: wp)\n  \
+           wallpaper music <path|on|off|toggle>\n                                 Set or toggle custom wallpaper music\n  \
+           wallpaper volume <0..100>      Set & save persistent wallpaper volume\n  \
            reload                         Reload config.json\n  \
            restart                        Restart atlantis.service\n  \
            update                         Pull latest from GitHub, rebuild & restart",
@@ -958,6 +974,222 @@ fn handle_cli_if_present() -> Option<i32> {
             });
             let _ = send_fifo_cmd("reload");
             println!("color updated to '{}'", arg);
+            Some(0)
+        }
+        "overview" => {
+            if send_fifo_cmd("system") {
+                println!("opened overview");
+                Some(0)
+            } else {
+                eprintln!("atlantis is not running");
+                Some(1)
+            }
+        }
+        "workspace" | "ws" => {
+            if let Ok(ws) = arg.parse::<usize>() {
+                island::IslandWidget::switch_workspace(ws.clamp(1, 5));
+                println!("switched to workspace {}", ws.clamp(1, 5));
+                Some(0)
+            } else {
+                eprintln!("Usage: atlantis workspace <1..5>");
+                Some(2)
+            }
+        }
+        "wallpaper" | "wp" => {
+            let sub = args.get(1).map(|s| s.as_str()).unwrap_or("");
+            let sub2 = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            if sub.is_empty() {
+                eprintln!("Usage: atlantis wallpaper <path> | music <path|on|off|toggle> | volume <0..100>");
+                return Some(2);
+            }
+            if sub == "volume" || sub == "vol" {
+                let Ok(vol) = sub2.parse::<u32>() else {
+                    eprintln!("Usage: atlantis wallpaper volume <0..100>");
+                    return Some(2);
+                };
+                let vol = vol.min(100);
+                update_config_json(|obj| {
+                    let mut wp = obj
+                        .get("wallpaper")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    wp["volume"] = serde_json::json!(vol);
+                    obj.insert("wallpaper".into(), wp);
+                });
+                let _ = send_fifo_cmd("reload");
+                let sock_cmd = format!(
+                    "printf '{{\"command\":[\"set_property\",\"volume\",{}]}}\\n' | socat - /tmp/atlantis_wp_music.sock 2>/dev/null || true",
+                    vol
+                );
+                let _ = std::process::Command::new("bash")
+                    .args(["-c", &sock_cmd])
+                    .status();
+                println!("wallpaper volume: {}% (saved)", vol);
+                return Some(0);
+            }
+            if sub == "music" {
+                let mut enabled = false;
+                let mut mpath = String::new();
+                let mut vol = 35u32;
+                update_config_json(|obj| {
+                    let mut wp = obj
+                        .get("wallpaper")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    vol = wp.get("volume").and_then(|v| v.as_u64()).unwrap_or(35) as u32;
+                    mpath = wp
+                        .get("music_path")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    match sub2 {
+                        "on" => {
+                            enabled = true;
+                            wp["music_enabled"] = serde_json::json!(true);
+                        }
+                        "off" => {
+                            enabled = false;
+                            wp["music_enabled"] = serde_json::json!(false);
+                        }
+                        "toggle" | "" => {
+                            let cur = wp
+                                .get("music_enabled")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            enabled = !cur;
+                            wp["music_enabled"] = serde_json::json!(enabled);
+                        }
+                        path => {
+                            let abs = std::fs::canonicalize(path)
+                                .map(|p| p.to_string_lossy().to_string())
+                                .unwrap_or_else(|_| path.to_string());
+                            mpath = abs.clone();
+                            enabled = true;
+                            wp["music_path"] = serde_json::json!(abs);
+                            wp["music_enabled"] = serde_json::json!(true);
+                        }
+                    }
+                    obj.insert("wallpaper".into(), wp);
+                });
+                let _ = std::process::Command::new("pkill")
+                    .args(["-f", "/tmp/atlantis_wp_music.sock"])
+                    .status();
+                if enabled {
+                    if mpath.is_empty() {
+                        eprintln!(
+                            "No music_path set. Run: atlantis wallpaper music /path/to/audio.mp3"
+                        );
+                        return Some(1);
+                    }
+                    let vol_arg = format!("--volume={}", vol.min(100));
+                    let _ = std::process::Command::new("mpv")
+                        .args([
+                            "--no-video",
+                            "--loop-playlist=inf",
+                            "--really-quiet",
+                            "--input-ipc-server=/tmp/atlantis_wp_music.sock",
+                            &vol_arg,
+                            &mpath,
+                        ])
+                        .spawn();
+                }
+                let _ = send_fifo_cmd("reload");
+                println!(
+                    "wallpaper music: {} (vol {}%)",
+                    if enabled { "ON" } else { "OFF" },
+                    vol
+                );
+                return Some(0);
+            }
+            let abs = std::fs::canonicalize(sub)
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| sub.to_string());
+            let lower = abs.to_ascii_lowercase();
+            let is_video = [".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"]
+                .iter()
+                .any(|ext| lower.ends_with(ext));
+            let mut vol = 35u32;
+            let mut music_on = false;
+            update_config_json(|obj| {
+                let mut wp = obj
+                    .get("wallpaper")
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!({}));
+                vol = wp.get("volume").and_then(|v| v.as_u64()).unwrap_or(35) as u32;
+                music_on = wp
+                    .get("music_enabled")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                wp["path"] = serde_json::json!(abs);
+                if is_video
+                    && wp
+                        .get("music_path")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .is_empty()
+                {
+                    wp["music_path"] = serde_json::json!(abs);
+                }
+                obj.insert("wallpaper".into(), wp);
+            });
+            if is_video {
+                let has_mpvpaper = std::process::Command::new("which")
+                    .arg("mpvpaper")
+                    .output()
+                    .map(|o| o.status.success())
+                    .unwrap_or(false);
+                if has_mpvpaper {
+                    let _ = std::process::Command::new("pkill")
+                        .args(["-x", "mpvpaper"])
+                        .status();
+                    let opts =
+                        format!("--loop --no-audio --really-quiet --volume={}", vol.min(100));
+                    let _ = std::process::Command::new("mpvpaper")
+                        .args(["-o", &opts, "*", &abs])
+                        .spawn();
+                    println!("video wallpaper set via mpvpaper: {}", abs);
+                } else {
+                    let frame_path = "/tmp/atlantis_video_wp.png";
+                    let _ = std::process::Command::new("ffmpeg")
+                        .args(["-y", "-ss", "2", "-i", &abs, "-vframes", "1", frame_path])
+                        .status();
+                    let _ = std::process::Command::new("awww")
+                        .args(["img", frame_path, "--transition-type", "grow"])
+                        .status();
+                    println!(
+                        "video frame wallpaper applied via awww (install `mpvpaper` for live looping video): {}",
+                        abs
+                    );
+                }
+            } else {
+                let _ = std::process::Command::new("pkill")
+                    .args(["-x", "mpvpaper"])
+                    .status();
+                let st = std::process::Command::new("awww")
+                    .args([
+                        "img",
+                        &abs,
+                        "--transition-type",
+                        "grow",
+                        "--transition-fps",
+                        "60",
+                    ])
+                    .status()
+                    .or_else(|_| {
+                        std::process::Command::new("swww")
+                            .args(["img", &abs])
+                            .status()
+                    });
+                match st {
+                    Ok(s) if s.success() => println!("wallpaper set: {}", abs),
+                    _ => {
+                        eprintln!(
+                            "Failed to set wallpaper (is awww-daemon / swww-daemon running?)"
+                        );
+                        return Some(1);
+                    }
+                }
+            }
             Some(0)
         }
         "update" => {

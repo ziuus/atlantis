@@ -677,6 +677,9 @@ pub struct IslandWidget {
     pub accent_color: [u8; 3],
     /// When true, primary text uses exact #000 / #FFF.
     pub pure_bw: bool,
+    pub wp_music_enabled: bool,
+    pub wp_music_path: String,
+    pub wp_volume: u32,
     pub blur_radius: f32,
     pub anim_speed: f32,
     pub hover_to_expand: bool,
@@ -1286,6 +1289,9 @@ impl IslandWidget {
             theme_mode,
             accent_color: [18, 108, 224],
             pure_bw: true,
+            wp_music_enabled: false,
+            wp_music_path: String::new(),
+            wp_volume: 35,
             blur_radius,
             anim_speed,
             hover_to_expand,
@@ -1982,6 +1988,16 @@ impl IslandWidget {
             self.accent_color[2]
         ]);
         root_val["pure_bw"] = serde_json::json!(self.pure_bw);
+        let mut wp_obj = root_val
+            .get("wallpaper")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        wp_obj["music_enabled"] = serde_json::json!(self.wp_music_enabled);
+        if !self.wp_music_path.is_empty() {
+            wp_obj["music_path"] = serde_json::json!(self.wp_music_path);
+        }
+        wp_obj["volume"] = serde_json::json!(self.wp_volume);
+        root_val["wallpaper"] = wp_obj;
 
         // Island component section
         let mut island_obj = root_val
@@ -4450,7 +4466,7 @@ impl IslandWidget {
                 let toggles = [
                     ("Wi-Fi", self.sys_stats.wifi_enabled),
                     ("Bluetooth", self.sys_stats.bt_enabled),
-                    ("Output", false),
+                    ("BG Audio", self.wp_music_enabled),
                     (
                         if self.sys_stats.vol_muted {
                             "Muted"
@@ -5475,7 +5491,25 @@ impl IslandWidget {
                                     self.sys_stats.bt_enabled = !self.sys_stats.bt_enabled;
                                 }
                                 2 => {
-                                    self.toggle_audio_sink();
+                                    self.wp_music_enabled = !self.wp_music_enabled;
+                                    self.save_config();
+                                    let _ = Command::new("pkill")
+                                        .args(["-f", "/tmp/atlantis_wp_music.sock"])
+                                        .status();
+                                    if self.wp_music_enabled && !self.wp_music_path.is_empty() {
+                                        let vol_arg =
+                                            format!("--volume={}", self.wp_volume.min(100));
+                                        let _ = Command::new("mpv")
+                                            .args([
+                                                "--no-video",
+                                                "--loop-playlist=inf",
+                                                "--really-quiet",
+                                                "--input-ipc-server=/tmp/atlantis_wp_music.sock",
+                                                &vol_arg,
+                                                &self.wp_music_path,
+                                            ])
+                                            .spawn();
+                                    }
                                 }
                                 _ => {
                                     let _ = Command::new("wpctl")
