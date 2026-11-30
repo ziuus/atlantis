@@ -1196,7 +1196,7 @@ impl ClockWidget {
     }
 
     pub fn render_ui_overlay(&mut self, buf: &mut [u8]) {
-        let col_shadow = [0, 0, 0, 0];
+        let is_liquid = self.effective_style_mode() >= 1.5;
         let cx = self.current_cx();
         let t = self.size_spring.value.clamp(0.0, 1.0);
         let is_light = self.effective_is_light();
@@ -1214,6 +1214,8 @@ impl ClockWidget {
         if t < 0.35 {
             let comp_alpha = ((0.35 - t) / 0.35).clamp(0.0, 1.0);
             let alpha_u8 = (255.0 * comp_alpha) as u8;
+            let col_shadow =
+                crate::dock::DockWidget::optical_shadow(is_light, is_liquid, comp_alpha);
             let ink_col = if is_light {
                 if self.pure_bw {
                     [0, 0, 0, alpha_u8]
@@ -1428,16 +1430,61 @@ impl ClockWidget {
                 let box_alpha = (if !cfg.enabled { 0.45 } else { 1.0 }) * extra_fade;
                 let eff_exp = exp_alpha * box_alpha;
                 let eff_u8 = (255.0 * eff_exp) as u8;
-                let col_bp = [col_p[0], col_p[1], col_p[2], eff_u8];
-                let col_bsub = [col_sub[0], col_sub[1], col_sub[2], (230.0 * eff_exp) as u8];
+
+                // Per-tile local luminance ensures white ink over dark leaves and black ink
+                // over white clouds even inside the same split wallpaper.
+                let tile_light = if self.theme_mode == 0 {
+                    crate::dock::DockWidget::region_is_light(
+                        self.wallpaper_crop.as_deref(),
+                        (self.width as usize, self.height as usize),
+                        (tcx, tcy),
+                        (68, 54),
+                        is_light,
+                    )
+                } else {
+                    is_light
+                };
+                let col_bp = if tile_light {
+                    if self.pure_bw {
+                        [0, 0, 0, eff_u8]
+                    } else {
+                        [10, 14, 22, eff_u8]
+                    }
+                } else {
+                    [255, 255, 255, eff_u8]
+                };
+                let col_bsub = if tile_light {
+                    if self.pure_bw {
+                        [0, 0, 0, (230.0 * eff_exp) as u8]
+                    } else {
+                        [50, 65, 85, (230.0 * eff_exp) as u8]
+                    }
+                } else if self.pure_bw {
+                    [255, 255, 255, (230.0 * eff_exp) as u8]
+                } else {
+                    [215, 228, 245, (230.0 * eff_exp) as u8]
+                };
+                let tile_base = if tile_light {
+                    [0, 0, 0]
+                } else {
+                    [255, 255, 255]
+                };
+                let col_shadow =
+                    crate::dock::DockWidget::optical_shadow(tile_light, is_liquid, eff_exp);
 
                 let is_tile_hover = self.hovered_tile == Some(slot);
-                if is_tile_hover {
-                    let hover_fill = if is_light {
-                        [0, 0, 0, (14.0 * exp_alpha) as u8]
+                let base_scrim =
+                    crate::dock::DockWidget::optical_scrim(tile_light, is_liquid, eff_exp);
+                let fill_col = if is_tile_hover {
+                    if tile_light {
+                        [0, 0, 0, (26.0 * exp_alpha) as u8]
                     } else {
-                        [255, 255, 255, (20.0 * exp_alpha) as u8]
-                    };
+                        [255, 255, 255, (28.0 * exp_alpha) as u8]
+                    }
+                } else {
+                    base_scrim
+                };
+                if fill_col[3] > 0 {
                     UIFont::draw_rounded_rect_fill(
                         buf,
                         self.width,
@@ -1447,19 +1494,19 @@ impl ClockWidget {
                         tile_w * 0.5,
                         tile_h * 0.5,
                         tile_r,
-                        hover_fill,
+                        fill_col,
                     );
                 }
                 let stroke_col = if is_tile_hover {
-                    if is_light {
-                        [0, 0, 0, (50.0 * exp_alpha) as u8]
+                    if tile_light {
+                        [0, 0, 0, (56.0 * exp_alpha) as u8]
                     } else {
-                        [255, 255, 255, (90.0 * exp_alpha) as u8]
+                        [255, 255, 255, (94.0 * exp_alpha) as u8]
                     }
-                } else if is_light {
-                    [0, 0, 0, (18.0 * eff_exp) as u8]
+                } else if tile_light {
+                    [0, 0, 0, (22.0 * eff_exp) as u8]
                 } else {
-                    [255, 255, 255, (26.0 * eff_exp) as u8]
+                    [255, 255, 255, (30.0 * eff_exp) as u8]
                 };
                 UIFont::draw_rounded_rect_stroke(
                     buf,
@@ -2223,7 +2270,7 @@ impl ClockWidget {
                             bx,
                             tcy - 44.0,
                             9.0,
-                            col_p,
+                            col_bp,
                             col_shadow,
                             FontWeight::Bold,
                         );
@@ -2232,12 +2279,40 @@ impl ClockWidget {
             }
 
             let bar_y = self.footer_bar_y(slide_y);
-            let pill_bg = [
-                tile_base[0],
-                tile_base[1],
-                tile_base[2],
-                (24.0 * exp_alpha) as u8,
-            ];
+            let footer_light = if self.theme_mode == 0 {
+                crate::dock::DockWidget::region_is_light(
+                    self.wallpaper_crop.as_deref(),
+                    (self.width as usize, self.height as usize),
+                    (cx, bar_y),
+                    (110, 14),
+                    is_light,
+                )
+            } else {
+                is_light
+            };
+            let _ = (&col_p, &col_sub, tile_base);
+            let footer_ink = if footer_light {
+                if self.pure_bw {
+                    [0, 0, 0, alpha_u8]
+                } else {
+                    [10, 14, 22, alpha_u8]
+                }
+            } else {
+                [255, 255, 255, alpha_u8]
+            };
+            let footer_shadow =
+                crate::dock::DockWidget::optical_shadow(footer_light, is_liquid, exp_alpha);
+            let pill_bg = if is_liquid {
+                if footer_light {
+                    [255, 255, 255, (52.0 * exp_alpha) as u8]
+                } else {
+                    [0, 0, 0, (44.0 * exp_alpha) as u8]
+                }
+            } else if footer_light {
+                [0, 0, 0, (24.0 * exp_alpha) as u8]
+            } else {
+                [255, 255, 255, (24.0 * exp_alpha) as u8]
+            };
             if !self.customizing && self.enabled_box_count() > 4 {
                 let extra = self.enabled_box_count().saturating_sub(4);
                 let more_lbl = if self.show_more {
@@ -2264,8 +2339,8 @@ impl ClockWidget {
                     cx - 58.0,
                     bar_y,
                     9.5,
-                    col_p,
-                    col_shadow,
+                    footer_ink,
+                    footer_shadow,
                     FontWeight::SemiBold,
                 );
             }
@@ -2293,8 +2368,8 @@ impl ClockWidget {
                 cx + 58.0,
                 bar_y,
                 9.5,
-                col_p,
-                col_shadow,
+                footer_ink,
+                footer_shadow,
                 FontWeight::SemiBold,
             );
         }

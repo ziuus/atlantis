@@ -3213,7 +3213,9 @@ impl IslandWidget {
                 [235, 240, 252, 255]
             }
         };
-        let col_shadow = [0, 0, 0, 0];
+        let is_liquid = self.effective_style_mode() >= 1.5;
+        let col_shadow =
+            crate::dock::DockWidget::optical_shadow(is_light, is_liquid, self.current_alpha);
 
         let island_cx = (self.width as f32) * 0.5;
         let island_top = self.current_y;

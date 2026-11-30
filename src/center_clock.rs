@@ -459,11 +459,37 @@ impl CenterHeroClock {
             COL_DATE_BASE_LIGHT,
             COL_DATE_BASE_DARK,
         );
-        let (col_ampm, col_ampm_shadow, col_ampm_halo) = self.zone_text_styling(
+        let (mut col_ampm, mut col_ampm_shadow, mut col_ampm_halo) = self.zone_text_styling(
             self.zone_profile.as_ref().map(|p| &p.numeral_zone),
             COL_AMPM_BASE_LIGHT,
             COL_AMPM_BASE_DARK,
         );
+        if matches!(self.clock_theme, ClockTheme::Auto)
+            && self.theme_mode == 0
+            && self.width >= 48
+            && self.height >= 40
+        {
+            if let Some(crop) = &self.wallpaper_crop {
+                let cx0 = ((self.width as i32) / 2 + 165).clamp(22, self.width as i32 - 22);
+                let cy0 = ((self.height as i32) / 2 + 50).clamp(16, self.height as i32 - 16);
+                let w = self.width as usize;
+                let mut patch = Vec::with_capacity(44 * 32 * 4);
+                for y in (cy0 - 16) as usize..(cy0 + 16) as usize {
+                    let row_start = (y * w + (cx0 - 22) as usize) * 4;
+                    let row_end = row_start + 44 * 4;
+                    if row_end <= crop.len() {
+                        patch.extend_from_slice(&crop[row_start..row_end]);
+                    }
+                }
+                if !patch.is_empty()
+                    && WallpaperManager::is_buffer_light_hysteresis(&patch, self.is_wallpaper_light)
+                {
+                    col_ampm = [16, 20, 30, 240];
+                    col_ampm_shadow = [255, 255, 255, 145];
+                    col_ampm_halo = None;
+                }
+            }
+        }
 
         let now = Local::now();
         let wday_full = now.format("%A").to_string().to_uppercase();
@@ -938,7 +964,7 @@ pub fn compute_zone_text_styling(
     // Light mode: clean soft light halo [255, 255, 255, 80]
     // Dark mode: deep ambient drop shadow [0, 0, 0, 190]
     let primary_shadow = if is_light {
-        [255, 255, 255, 80]
+        [255, 255, 255, 145]
     } else {
         [0, 0, 0, 190]
     };

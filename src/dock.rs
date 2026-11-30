@@ -570,32 +570,36 @@ impl DockWidget {
         self.wallpaper_crop = Some(crop);
     }
 
-    /// Sample wallpaper luminance locally around a given surface coordinate (e.g. icon center).
-    /// Prevents icons over bright orange stripes from failing WCAG contrast when the average
-    /// wallpaper brightness across the wide dock is dark.
-    pub fn local_is_light(
+    /// Sample wallpaper luminance over a configurable rectangular region around `center`.
+    pub fn region_is_light(
         crop_opt: Option<&[u8]>,
-        w: usize,
-        h: usize,
-        cx: f32,
-        cy: f32,
+        dims: (usize, usize),
+        center: (f32, f32),
+        half: (i32, i32),
         fallback_is_light: bool,
     ) -> bool {
+        let (w, h) = dims;
+        let (cx, cy) = center;
+        let (half_w, half_h) = half;
         if let Some(crop) = crop_opt {
             if crop.len() != w * h * 4 || w == 0 || h == 0 {
                 return fallback_is_light;
             }
-            let box_r = 18i32;
             let icx = cx as i32;
             let icy = cy as i32;
+            let step = if half_w.max(half_h) > 22 {
+                3usize
+            } else {
+                1usize
+            };
             let mut total_lum = 0.0f64;
             let mut count = 0usize;
-            for dy in -box_r..=box_r {
+            for dy in (-half_h..=half_h).step_by(step) {
                 let y = icy + dy;
                 if y < 0 || y >= h as i32 {
                     continue;
                 }
-                for dx in -box_r..=box_r {
+                for dx in (-half_w..=half_w).step_by(step) {
                     let x = icx + dx;
                     if x < 0 || x >= w as i32 {
                         continue;
@@ -620,10 +624,59 @@ impl DockWidget {
             }
             if count > 0 {
                 let avg = (total_lum / count as f64) as f32;
-                return avg > 0.38;
+                return avg > 0.35;
             }
         }
         fallback_is_light
+    }
+
+    /// Sample wallpaper luminance locally around a given surface coordinate (e.g. icon center).
+    /// Prevents icons over bright orange stripes from failing WCAG contrast when the average
+    /// wallpaper brightness across the wide dock is dark.
+    pub fn local_is_light(
+        crop_opt: Option<&[u8]>,
+        w: usize,
+        h: usize,
+        cx: f32,
+        cy: f32,
+        fallback_is_light: bool,
+    ) -> bool {
+        Self::region_is_light(crop_opt, (w, h), (cx, cy), (18, 18), fallback_is_light)
+    }
+
+    /// Adaptive optical contrast shadow for crystal Liquid Glass text legibility on any wallpaper.
+    pub fn optical_shadow(is_light: bool, is_liquid: bool, alpha: f32) -> [u8; 4] {
+        let base = if is_liquid {
+            if is_light {
+                145.0
+            } else {
+                180.0
+            }
+        } else if is_light {
+            48.0
+        } else {
+            90.0
+        };
+        let a = (base * alpha.clamp(0.0, 1.0)) as u8;
+        if is_light {
+            [255, 255, 255, a]
+        } else {
+            [0, 0, 0, a]
+        }
+    }
+
+    /// Subtle inner contrast micro-scrim (~12-15%) to keep text crisp over split clouds/leaves
+    /// without dulling crystal Liquid Glass transparency.
+    pub fn optical_scrim(is_light: bool, is_liquid: bool, alpha: f32) -> [u8; 4] {
+        if !is_liquid {
+            return [0, 0, 0, 0];
+        }
+        let a = ((if is_light { 42.0 } else { 32.0 }) * alpha.clamp(0.0, 1.0)) as u8;
+        if is_light {
+            [255, 255, 255, a]
+        } else {
+            [0, 0, 0, a]
+        }
     }
 
     pub fn expand(&mut self) {

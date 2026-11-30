@@ -1297,6 +1297,8 @@ impl TodoWidget {
         let agenda_offset_x = (1.0 - self.tab_spring.value) * CARD_W;
 
         let is_light = self.effective_is_light();
+        let is_liquid = self.effective_style_mode() >= 1.5;
+        let opt_shadow = crate::dock::DockWidget::optical_shadow(is_light, is_liquid, 1.0);
 
         // Apple macOS Typography & Contrast
         let (col_primary, col_secondary, col_dimmed, _col_accent, col_shadow) = if is_light {
@@ -1321,7 +1323,7 @@ impl TodoWidget {
                 } else {
                     [8, 12, 18, 255]
                 },
-                [0, 0, 0, 0],
+                opt_shadow,
             )
         } else {
             (
@@ -1345,7 +1347,7 @@ impl TodoWidget {
                 } else {
                     Tokens::TEXT_PRIMARY
                 },
-                Tokens::TEXT_SHADOW,
+                opt_shadow,
             )
         };
 
@@ -2346,12 +2348,14 @@ impl TodoWidget {
         if t < 0.35 {
             let comp_alpha = ((0.35 - t) / 0.35).clamp(0.0, 1.0);
             let is_light = self.effective_is_light();
+            let is_liquid = self.effective_style_mode() >= 1.5;
             let ink_col = if is_light {
                 [10, 14, 22, (255.0 * comp_alpha) as u8]
             } else {
                 [255, 255, 255, (255.0 * comp_alpha) as u8]
             };
-            let shadow_col = [0, 0, 0, 0];
+            let shadow_col =
+                crate::dock::DockWidget::optical_shadow(is_light, is_liquid, comp_alpha);
 
             let pill_cy = card_top + COMPACT_H * 0.5;
             UIFont::draw_check_icon(

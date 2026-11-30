@@ -556,7 +556,7 @@ dependencies = [
 [[package]]
 name = "glass-core"
 version = "0.1.0"
-source = "git+https://github.com/ziuus/liquid-glass.git#442b005ff3cc5bdc6ac54826673a9ec768f25e6f"
+source = "git+https://github.com/ziuus/liquid-glass.git#9c5b29676091aca26e262b996510341a95414b52"
 dependencies = [
  "ab_glyph",
  "bytemuck",
@@ -571,7 +571,7 @@ dependencies = [
 [[package]]
 name = "glass-platform"
 version = "0.1.0"
-source = "git+https://github.com/ziuus/liquid-glass.git#442b005ff3cc5bdc6ac54826673a9ec768f25e6f"
+source = "git+https://github.com/ziuus/liquid-glass.git#9c5b29676091aca26e262b996510341a95414b52"
 dependencies = [
  "image",
  "libc",
