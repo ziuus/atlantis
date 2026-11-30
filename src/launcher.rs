@@ -30,14 +30,14 @@ use wayland_client::protocol::{wl_region, wl_surface};
 use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
-pub const LAUNCHER_W: u32 = 680;
-pub const LAUNCHER_H: u32 = 490;
-const SEARCH_CARD_H: f32 = 64.0;
-const CARD_GAP: f32 = 12.0;
-const MAIN_CARD_Y: f32 = SEARCH_CARD_H + CARD_GAP; // 76.0
-const LIST_TOP_Y: f32 = MAIN_CARD_Y + 18.0; // 94.0
-const ROW_H: f32 = 56.0;
-const DIVIDER_X: f32 = 414.0;
+pub const LAUNCHER_W: u32 = 500;
+pub const LAUNCHER_H: u32 = 416;
+const SEARCH_CARD_H: f32 = 60.0;
+const CARD_GAP: f32 = 10.0;
+const MAIN_CARD_Y: f32 = SEARCH_CARD_H + CARD_GAP; // 70.0
+const LIST_TOP_Y: f32 = MAIN_CARD_Y + 14.0; // 84.0
+const ROW_H: f32 = 52.0;
+const DIVIDER_X: f32 = 486.0;
 const MAX_VISIBLE_ROWS: usize = 6;
 const SMALL_ICON_SZ: u32 = 28;
 const LARGE_ICON_SZ: u32 = 52;
@@ -72,6 +72,7 @@ pub struct DesktopApp {
     pub exec: String,
     pub comment: String,
     pub icon: String,
+    #[allow(dead_code)]
     pub is_action: bool,
 }
 
@@ -83,6 +84,7 @@ enum SearchResult {
 
 struct CachedIcon {
     small: Vec<u8>, // 28x28 RGBA
+    #[allow(dead_code)]
     large: Vec<u8>, // 52x52 RGBA
 }
 
@@ -1398,305 +1400,12 @@ impl LauncherWidget {
             }
         }
 
-        // ── VERTICAL HAIRLINE DIVIDER (x = 414) ─────────────────────────────
-        let div_c = if is_light {
-            [0, 0, 0, (24.0 * t) as u8]
-        } else {
-            [255, 255, 255, (28.0 * t) as u8]
-        };
-        UIFont::draw_rounded_rect_fill(
-            buf,
-            self.width,
-            self.height,
-            DIVIDER_X,
-            262.0,
-            0.5,
-            168.0,
-            0.5,
-            div_c,
-        );
-
-        // ── CARD 2: RIGHT INSPECTOR PANE (x: 414..680, cx = 547) ────────────
-        let insp_cx = (DIVIDER_X + self.width as f32) * 0.5;
-        if let Some(sel) = self.filtered.get(self.selected_idx) {
-            // Large squircle showcase badge
-            let badge_cy = 158.0;
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                self.width,
-                self.height,
-                insp_cx,
-                badge_cy,
-                34.0,
-                34.0,
-                16.0,
-                pill_bg,
-            );
-            UIFont::draw_rounded_rect_stroke(
-                buf,
-                self.width,
-                self.height,
-                insp_cx,
-                badge_cy,
-                34.0,
-                34.0,
-                16.0,
-                1.0,
-                pill_rim,
-            );
-
-            match sel {
-                SearchResult::Calc { expr, value } => {
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        "=",
-                        insp_cx,
-                        badge_cy,
-                        28.0,
-                        col_accent,
-                        no_shadow,
-                        FontWeight::Bold,
-                    );
-                    let val_s: String = value.chars().take(16).collect();
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        &val_s,
-                        insp_cx,
-                        214.0,
-                        18.0,
-                        col_ink,
-                        no_shadow,
-                        FontWeight::Bold,
-                    );
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        "Calculator",
-                        insp_cx,
-                        242.0,
-                        11.0,
-                        col_accent,
-                        no_shadow,
-                        FontWeight::SemiBold,
-                    );
-                    let expr_s: String = expr.chars().take(28).collect();
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        &expr_s,
-                        insp_cx,
-                        284.0,
-                        12.0,
-                        col_dim,
-                        no_shadow,
-                        FontWeight::Medium,
-                    );
-                }
-                SearchResult::App(app) => {
-                    if let Some(Some(cached)) = self.icon_cache.get(&app.icon) {
-                        Self::blit_rgba_rounded(
-                            buf,
-                            (self.width, self.height),
-                            &cached.large,
-                            (LARGE_ICON_SZ, LARGE_ICON_SZ),
-                            (insp_cx, badge_cy),
-                            11.0,
-                            t,
-                        );
-                    } else {
-                        Self::draw_fallback_icon(
-                            &self.font,
-                            buf,
-                            (self.width, self.height),
-                            app,
-                            (insp_cx, badge_cy),
-                            col_ink,
-                            true,
-                        );
-                    }
-                    let title_s: String = app.name.chars().take(20).collect();
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        &title_s,
-                        insp_cx,
-                        214.0,
-                        15.5,
-                        col_ink,
-                        no_shadow,
-                        FontWeight::Bold,
-                    );
-
-                    let kind_s = if app.is_action {
-                        "System Action"
-                    } else {
-                        "Application"
-                    };
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        kind_s,
-                        insp_cx,
-                        240.0,
-                        11.0,
-                        col_accent,
-                        no_shadow,
-                        FontWeight::SemiBold,
-                    );
-
-                    let desc_src = if app.comment.is_empty() {
-                        "Launch desktop application"
-                    } else {
-                        &app.comment
-                    };
-                    let line1: String = desc_src.chars().take(28).collect();
-                    let line2: String = desc_src.chars().skip(28).take(28).collect();
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        &line1,
-                        insp_cx,
-                        276.0,
-                        11.5,
-                        col_dim,
-                        no_shadow,
-                        FontWeight::Medium,
-                    );
-                    if !line2.is_empty() {
-                        self.font.draw_text_centered(
-                            buf,
-                            self.width,
-                            self.height,
-                            &line2,
-                            insp_cx,
-                            294.0,
-                            11.5,
-                            col_dim,
-                            no_shadow,
-                            FontWeight::Medium,
-                        );
-                    }
-
-                    let exec_s: String = app.exec.chars().take(26).collect();
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        &exec_s,
-                        insp_cx,
-                        326.0,
-                        10.0,
-                        col_dim,
-                        no_shadow,
-                        FontWeight::Regular,
-                    );
-
-                    let count = *self.freq.get(&app.name).unwrap_or(&0);
-                    let freq_s = if count == 1 {
-                        "Launched 1 time".to_string()
-                    } else {
-                        format!("Launched {} times", count)
-                    };
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        &freq_s,
-                        insp_cx,
-                        364.0,
-                        10.5,
-                        col_dim,
-                        no_shadow,
-                        FontWeight::Medium,
-                    );
-                }
-            }
-
-            // Primary Launch / Copy pill button at bottom of Inspector
-            let btn_cy = 414.0;
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                self.width,
-                self.height,
-                insp_cx,
-                btn_cy,
-                96.0,
-                16.0,
-                11.0,
-                pill_bg,
-            );
-            UIFont::draw_rounded_rect_stroke(
-                buf,
-                self.width,
-                self.height,
-                insp_cx,
-                btn_cy,
-                96.0,
-                16.0,
-                11.0,
-                0.9,
-                pill_rim,
-            );
-            let btn_label = match sel {
-                SearchResult::Calc { .. } => "Copy Result · Enter",
-                SearchResult::App(a) if a.is_action => "Run Action · Enter",
-                SearchResult::App(_) => "Launch App · Enter",
-            };
-            self.font.draw_text_centered(
-                buf,
-                self.width,
-                self.height,
-                btn_label,
-                insp_cx,
-                btn_cy,
-                11.5,
-                col_ink,
-                no_shadow,
-                FontWeight::SemiBold,
-            );
-        }
-
-        // ── BOTTOM FOOTER BAR (y: 446..490) ─────────────────────────────────
-        UIFont::draw_rounded_rect_fill(
-            buf,
-            self.width,
-            self.height,
-            self.width as f32 * 0.5,
-            446.0,
-            (self.width as f32 - 36.0) * 0.5,
-            0.5,
-            0.5,
-            div_c,
-        );
-        self.font.draw_text_centered(
-            buf,
-            self.width,
-            self.height,
-            "↑↓ Navigate   ·   Enter Launch   ·   > System Actions   ·   2+2 Math   ·   Esc Close",
-            self.width as f32 * 0.5,
-            468.0,
-            10.5,
-            col_dim,
-            no_shadow,
-            FontWeight::Medium,
-        );
-
         self.overlay_buffer = buf_vec;
     }
 
     pub fn draw(&mut self) -> bool {
-        let t_search = self.open_spring.value.clamp(0.0, 1.0);
-        let t_panel = ((self.panel_spring.value - 0.12) / 0.88).clamp(0.0, 1.0);
-        if !self.is_open && t_search <= 0.01 && t_panel <= 0.01 {
+        let t = self.open_spring.value.clamp(0.0, 1.0);
+        if !self.is_open && t <= 0.005 {
             if let Some(r) = &mut self.renderer {
                 self.overlay_buffer.fill(0);
                 r.update_overlay(self.width, self.height, &self.overlay_buffer);
@@ -1713,63 +1422,41 @@ impl LauncherWidget {
             r.update_overlay(self.width, self.height, &self.overlay_buffer);
             let h_total = self.height as f32;
 
-            // Card 1 (Search Pill): expands horizontally from center & drops in crisply
-            let m_search = (1.0 - t_search).clamp(0.0, 1.0);
-            let w_search = (0.42 + 0.58 * t_search).clamp(0.25, 1.0);
-            let x_search = (0.5 - w_search * 0.5).clamp(0.0, 0.75);
-            let y_search = (m_search * 0.035).clamp(0.0, 0.8);
-            let h_search = ((SEARCH_CARD_H / h_total) * (0.76 + 0.24 * t_search)).clamp(0.04, 1.0);
-
             let search_card = GlassSurface::new()
                 .material(Material::LiquidGlass)
                 .shape(Shape::RoundedRectangle { radius: 20.0 })
-                .bounds(x_search, y_search, w_search.min(1.0 - x_search), h_search)
+                .bounds(0.0, 0.0, 1.0, SEARCH_CARD_H / h_total)
                 .curvature(18.0)
-                .bevel(14.0 + m_search * 6.0)
-                .refraction(18.0 + m_search * 16.0)
-                .dispersion(0.14)
+                .bevel(12.0)
+                .refraction(16.0)
+                .dispersion(0.12)
                 .blur(self.blur_radius)
-                .specular(1.25)
-                .fresnel(0.65)
+                .specular(1.15)
+                .fresnel(0.60)
                 .style_mode(eff_style)
-                .tint(0.0, 0.0, t_search, is_light)
+                .tint(0.0, 0.0, t, is_light)
                 .element_type(27.0)
                 .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]);
 
-            if t_panel > 0.015 {
-                // Card 2 (Split Panel): unfolds downward from beneath Search Pill
-                let m_panel = (1.0 - t_panel).clamp(0.0, 1.0);
-                let w_panel = (0.84 + 0.16 * t_panel).clamp(0.3, 1.0);
-                let x_panel = (0.5 - w_panel * 0.5).clamp(0.0, 0.7);
-                let main_y_norm = ((MAIN_CARD_Y / h_total) - m_panel * 0.045).clamp(0.0, 0.85);
-                let full_main_h = (h_total - MAIN_CARD_Y) / h_total;
-                let main_h_norm = (full_main_h * (0.18 + 0.82 * t_panel)).min(1.0 - main_y_norm);
+            let main_y_norm = MAIN_CARD_Y / h_total;
+            let main_h_norm = (h_total - MAIN_CARD_Y) / h_total;
+            let main_card = GlassSurface::new()
+                .material(Material::LiquidGlass)
+                .shape(Shape::RoundedRectangle { radius: 22.0 })
+                .bounds(0.0, main_y_norm, 1.0, main_h_norm)
+                .curvature(20.0)
+                .bevel(14.0)
+                .refraction(18.0)
+                .dispersion(0.12)
+                .blur(self.blur_radius)
+                .specular(1.15)
+                .fresnel(0.60)
+                .style_mode(eff_style)
+                .tint(0.0, 0.0, t, is_light)
+                .element_type(27.0)
+                .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]);
 
-                let main_card = GlassSurface::new()
-                    .material(Material::LiquidGlass)
-                    .shape(Shape::RoundedRectangle { radius: 24.0 })
-                    .bounds(
-                        x_panel,
-                        main_y_norm,
-                        w_panel.min(1.0 - x_panel),
-                        main_h_norm,
-                    )
-                    .curvature(20.0)
-                    .bevel(16.0 + m_panel * 8.0)
-                    .refraction(20.0 + m_panel * 18.0)
-                    .dispersion(0.14)
-                    .blur(self.blur_radius)
-                    .specular(1.25)
-                    .fresnel(0.65)
-                    .style_mode(eff_style)
-                    .tint(0.0, 0.0, t_panel, is_light)
-                    .element_type(27.0)
-                    .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]);
-
-                let _ = r.render(&[search_card, main_card]);
-            } else {
-                let _ = r.render(&[search_card]);
-            }
+            let _ = r.render(&[search_card, main_card]);
         }
         !self.open_spring.is_at_rest() || !self.panel_spring.is_at_rest()
     }
