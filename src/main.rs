@@ -1989,6 +1989,10 @@ fn main() {
         let clock_active = app.clock.update_physics(dt);
         let dock_active = app.dock.update_physics(dt);
         let launcher_active = app.launcher.update_physics(dt);
+        if app.center_hero.hidden_by_launcher != app.launcher.is_open {
+            app.center_hero.hidden_by_launcher = app.launcher.is_open;
+            app.center_hero.needs_redraw = true;
+        }
         let ripple_active = app.ripple.update_physics();
 
         // Check wallpaper updates across all widgets

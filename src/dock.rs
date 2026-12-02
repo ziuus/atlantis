@@ -642,7 +642,7 @@ impl DockWidget {
             }
             if count > 0 {
                 let avg = (total_lum / count as f64) as f32;
-                return avg > 0.35;
+                return avg > 0.48;
             }
         }
         fallback_is_light
@@ -666,14 +666,14 @@ impl DockWidget {
     pub fn optical_shadow(is_light: bool, is_liquid: bool, alpha: f32) -> [u8; 4] {
         let base = if is_liquid {
             if is_light {
-                145.0
+                165.0
             } else {
-                180.0
+                210.0
             }
         } else if is_light {
             48.0
         } else {
-            90.0
+            95.0
         };
         let a = (base * alpha.clamp(0.0, 1.0)) as u8;
         if is_light {

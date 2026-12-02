@@ -108,6 +108,7 @@ pub struct CenterHeroClock {
     #[allow(dead_code)]
     pub screen_height: u32,
     pub needs_redraw: bool,
+    pub hidden_by_launcher: bool,
     /// Numeral color theme: auto | white | black | liquid_glass
     pub clock_theme: ClockTheme,
 }
@@ -209,6 +210,7 @@ impl CenterHeroClock {
             screen_width,
             screen_height,
             needs_redraw: true,
+            hidden_by_launcher: false,
             clock_theme: ClockTheme::Auto,
         };
 
@@ -736,7 +738,7 @@ impl CenterHeroClock {
     }
 
     pub fn draw(&mut self) -> bool {
-        if !self.enabled {
+        if !self.enabled || self.hidden_by_launcher {
             if let Some(renderer) = &mut self.renderer {
                 self.overlay_buffer.fill(0);
                 renderer.update_overlay(self.width, self.height, &self.overlay_buffer);

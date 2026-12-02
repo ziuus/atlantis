@@ -373,6 +373,7 @@ impl LauncherWidget {
         }
         self.wallpaper_crop = Some(crop);
         self.refresh_light_cache();
+        self.static_dirty = true;
         self.overlay_dirty = true;
         if self.is_open {
             self.needs_redraw = true;
@@ -685,14 +686,14 @@ impl LauncherWidget {
         };
         let dim = if lens_light {
             if self.pure_bw {
-                [0, 0, 0, (190.0 * alpha) as u8]
+                [0, 0, 0, (215.0 * alpha) as u8]
             } else {
-                [42, 56, 76, (190.0 * alpha) as u8]
+                [36, 48, 66, (215.0 * alpha) as u8]
             }
         } else if self.pure_bw {
-            [255, 255, 255, (195.0 * alpha) as u8]
+            [255, 255, 255, (225.0 * alpha) as u8]
         } else {
-            [205, 218, 238, (195.0 * alpha) as u8]
+            [225, 234, 248, (225.0 * alpha) as u8]
         };
         let accent = if self.pure_bw {
             if lens_light {

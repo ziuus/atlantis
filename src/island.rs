@@ -3265,16 +3265,14 @@ impl IslandWidget {
         };
         let col_dim = if is_light {
             if self.pure_bw {
-                [0, 0, 0, 255]
+                [0, 0, 0, 230]
             } else {
-                [18, 24, 34, 255]
+                [18, 24, 34, 230]
             }
+        } else if self.pure_bw {
+            [255, 255, 255, 235]
         } else {
-            if self.pure_bw {
-                [255, 255, 255, 255]
-            } else {
-                [235, 240, 252, 255]
-            }
+            [245, 248, 255, 235]
         };
         let is_liquid = self.effective_style_mode() >= 1.5;
         let col_shadow =
