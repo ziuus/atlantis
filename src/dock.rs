@@ -192,6 +192,8 @@ pub struct DockWidget {
 
     pub font: QuicksandFont,
     pub overlay_buffer: Vec<u8>,
+    pub overlay_dirty: bool,
+    pub last_overlay_key: u64,
     pub wallpaper_crop: Option<Vec<u8>>,
     pub is_wallpaper_light: bool,
 
@@ -321,6 +323,8 @@ impl DockWidget {
 
             font: QuicksandFont::new(),
             overlay_buffer: Vec::new(),
+            overlay_dirty: true,
+            last_overlay_key: 0,
             wallpaper_crop: None,
             is_wallpaper_light: false,
 
@@ -1293,10 +1297,48 @@ impl DockWidget {
                     10.5,
                     col_ink,
                     [0, 0, 0, 0],
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
             }
         }
+    }
+
+    fn overlay_state_key(&self, t: f32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.width.hash(&mut h);
+        self.height.hash(&mut h);
+        ((t * 200.0) as i32).hash(&mut h);
+        self.effective_is_light().hash(&mut h);
+        (self.dock_mode as u32).hash(&mut h);
+        self.items.len().hash(&mut h);
+        let cur_lx = self.cursor_pos[0] * (self.width as f32);
+        let cur_ly = self.cursor_pos[1] * (self.height as f32);
+        let mut hover_idx: Option<usize> = None;
+        if t >= 0.15 && self.is_hovered && !self.items.is_empty() {
+            let cx = (self.width as f32) * 0.5;
+            let dock_left = cx - self.current_w * 0.5;
+            let total_avail = self.current_w - 32.0;
+            let slot_w = total_avail / (self.items.len() as f32);
+            let start_x = dock_left + 16.0 + slot_w * 0.5;
+            let cy = self.current_y + self.current_h * 0.5;
+            if (cur_ly - cy).abs() <= self.current_h * 0.5 + 10.0 {
+                for idx in 0..self.items.len() {
+                    let icx = start_x + (idx as f32) * slot_w;
+                    if (cur_lx - icx).abs() <= slot_w * 0.48 {
+                        hover_idx = Some(idx);
+                        break;
+                    }
+                }
+            }
+        }
+        hover_idx.hash(&mut h);
+        for item in &self.items {
+            item.name.hash(&mut h);
+            item.is_focused.hash(&mut h);
+            item.is_running.hash(&mut h);
+        }
+        h.finish()
     }
 
     pub fn draw(&mut self) -> bool {
@@ -1308,20 +1350,30 @@ impl DockWidget {
             if let Some(renderer) = &mut self.renderer {
                 self.overlay_buffer.fill(0);
                 renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = true;
+                self.last_overlay_key = 0;
                 let _ = renderer.render(&[]);
             }
             return false;
         }
 
         self.poll_hyprland_clients();
-        self.render_ui_overlay();
+        let t = self.size_spring.value.clamp(0.0, 1.0);
+        let overlay_key = self.overlay_state_key(t);
+        let needs_overlay_upload = self.overlay_dirty || overlay_key != self.last_overlay_key;
+        if needs_overlay_upload {
+            self.render_ui_overlay();
+        }
 
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
-        let t = self.size_spring.value.clamp(0.0, 1.0);
 
         let eff_style = self.effective_style_mode();
         if let Some(renderer) = &mut self.renderer {
-            renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+            if needs_overlay_upload {
+                renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = false;
+                self.last_overlay_key = overlay_key;
+            }
 
             let cx = (self.width as f32) * 0.5;
             let card_left = cx - self.current_w * 0.5;

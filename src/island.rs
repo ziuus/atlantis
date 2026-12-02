@@ -562,6 +562,7 @@ pub enum IslandIpcEvent {
     ToggleAutoHide,
     SetAutoHide(bool),
     SetClockTheme(String),
+    TriggerRipple(Option<[f32; 2]>),
     Toast {
         app: String,
         title: String,
@@ -644,6 +645,9 @@ pub struct IslandWidget {
 
     pub font: UIFont,
     pub overlay_buffer: Vec<u8>,
+    pub overlay_dirty: bool,
+    pub last_overlay_key: u64,
+    pub pending_ripple: Option<Option<[f32; 2]>>,
 
     pub press_pos: [f32; 2],
     pub press_time: Instant,
@@ -711,7 +715,7 @@ impl IslandWidget {
         if self.music.is_playing {
             IslandMode::MusicExpanded
         } else {
-            IslandMode::Notifications
+            IslandMode::ControlCenter
         }
     }
 
@@ -1076,7 +1080,7 @@ impl IslandWidget {
             Tokens::TYPE_BODY_SM,
             col_ink,
             col_shadow,
-            FontWeight::Bold,
+            FontWeight::SemiBold,
         );
 
         let bar_w = 110.0;
@@ -1259,6 +1263,9 @@ impl IslandWidget {
 
             font,
             overlay_buffer: Vec::new(),
+            overlay_dirty: true,
+            last_overlay_key: 0,
+            pending_ripple: None,
 
             press_pos: [0.0, 0.0],
             press_time: Instant::now(),
@@ -1713,11 +1720,11 @@ impl IslandWidget {
 
     fn page_index(mode: IslandMode) -> Option<usize> {
         match mode {
-            IslandMode::MusicExpanded => Some(0),
-            IslandMode::Notifications => Some(1),
-            IslandMode::ControlCenter => Some(2),
-            IslandMode::SystemOverview => Some(3),
-            IslandMode::QuickAccess => Some(4),
+            IslandMode::ControlCenter => Some(0),
+            IslandMode::SystemOverview => Some(1),
+            IslandMode::QuickAccess => Some(2),
+            IslandMode::MusicExpanded => Some(3),
+            IslandMode::Notifications => Some(4),
             IslandMode::PowerMenu => Some(5),
             IslandMode::Notification => None,
             _ => None,
@@ -1800,12 +1807,12 @@ impl IslandWidget {
 
     fn cycle_mode_forward(&mut self) {
         let next = match self.mode {
-            IslandMode::Hidden | IslandMode::CompactPill => IslandMode::MusicExpanded,
-            IslandMode::MusicExpanded => IslandMode::Notifications,
-            IslandMode::Notifications => IslandMode::ControlCenter,
+            IslandMode::Hidden | IslandMode::CompactPill => IslandMode::ControlCenter,
             IslandMode::ControlCenter => IslandMode::SystemOverview,
             IslandMode::SystemOverview => IslandMode::QuickAccess,
-            IslandMode::QuickAccess => IslandMode::PowerMenu,
+            IslandMode::QuickAccess => IslandMode::MusicExpanded,
+            IslandMode::MusicExpanded => IslandMode::Notifications,
+            IslandMode::Notifications => IslandMode::PowerMenu,
             IslandMode::PowerMenu => IslandMode::CompactPill,
             IslandMode::Notification => IslandMode::Notifications,
         };
@@ -1815,12 +1822,12 @@ impl IslandWidget {
     fn cycle_mode_backward(&mut self) {
         let prev = match self.mode {
             IslandMode::Hidden | IslandMode::CompactPill => IslandMode::PowerMenu,
-            IslandMode::MusicExpanded => IslandMode::CompactPill,
-            IslandMode::Notifications => IslandMode::MusicExpanded,
-            IslandMode::ControlCenter => IslandMode::Notifications,
+            IslandMode::ControlCenter => IslandMode::CompactPill,
             IslandMode::SystemOverview => IslandMode::ControlCenter,
             IslandMode::QuickAccess => IslandMode::SystemOverview,
-            IslandMode::PowerMenu => IslandMode::QuickAccess,
+            IslandMode::MusicExpanded => IslandMode::QuickAccess,
+            IslandMode::Notifications => IslandMode::MusicExpanded,
+            IslandMode::PowerMenu => IslandMode::Notifications,
             IslandMode::Notification => IslandMode::ControlCenter,
         };
         self.set_mode(prev);
@@ -2150,6 +2157,9 @@ impl IslandWidget {
         let mut clock_theme_changed: Option<String> = None;
         while let Ok(evt) = self.ipc_rx.try_recv() {
             match evt {
+                IslandIpcEvent::TriggerRipple(pos) => {
+                    self.pending_ripple = Some(pos);
+                }
                 IslandIpcEvent::Toggle => self.toggle(),
                 IslandIpcEvent::ShowMode(m) => {
                     if self.mode == m && m != IslandMode::CompactPill {
@@ -2901,12 +2911,31 @@ impl IslandWidget {
         }
     }
 
+    fn ws_cache() -> &'static std::sync::Mutex<Option<(Instant, i32)>> {
+        static WS_CACHE: std::sync::Mutex<Option<(Instant, i32)>> = std::sync::Mutex::new(None);
+        &WS_CACHE
+    }
+
     pub fn switch_workspace(ws: usize) {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
         let ws_str = ws.to_string();
-        if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
-            let _ = Command::new("hyprctl")
-                .args(["dispatch", "workspace", &ws_str])
-                .spawn();
+        if let Ok(his) = std::env::var("HYPRLAND_INSTANCE_SIGNATURE") {
+            let xdg = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| {
+                let uid = unsafe { libc::getuid() };
+                format!("/run/user/{}", uid)
+            });
+            let sock_path = format!("{}/hypr/{}/.socket.sock", xdg, his);
+            let sent = UnixStream::connect(&sock_path)
+                .and_then(|mut s| {
+                    s.write_all(format!("dispatch workspace {}\n", ws_str).as_bytes())
+                })
+                .is_ok();
+            if !sent {
+                let _ = Command::new("hyprctl")
+                    .args(["dispatch", "workspace", &ws_str])
+                    .spawn();
+            }
         } else if std::env::var_os("SWAYSOCK").is_some() {
             let _ = Command::new("swaymsg")
                 .args(["workspace", "number", &ws_str])
@@ -2916,22 +2945,19 @@ impl IslandWidget {
                 .args(["msg", "action", "focus-workspace", &ws_str])
                 .spawn();
         }
+        if let Ok(mut lock) = Self::ws_cache().lock() {
+            *lock = Some((Instant::now(), ws as i32));
+        }
     }
 
     pub fn query_active_workspace() -> i32 {
         use std::io::{Read, Write};
         use std::os::unix::net::UnixStream;
 
-        struct WsCache {
-            last_check: Instant,
-            ws_id: i32,
-        }
-        static WS_CACHE: std::sync::Mutex<Option<WsCache>> = std::sync::Mutex::new(None);
-
-        if let Ok(mut lock) = WS_CACHE.lock() {
-            if let Some(ref c) = *lock {
-                if c.last_check.elapsed() < Duration::from_millis(250) {
-                    return c.ws_id;
+        if let Ok(mut lock) = Self::ws_cache().lock() {
+            if let Some((last_check, cached_ws)) = *lock {
+                if last_check.elapsed() < Duration::from_millis(250) {
+                    return cached_ws;
                 }
             }
             let mut ws_id = 1i32;
@@ -2954,13 +2980,11 @@ impl IslandWidget {
                     }
                 }
             }
-            *lock = Some(WsCache {
-                last_check: Instant::now(),
-                ws_id,
-            });
-            return ws_id;
+            *lock = Some((Instant::now(), ws_id));
+            ws_id
+        } else {
+            1
         }
-        1
     }
 
     pub fn query_hyprland_cursor() -> Option<(i32, i32)> {
@@ -3652,7 +3676,7 @@ impl IslandWidget {
                     island_top + 28.0,
                     Tokens::TYPE_BODY,
                     col_ink,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
 
                 let subtitle =
@@ -3673,7 +3697,7 @@ impl IslandWidget {
                     island_top + 46.0,
                     Tokens::TYPE_BODY_SM,
                     col_dim,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
 
                 // 6-bar Audio Spectrum Visualizer (aligned below page dots, zero overlap)
@@ -3735,10 +3759,10 @@ impl IslandWidget {
                     island_top + 74.0,
                     10.5,
                     time_col,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
 
-                let rem_w = self.font.measure_text(&rem_str, 10.5, FontWeight::Medium);
+                let rem_w = self.font.measure_text(&rem_str, 10.5, FontWeight::SemiBold);
                 self.font.draw_text(
                     buf,
                     self.width,
@@ -3748,7 +3772,7 @@ impl IslandWidget {
                     island_top + 74.0,
                     10.5,
                     time_col,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
 
                 // Inactive rail background (4px tall, > 3.5:1 contrast against backdrop)
@@ -3982,7 +4006,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION - 1.0,
                         col_dim,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 }
 
@@ -3997,7 +4021,7 @@ impl IslandWidget {
                         Tokens::TYPE_BODY_SM,
                         col_dim,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 } else {
                     let row_w = island_w - 56.0;
@@ -4046,7 +4070,7 @@ impl IslandWidget {
                             Tokens::TYPE_CAPTION,
                             col_ink,
                             col_shadow,
-                            FontWeight::Medium,
+                            FontWeight::SemiBold,
                         );
 
                         // Copy pill + Dismiss × pill on right of row
@@ -4112,7 +4136,7 @@ impl IslandWidget {
                         let age_w = self.font.measure_text(
                             &age,
                             Tokens::TYPE_CAPTION - 1.5,
-                            FontWeight::Medium,
+                            FontWeight::SemiBold,
                         );
                         self.font.draw_text_centered_y(
                             buf,
@@ -4124,7 +4148,7 @@ impl IslandWidget {
                             Tokens::TYPE_CAPTION - 1.5,
                             col_dim,
                             col_shadow,
-                            FontWeight::Medium,
+                            FontWeight::SemiBold,
                         );
                     }
                 }
@@ -4173,7 +4197,7 @@ impl IslandWidget {
                         island_top + 20.0,
                         10.5,
                         col_dim,
-                        FontWeight::Bold,
+                        FontWeight::SemiBold,
                     );
 
                     // Summary
@@ -4187,7 +4211,7 @@ impl IslandWidget {
                         island_top + 38.0,
                         14.5,
                         col_ink,
-                        FontWeight::Bold,
+                        FontWeight::SemiBold,
                     );
 
                     // Body
@@ -4201,7 +4225,7 @@ impl IslandWidget {
                         island_top + 56.0,
                         12.5,
                         col_dim,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
 
                     // Right-side actions: "Copy" pill + "✕" dismiss button
@@ -4272,7 +4296,7 @@ impl IslandWidget {
                     island_top + 24.0,
                     11.0,
                     col_dim,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
 
                 let app_count = self.quick_access.len().max(1);
@@ -4336,7 +4360,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION,
                         col_ink,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 }
             }
@@ -4346,31 +4370,33 @@ impl IslandWidget {
                     self.width,
                     self.height,
                     "CONTROL",
-                    cx - island_w * 0.5 + 32.0,
+                    cx - island_w * 0.5 + 28.0,
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION - 0.5,
                     col_dim,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
 
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
                 let cur_ly = self.cursor_pos[1] * (self.height as f32);
 
-                // Top-right header pills: Water FX + Eco + DND + App BG
+                // Top header pills centered cleanly between "CONTROL" and page dots
                 let ab_label = if self.app_backdrop_solid {
-                    "App BG: Solid"
+                    "BG: Solid"
                 } else {
-                    "App BG: Glass"
+                    "BG: Glass"
                 };
-                let ab_cx = cx + island_w * 0.5 - 134.0;
                 let ab_cy = island_top + 22.0;
-                let ab_hw = 44.0;
-                let dnd_cx = ab_cx - 72.0;
-                let dnd_hw = 22.0;
-                let eco_cx = dnd_cx - 52.0;
-                let eco_hw = 24.0;
-                let fx_cx = eco_cx - 59.0;
-                let fx_hw = 29.0;
+                let fx_cx = cx - 109.0;
+                let fx_hw = 22.0;
+                let sp_cx = cx - 59.0;
+                let sp_hw = 23.0;
+                let eco_cx = cx - 12.0;
+                let eco_hw = 19.0;
+                let dnd_cx = cx + 35.0;
+                let dnd_hw = 23.0;
+                let ab_cx = cx + 96.0;
+                let ab_hw = 34.0;
                 let fx_hover = self.is_hovered
                     && (cur_lx - fx_cx).abs() <= fx_hw
                     && (cur_ly - ab_cy).abs() <= 11.0;
@@ -4396,17 +4422,40 @@ impl IslandWidget {
                     buf,
                     self.width,
                     self.height,
-                    if self.hover_effects {
-                        "Water FX"
-                    } else {
-                        "Still"
-                    },
+                    if self.hover_effects { "FX" } else { "Still" },
                     fx_cx,
                     ab_cy,
                     Tokens::TYPE_CAPTION - 1.0,
                     if self.hover_effects { col_ink } else { col_dim },
                     col_shadow,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
+                );
+                let sp_hover = self.is_hovered
+                    && (cur_lx - sp_cx).abs() <= sp_hw
+                    && (cur_ly - ab_cy).abs() <= 11.0;
+                let sp_bg = [86, 178, 255, if sp_hover { 105 } else { 64 }];
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    sp_cx,
+                    ab_cy,
+                    sp_hw,
+                    10.5,
+                    10.5,
+                    sp_bg,
+                );
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    "Splash",
+                    sp_cx,
+                    ab_cy,
+                    Tokens::TYPE_CAPTION - 1.0,
+                    col_ink,
+                    col_shadow,
+                    FontWeight::SemiBold,
                 );
                 let eco_hover = self.is_hovered
                     && (cur_lx - eco_cx).abs() <= eco_hw
@@ -4439,7 +4488,7 @@ impl IslandWidget {
                     Tokens::TYPE_CAPTION - 1.0,
                     if self.power_save { col_ink } else { col_dim },
                     col_shadow,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
                 let dnd_hover = self.is_hovered
                     && (cur_lx - dnd_cx).abs() <= dnd_hw
@@ -4470,13 +4519,13 @@ impl IslandWidget {
                     buf,
                     self.width,
                     self.height,
-                    if self.dnd_enabled { "DND" } else { "Alerts" },
+                    if self.dnd_enabled { "DND" } else { "Alert" },
                     dnd_cx,
                     ab_cy,
                     Tokens::TYPE_CAPTION - 1.0,
                     if self.dnd_enabled { col_ink } else { col_dim },
                     col_shadow,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
                 let ab_hover = self.is_hovered
                     && (cur_lx - ab_cx).abs() <= ab_hw
@@ -4517,7 +4566,7 @@ impl IslandWidget {
                         col_dim
                     },
                     col_shadow,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
 
                 let toggles = [
@@ -4607,7 +4656,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION,
                         txt_col,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 }
 
@@ -4713,7 +4762,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION,
                         col_dim,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 }
             }
@@ -4723,12 +4772,12 @@ impl IslandWidget {
                     buf,
                     self.width,
                     self.height,
-                    "SYSTEM OVERVIEW",
-                    cx - island_w * 0.5 + 32.0,
+                    "SYSTEM",
+                    cx - island_w * 0.5 + 28.0,
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION,
                     col_dim,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
 
                 // Header center: Interactive Workspace Switcher (1..=5)
@@ -4810,12 +4859,17 @@ impl IslandWidget {
                         [175, 130, 255, 255],
                     ),
                     (
-                        "BATTERY".to_string(),
+                        if self.power_save {
+                            "ECO · BAT"
+                        } else {
+                            "PERF · BAT"
+                        }
+                        .to_string(),
                         format!("{}%", self.sys_stats.bat_pct),
                         self.sys_stats.bat_pct as f32 / 100.0,
                         if self.sys_stats.bat_pct <= 20 {
                             Tokens::STATUS_AMBER
-                        } else if self.sys_stats.bat_charging {
+                        } else if self.power_save || self.sys_stats.bat_charging {
                             Tokens::STATUS_GREEN
                         } else {
                             Tokens::ACCENT
@@ -4823,8 +4877,10 @@ impl IslandWidget {
                     ),
                     (
                         format!(
-                            "DISK · {}h{}m",
-                            self.sys_stats.uptime_hrs, self.sys_stats.uptime_mins
+                            "HOME {}% · {}h{}m",
+                            self.sys_stats.disk_pct,
+                            self.sys_stats.uptime_hrs,
+                            self.sys_stats.uptime_mins
                         ),
                         format!("{}%", self.sys_stats.disk_pct),
                         self.sys_stats.disk_pct as f32 / 100.0,
@@ -4928,7 +4984,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION - 1.0,
                         col_dim,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
 
                     // Minimal hairline progress bar
@@ -4984,7 +5040,7 @@ impl IslandWidget {
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION,
                     col_dim,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
 
                 // 4 Action buttons: Lock, Suspend, Restart, Shut Down (Apple HIG Color System)
@@ -5216,6 +5272,123 @@ impl IslandWidget {
         }
     }
 
+    fn hovered_zone_key(&self) -> i32 {
+        if !self.is_hovered {
+            return -1;
+        }
+        let lx = self.cursor_pos[0] * (self.width as f32);
+        let ly = self.cursor_pos[1] * (self.height as f32);
+        let cx = (self.width as f32) * 0.5;
+        let top = self.current_y;
+        let left = cx - self.current_w * 0.5;
+        if ly <= top + 36.0 {
+            if lx >= cx - 134.0 && lx <= cx - 85.0 {
+                return 100;
+            }
+            if lx >= cx - 84.0 && lx <= cx - 34.0 {
+                return 101;
+            }
+            if lx >= cx - 33.0 && lx <= cx + 9.0 {
+                return 102;
+            }
+            if lx >= cx + 10.0 && lx <= cx + 60.0 {
+                return 103;
+            }
+            if lx >= cx + 61.0 && lx <= cx + 132.0 {
+                return 104;
+            }
+            return 110 + ((lx - left).max(0.0) / 14.0) as i32;
+        }
+        match self.mode {
+            IslandMode::ControlCenter => {
+                if (ly - (top + 56.0)).abs() <= 16.0 {
+                    let tog_w = (self.current_w - 52.0) / 4.0;
+                    let idx = ((lx - (left + 26.0)) / tog_w).floor() as i32;
+                    200 + idx.clamp(0, 3)
+                } else {
+                    210
+                }
+            }
+            IslandMode::SystemOverview | IslandMode::QuickAccess | IslandMode::PowerMenu => {
+                if (ly - (top + 78.0)).abs() <= 28.0 {
+                    let item_w = (self.current_w - 52.0) / 4.0;
+                    let idx = ((lx - (left + 26.0)) / item_w).floor() as i32;
+                    300 + idx.clamp(0, 3)
+                } else {
+                    310
+                }
+            }
+            IslandMode::Notifications => {
+                let row = ((ly - (top + 38.0)) / 36.0).floor() as i32;
+                let right_side = if lx > cx + self.current_w * 0.5 - 76.0 {
+                    10
+                } else {
+                    0
+                };
+                400 + row.clamp(0, 4) + right_side
+            }
+            _ => 500,
+        }
+    }
+
+    fn overlay_state_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.width.hash(&mut h);
+        self.height.hash(&mut h);
+        std::mem::discriminant(&self.mode).hash(&mut h);
+        self.transition_from_mode
+            .map(|m| std::mem::discriminant(&m))
+            .hash(&mut h);
+        ((self.current_w * 2.0) as i32).hash(&mut h);
+        ((self.current_h * 2.0) as i32).hash(&mut h);
+        ((self.current_y * 2.0) as i32).hash(&mut h);
+        ((self.current_alpha * 100.0) as i32).hash(&mut h);
+        ((self.slide_offset * 12.0) as i32).hash(&mut h);
+        self.is_pressed.hash(&mut h);
+        self.hovered_zone_key().hash(&mut h);
+        self.effective_is_light().hash(&mut h);
+        (self.effective_style_mode() >= 1.5).hash(&mut h);
+        self.pure_bw.hash(&mut h);
+        self.accent_color.hash(&mut h);
+        (self.dock_mode as u32).hash(&mut h);
+        self.dnd_enabled.hash(&mut h);
+        self.app_backdrop_solid.hash(&mut h);
+        self.power_save.hash(&mut h);
+        self.hover_effects.hash(&mut h);
+        self.wp_music_enabled.hash(&mut h);
+        self.music.is_playing.hash(&mut h);
+        if self.music.is_playing {
+            ((self.music.disc_rotation * 16.0) as i32).hash(&mut h);
+            ((self.music.progress * 200.0) as i32).hash(&mut h);
+        }
+        self.music.title.hash(&mut h);
+        self.music.artist.hash(&mut h);
+        self.music.art_thumb_small.is_some().hash(&mut h);
+        self.music.art_thumb_wide.is_some().hash(&mut h);
+        Self::query_active_workspace().hash(&mut h);
+        self.sys_stats.cpu_pct.hash(&mut h);
+        self.sys_stats.cpu_temp_c.hash(&mut h);
+        ((self.sys_stats.ram_used_gb * 10.0) as i32).hash(&mut h);
+        self.sys_stats.bat_pct.hash(&mut h);
+        self.sys_stats.bat_charging.hash(&mut h);
+        self.sys_stats.vol_pct.hash(&mut h);
+        self.sys_stats.vol_muted.hash(&mut h);
+        self.sys_stats.brightness_pct.hash(&mut h);
+        self.sys_stats.disk_pct.hash(&mut h);
+        self.sys_stats.wifi_enabled.hash(&mut h);
+        self.sys_stats.bt_enabled.hash(&mut h);
+        self.sys_stats.uptime_hrs.hash(&mut h);
+        self.sys_stats.uptime_mins.hash(&mut h);
+        self.notif_history.len().hash(&mut h);
+        self.active_notif.is_some().hash(&mut h);
+        if self.mode == IslandMode::Notifications {
+            chrono::Local::now().format("%H%M").to_string().hash(&mut h);
+        }
+        self.quick_access.len().hash(&mut h);
+        h.finish()
+    }
+
     pub fn draw(&mut self) -> bool {
         self.check_ipc();
         self.check_music();
@@ -5232,7 +5405,16 @@ impl IslandWidget {
             }
         }
 
-        self.render_ui_overlay();
+        let overlay_key = self.overlay_state_key();
+        let force_overlay = self.overlay_dirty
+            || self.animating
+            || self.power_held.is_some()
+            || self.hud.is_some()
+            || self.active_notif.is_some()
+            || overlay_key != self.last_overlay_key;
+        if force_overlay {
+            self.render_ui_overlay();
+        }
 
         let is_light = if self.effective_is_light() { 1.0 } else { 0.0 };
         let current_fillet = self.current_fillet_radius();
@@ -5240,11 +5422,17 @@ impl IslandWidget {
         let eff_style = self.effective_style_mode();
         if let Some(renderer) = &mut self.renderer {
             if self.current_alpha <= 0.01 {
+                self.overlay_dirty = true;
+                self.last_overlay_key = 0;
                 let _ = renderer.render(&[]);
                 return false;
             }
 
-            renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+            if force_overlay {
+                renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = false;
+                self.last_overlay_key = overlay_key;
+            }
 
             let w_norm = self.current_w / (self.width as f32);
             let h_norm = self.current_h / (self.height as f32);
@@ -5358,7 +5546,7 @@ impl IslandWidget {
                     if self.music.is_playing {
                         self.set_mode(IslandMode::MusicExpanded);
                     } else {
-                        self.set_mode(IslandMode::SystemOverview);
+                        self.set_mode(IslandMode::ControlCenter);
                     }
                 } else {
                     self.set_mode(IslandMode::CompactPill);
@@ -5380,11 +5568,11 @@ impl IslandWidget {
         {
             let dot_idx = (((lx - dot_start_x + 5.0) / 11.0).floor() as usize).min(5);
             match dot_idx {
-                0 => self.set_mode(IslandMode::MusicExpanded),
-                1 => self.set_mode(IslandMode::Notifications),
-                2 => self.set_mode(IslandMode::ControlCenter),
-                3 => self.set_mode(IslandMode::SystemOverview),
-                4 => self.set_mode(IslandMode::QuickAccess),
+                0 => self.set_mode(IslandMode::ControlCenter),
+                1 => self.set_mode(IslandMode::SystemOverview),
+                2 => self.set_mode(IslandMode::QuickAccess),
+                3 => self.set_mode(IslandMode::MusicExpanded),
+                4 => self.set_mode(IslandMode::Notifications),
                 _ => self.set_mode(IslandMode::PowerMenu),
             }
             return;
@@ -5507,29 +5695,35 @@ impl IslandWidget {
                 self.set_mode(return_mode);
             }
             IslandMode::ControlCenter => {
-                let ab_cx = island_cx + island_w * 0.5 - 134.0;
                 let ab_cy = island_top + 22.0;
-                let dnd_cx = ab_cx - 72.0;
-                let eco_cx = dnd_cx - 52.0;
-                let fx_cx = eco_cx - 59.0;
-                if (lx - fx_cx).abs() <= 29.0 && (ly - ab_cy).abs() <= 13.0 {
+                let fx_cx = island_cx - 109.0;
+                let sp_cx = island_cx - 59.0;
+                let eco_cx = island_cx - 12.0;
+                let dnd_cx = island_cx + 35.0;
+                let ab_cx = island_cx + 96.0;
+                if (lx - fx_cx).abs() <= 22.0 && (ly - ab_cy).abs() <= 13.0 {
                     self.hover_effects = !self.hover_effects;
                     self.needs_redraw = true;
                     self.save_config();
                     return;
                 }
-                if (lx - eco_cx).abs() <= 26.0 && (ly - ab_cy).abs() <= 13.0 {
+                if (lx - sp_cx).abs() <= 23.0 && (ly - ab_cy).abs() <= 13.0 {
+                    self.pending_ripple = Some(None);
+                    self.set_mode(IslandMode::CompactPill);
+                    return;
+                }
+                if (lx - eco_cx).abs() <= 19.0 && (ly - ab_cy).abs() <= 13.0 {
                     self.power_save = !self.power_save;
                     self.needs_redraw = true;
                     self.save_config();
                     return;
                 }
-                if (lx - dnd_cx).abs() <= 24.0 && (ly - ab_cy).abs() <= 13.0 {
+                if (lx - dnd_cx).abs() <= 23.0 && (ly - ab_cy).abs() <= 13.0 {
                     self.dnd_enabled = !self.dnd_enabled;
                     self.needs_redraw = true;
                     return;
                 }
-                if (lx - ab_cx).abs() <= 46.0 && (ly - ab_cy).abs() <= 13.0 {
+                if (lx - ab_cx).abs() <= 35.0 && (ly - ab_cy).abs() <= 13.0 {
                     self.app_backdrop_solid = !self.app_backdrop_solid;
                     self.needs_redraw = true;
                     self.save_config();
@@ -5665,29 +5859,14 @@ impl IslandWidget {
                                 self.set_mode(IslandMode::CompactPill);
                             }
                             2 => {
-                                self.show_toast(
-                                    "Power",
-                                    "Battery Status",
-                                    &format!(
-                                        "{}% ({})",
-                                        self.sys_stats.bat_pct,
-                                        if self.sys_stats.bat_charging {
-                                            "Charging"
-                                        } else {
-                                            "Discharging"
-                                        }
-                                    ),
-                                );
+                                self.power_save = !self.power_save;
+                                self.needs_redraw = true;
+                                self.save_config();
                             }
                             3 => {
-                                self.show_toast(
-                                    "System",
-                                    "System Uptime",
-                                    &format!(
-                                        "Up {}h {}m",
-                                        self.sys_stats.uptime_hrs, self.sys_stats.uptime_mins
-                                    ),
-                                );
+                                let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+                                let _ = Command::new("xdg-open").arg(&home).spawn();
+                                self.set_mode(IslandMode::CompactPill);
                             }
                             _ => {}
                         }
@@ -6146,6 +6325,19 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             || trimmed == "sink"
                         {
                             send_evt(IslandIpcEvent::SwitchAudioSink);
+                        } else if trimmed == "ripple"
+                            || trimmed == "splash"
+                            || trimmed.starts_with("ripple ")
+                        {
+                            let mut pts = trimmed.split_whitespace().skip(1);
+                            let pos = match (
+                                pts.next().and_then(|v| v.parse::<f32>().ok()),
+                                pts.next().and_then(|v| v.parse::<f32>().ok()),
+                            ) {
+                                (Some(x), Some(y)) => Some([x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)]),
+                                _ => None,
+                            };
+                            send_evt(IslandIpcEvent::TriggerRipple(pos));
                         } else if trimmed.starts_with("toast ") || trimmed.starts_with("notify ") {
                             let parts: Vec<&str> = trimmed.splitn(3, ' ').collect();
                             let title = parts.get(1).unwrap_or(&"Atlantis").to_string();

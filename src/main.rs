@@ -4,7 +4,9 @@ use glass_platform::wallpaper::WallpaperManager;
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
-use smithay_client_toolkit::seat::keyboard::{KeyEvent, KeyboardHandler, Modifiers};
+use smithay_client_toolkit::seat::keyboard::{
+    KeyEvent, KeyboardHandler, Keysym, Modifiers, RepeatInfo,
+};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::shell::wlr_layer::{
@@ -27,12 +29,14 @@ mod compositor;
 mod dock;
 mod island;
 mod launcher;
+mod ripple;
 mod todo;
 use center_clock::CenterHeroClock;
 use clock::ClockWidget;
 use dock::DockWidget;
 use island::IslandWidget;
 use launcher::LauncherWidget;
+use ripple::RippleOverlay;
 use todo::TodoWidget;
 
 struct ShellApp {
@@ -47,6 +51,13 @@ struct ShellApp {
 
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    held_key: Option<KeyEvent>,
+    held_key_started: Instant,
+    last_key_repeat: Instant,
+    key_repeat_enabled: bool,
+    key_repeat_delay: Duration,
+    key_repeat_interval: Duration,
+    key_modifiers: Modifiers,
     gpu: SharedGpu,
 
     clock: ClockWidget,
@@ -55,6 +66,7 @@ struct ShellApp {
     dock: DockWidget,
     center_hero: CenterHeroClock,
     launcher: LauncherWidget,
+    ripple: RippleOverlay,
 
     exit: bool,
     first_configure_count: u32,
@@ -114,6 +126,7 @@ impl OutputHandler for ShellApp {
             };
             self.center_hero.set_screen_geometry(w, h);
             self.launcher.set_screen_geometry(w, h);
+            self.ripple.set_screen_geometry(w, h);
         }
     }
 
@@ -136,6 +149,7 @@ impl OutputHandler for ShellApp {
             };
             self.center_hero.set_screen_geometry(w, h);
             self.launcher.set_screen_geometry(w, h);
+            self.ripple.set_screen_geometry(w, h);
         }
     }
 
@@ -211,6 +225,13 @@ impl LayerShellHandler for ShellApp {
             }
             self.center_hero.draw();
             self.first_configure_count += 1;
+        } else if sid == self.ripple.surface_id() {
+            self.ripple.configure(configure);
+            if self.ripple.renderer.is_none() {
+                self.ripple.init_gpu(&self.gpu);
+                self.ripple.apply_input_region(&self.compositor_state, _qh);
+            }
+            self.ripple.draw();
         }
     }
 }
@@ -275,6 +296,7 @@ impl KeyboardHandler for ShellApp {
         _raw: &[u32],
         _keysyms: &[smithay_client_toolkit::seat::keyboard::Keysym],
     ) {
+        self.held_key = None;
     }
 
     fn leave(
@@ -285,6 +307,8 @@ impl KeyboardHandler for ShellApp {
         _surface: &wl_surface::WlSurface,
         _serial: u32,
     ) {
+        self.held_key = None;
+        self.key_modifiers = Modifiers::default();
     }
 
     fn press_key(
@@ -295,32 +319,16 @@ impl KeyboardHandler for ShellApp {
         _serial: u32,
         event: KeyEvent,
     ) {
-        if self.launcher.on_keyboard_event(&event) {
-            self.launcher.needs_redraw = true;
-            self.launcher.draw();
-            self.launcher.needs_redraw = false;
-            return;
-        }
-        if event.keysym == smithay_client_toolkit::seat::keyboard::Keysym::Escape {
-            if self.island.dismiss_with_escape() {
-                self.island.draw();
-                self.island.needs_redraw = false;
-                return;
-            }
-            if self.clock.dismiss_with_escape() {
-                self.clock.draw();
-                self.clock.needs_redraw = false;
-                return;
-            }
-            if self.dock.dismiss_with_escape() {
-                self.dock.draw();
-                self.dock.needs_redraw = false;
-                return;
-            }
-        }
-        if self.todo.on_keyboard_event(&event) {
-            self.todo.draw();
-            self.todo.needs_redraw = false;
+        self.dispatch_key_input(&event);
+        let active_input =
+            self.launcher.is_open || self.todo.is_editing || self.todo.is_cal_editing;
+        if self.key_repeat_enabled && active_input && self.should_repeat_key(&event) {
+            let now = Instant::now();
+            self.held_key = Some(event);
+            self.held_key_started = now;
+            self.last_key_repeat = now;
+        } else if !Self::is_modifier_keysym(event.keysym) {
+            self.held_key = None;
         }
     }
 
@@ -330,8 +338,15 @@ impl KeyboardHandler for ShellApp {
         _qh: &QueueHandle<Self>,
         _keyboard: &wl_keyboard::WlKeyboard,
         _serial: u32,
-        _event: KeyEvent,
+        event: KeyEvent,
     ) {
+        if self
+            .held_key
+            .as_ref()
+            .is_some_and(|k| k.raw_code == event.raw_code)
+        {
+            self.held_key = None;
+        }
     }
 
     fn update_modifiers(
@@ -340,8 +355,30 @@ impl KeyboardHandler for ShellApp {
         _qh: &QueueHandle<Self>,
         _keyboard: &wl_keyboard::WlKeyboard,
         _serial: u32,
-        _modifiers: Modifiers,
+        modifiers: Modifiers,
     ) {
+        self.key_modifiers = modifiers;
+    }
+
+    fn update_repeat_info(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _keyboard: &wl_keyboard::WlKeyboard,
+        info: RepeatInfo,
+    ) {
+        match info {
+            RepeatInfo::Repeat { rate, delay } => {
+                self.key_repeat_enabled = true;
+                self.key_repeat_delay = Duration::from_millis(delay as u64);
+                self.key_repeat_interval = Duration::from_micros(1_000_000 / rate.get() as u64)
+                    .max(Duration::from_millis(8));
+            }
+            RepeatInfo::Disable => {
+                self.key_repeat_enabled = false;
+                self.held_key = None;
+            }
+        }
     }
 }
 
@@ -456,6 +493,101 @@ fn parse_color(val: &serde_json::Value) -> Option<[u8; 3]> {
 }
 
 impl ShellApp {
+    fn is_modifier_keysym(keysym: Keysym) -> bool {
+        matches!(
+            keysym,
+            Keysym::Shift_L
+                | Keysym::Shift_R
+                | Keysym::Control_L
+                | Keysym::Control_R
+                | Keysym::Alt_L
+                | Keysym::Alt_R
+                | Keysym::Super_L
+                | Keysym::Super_R
+                | Keysym::Meta_L
+                | Keysym::Meta_R
+                | Keysym::Caps_Lock
+                | Keysym::Num_Lock
+                | Keysym::Scroll_Lock
+                | Keysym::ISO_Level3_Shift
+        )
+    }
+
+    fn should_repeat_key(&self, event: &KeyEvent) -> bool {
+        if Self::is_modifier_keysym(event.keysym) {
+            return false;
+        }
+        if matches!(
+            event.keysym,
+            Keysym::Escape | Keysym::Return | Keysym::ISO_Enter | Keysym::KP_Enter
+        ) {
+            return false;
+        }
+        if (self.key_modifiers.ctrl || self.key_modifiers.alt)
+            && matches!(
+                event.keysym,
+                Keysym::d | Keysym::D | Keysym::i | Keysym::I | Keysym::u | Keysym::U
+            )
+        {
+            return false;
+        }
+        true
+    }
+
+    fn trigger_ripple(&mut self, origin: Option<[f32; 2]>) {
+        let crop = self.wallpaper_mgr.cached_buffer().map(|cache| {
+            WallpaperManager::get_wallpaper_crop(cache, 0, 0, self.ripple.width, self.ripple.height)
+        });
+        let fb = crop
+            .as_deref()
+            .or(self.center_hero.wallpaper_crop.as_deref());
+        let fb_sz = if crop.is_some() {
+            (self.ripple.width, self.ripple.height)
+        } else {
+            (self.center_hero.width, self.center_hero.height)
+        };
+        self.ripple.trigger(origin, fb, fb_sz);
+        self.ripple.draw();
+    }
+
+    fn dispatch_key_input(&mut self, event: &KeyEvent) {
+        let mods = self.key_modifiers;
+        if (mods.ctrl && (mods.shift || mods.alt)) && matches!(event.keysym, Keysym::w | Keysym::W)
+        {
+            self.trigger_ripple(None);
+            return;
+        }
+        if self.launcher.on_keyboard_event(event, mods) {
+            if self.launcher.is_open {
+                self.launcher.needs_redraw = true;
+                self.launcher.draw();
+                self.launcher.needs_redraw = false;
+            }
+            return;
+        }
+        if event.keysym == Keysym::Escape {
+            if self.island.dismiss_with_escape() {
+                self.island.draw();
+                self.island.needs_redraw = false;
+                return;
+            }
+            if self.clock.dismiss_with_escape() {
+                self.clock.draw();
+                self.clock.needs_redraw = false;
+                return;
+            }
+            if self.dock.dismiss_with_escape() {
+                self.dock.draw();
+                self.dock.needs_redraw = false;
+                return;
+            }
+        }
+        if self.todo.on_keyboard_event(event, mods) {
+            self.todo.draw();
+            self.todo.needs_redraw = false;
+        }
+    }
+
     pub fn reload_config(&mut self, conf_path: &str) {
         if let Ok(content) = std::fs::read_to_string(conf_path) {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
@@ -465,6 +597,7 @@ impl ShellApp {
                     self.todo.theme_mode = t;
                     self.dock.theme_mode = t;
                     self.center_hero.theme_mode = t;
+                    self.launcher.theme_mode = t;
                 }
                 if let Some(s) = val
                     .get("style_mode")
@@ -476,6 +609,7 @@ impl ShellApp {
                     self.todo.style_mode = s as f32;
                     self.dock.style_mode = s as f32;
                     self.center_hero.style_mode = s as f32;
+                    self.launcher.style_mode = s as f32;
                 }
                 if let Some(fs) = val.get("font_scale").and_then(|v| v.as_f64()) {
                     glass_core::font::UIFont::set_global_scale(fs as f32);
@@ -517,6 +651,16 @@ impl ShellApp {
                 self.todo.hover_effects = he;
                 self.dock.hover_effects = he;
                 self.launcher.hover_effects = he;
+                let ld = val
+                    .get("launcher_details")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                self.launcher.set_details(ld, false);
+                let ldesc = val
+                    .get("launcher_descriptions")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                self.launcher.set_descriptions(ldesc, false);
                 self.clock.overlay_dirty = true;
                 self.launcher.overlay_dirty = true;
                 // color_theme: "bw" (default pure #000/#fff), "slate"/"glass", or named accent ("ocean", "purple", "emerald", "crimson", "amber")
@@ -869,6 +1013,9 @@ fn print_cli_help() {
            status                         Show service & config status\n  \
            eco <on|off|toggle>            Control power-save / eco mode\n  \
            hover <on|off|toggle>          Toggle water edge hover optics\n  \
+           ripple [x y]                   Trigger full-screen underwater touch wave\n  \
+           launcher-details <on|off|toggle> Toggle Launcher side detail card\n  \
+           launcher-descriptions <on|off|toggle> Toggle Launcher row descriptions\n  \
            power-mode <on|off|toggle>     Alias for eco\n  \
            theme <auto|dark|light>        Set theme mode\n  \
            style <liquid|frost|obsidian>  Set glass style mode\n  \
@@ -975,6 +1122,72 @@ fn handle_cli_if_present() -> Option<i32> {
                 } else {
                     "saved to config"
                 }
+            );
+            Some(0)
+        }
+        "ripple" | "splash" | "wave" => {
+            let fifo_cmd = if args.len() >= 3 {
+                format!("ripple {} {}", args[1], args[2])
+            } else {
+                "ripple".to_string()
+            };
+            if send_fifo_cmd(&fifo_cmd) {
+                println!("triggered underwater ripple");
+                Some(0)
+            } else {
+                eprintln!("atlantis is not running");
+                Some(1)
+            }
+        }
+        "launcher-descriptions" | "launcher_descriptions" | "descriptions" | "desc" => {
+            let next = match arg {
+                "on" | "true" | "1" | "enable" => Some(true),
+                "off" | "false" | "0" | "disable" => Some(false),
+                "toggle" | "" => None,
+                _ => {
+                    eprintln!("Usage: atlantis launcher-descriptions <on|off|toggle>");
+                    return Some(2);
+                }
+            };
+            let mut resulting = false;
+            update_config_json(|obj| {
+                let cur = obj
+                    .get("launcher_descriptions")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                resulting = next.unwrap_or(!cur);
+                obj.insert("launcher_descriptions".into(), serde_json::json!(resulting));
+            });
+            let _ = send_fifo_cmd("reload");
+            println!(
+                "launcher_descriptions: {} (saved & reloaded)",
+                if resulting { "ON" } else { "OFF" }
+            );
+            Some(0)
+        }
+        "launcher-details" | "launcher_details" | "details" => {
+            let next = match arg {
+                "on" | "true" | "1" | "enable" => Some(true),
+                "off" | "false" | "0" | "disable" => Some(false),
+                "toggle" | "" => None,
+                _ => {
+                    eprintln!("Usage: atlantis launcher-details <on|off|toggle>");
+                    return Some(2);
+                }
+            };
+            let mut resulting = false;
+            update_config_json(|obj| {
+                let cur = obj
+                    .get("launcher_details")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                resulting = next.unwrap_or(!cur);
+                obj.insert("launcher_details".into(), serde_json::json!(resulting));
+            });
+            let _ = send_fifo_cmd("reload");
+            println!(
+                "launcher_details: {} (saved & reloaded)",
+                if resulting { "ON" } else { "OFF" }
             );
             Some(0)
         }
@@ -1361,6 +1574,7 @@ fn main() {
     let mut dock = DockWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut center_hero = CenterHeroClock::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut launcher = LauncherWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
+    let ripple = RippleOverlay::new(&qh, &compositor_state, &layer_shell, display_ptr);
     clock.style_mode = island.style_mode;
     clock.theme_mode = island.theme_mode;
     clock.blur_radius = island.blur_radius;
@@ -1455,6 +1669,13 @@ fn main() {
 
         pointer: None,
         keyboard: None,
+        held_key: None,
+        held_key_started: Instant::now(),
+        last_key_repeat: Instant::now(),
+        key_repeat_enabled: true,
+        key_repeat_delay: Duration::from_millis(300),
+        key_repeat_interval: Duration::from_millis(28),
+        key_modifiers: Modifiers::default(),
         gpu,
         clock,
         island,
@@ -1466,6 +1687,7 @@ fn main() {
         first_configure_count: 0,
         wallpaper_mgr,
         launcher,
+        ripple,
     };
 
     app.reload_config(&conf_path);
@@ -1639,6 +1861,17 @@ fn main() {
             app.launcher.needs_redraw = true;
             app.center_hero.needs_redraw = true;
         }
+        if let Some(origin) = app.island.pending_ripple.take() {
+            app.trigger_ripple(origin);
+        }
+        if let Some(origin) = app.clock.pending_ripple.take() {
+            app.trigger_ripple(origin);
+        }
+        if app.clock.power_save != prev_power_save {
+            app.island.power_save = app.clock.power_save;
+            app.island.overlay_dirty = true;
+            app.island.needs_redraw = true;
+        }
         if app.island.power_save != prev_power_save {
             prev_power_save = app.island.power_save;
             let ps = prev_power_save;
@@ -1661,6 +1894,7 @@ fn main() {
                 r.set_power_save(ps);
             }
             app.clock.power_save = ps;
+            app.clock.overlay_dirty = true;
             app.todo.power_save = ps;
             app.dock.power_save = ps;
             app.launcher.power_save = ps;
@@ -1715,11 +1949,44 @@ fn main() {
         app.todo.check_todos();
         app.todo.check_calendar();
 
+        if let Some(hk) = app.held_key.clone() {
+            let active_input =
+                app.launcher.is_open || app.todo.is_editing || app.todo.is_cal_editing;
+            if !active_input || !app.key_repeat_enabled {
+                app.held_key = None;
+            } else {
+                let now_r = Instant::now();
+                let delay_end = app.held_key_started + app.key_repeat_delay;
+                if now_r >= delay_end {
+                    if app.last_key_repeat == app.held_key_started {
+                        app.last_key_repeat = delay_end
+                            .checked_sub(app.key_repeat_interval)
+                            .unwrap_or(delay_end);
+                    }
+                    let mut steps = 0u8;
+                    while now_r.saturating_duration_since(app.last_key_repeat)
+                        >= app.key_repeat_interval
+                        && steps < 4
+                    {
+                        app.last_key_repeat += app.key_repeat_interval;
+                        app.dispatch_key_input(&hk);
+                        if !(app.launcher.is_open || app.todo.is_editing || app.todo.is_cal_editing)
+                        {
+                            app.held_key = None;
+                            break;
+                        }
+                        steps += 1;
+                    }
+                }
+            }
+        }
+
         let island_active = app.island.update_physics(dt);
         let todo_active = app.todo.update_physics(dt);
         let clock_active = app.clock.update_physics(dt);
         let dock_active = app.dock.update_physics(dt);
         let launcher_active = app.launcher.update_physics(dt);
+        let ripple_active = app.ripple.update_physics();
 
         // Check wallpaper updates across all widgets
         if app.wallpaper_mgr.check_update() {
@@ -1796,8 +2063,12 @@ fn main() {
         let now_local = chrono::Local::now();
         let cur_min = now_local.minute();
         let minute_changed = cur_min != last_minute;
-        let any_active =
-            island_active || todo_active || clock_active || dock_active || launcher_active;
+        let any_active = island_active
+            || todo_active
+            || clock_active
+            || dock_active
+            || launcher_active
+            || ripple_active;
         let any_dwelling = app.island.hover_dwell_start.is_some()
             || app.island.hot_edge_dwell_start.is_some()
             || app.dock.hot_edge_dwell_start.is_some();
@@ -1849,6 +2120,10 @@ fn main() {
                 app.launcher.needs_redraw = false;
                 drawn = true;
             }
+            if ripple_active || app.ripple.needs_redraw {
+                app.ripple.draw();
+                drawn = true;
+            }
 
             if drawn {
                 last_draw = Instant::now();
@@ -1886,10 +2161,11 @@ fn main() {
             || app.clock.needs_redraw
             || app.dock.needs_redraw
             || app.launcher.needs_redraw
-            || app.center_hero.needs_redraw;
+            || app.center_hero.needs_redraw
+            || app.ripple.needs_redraw;
         let animating = any_active || any_dwelling || pending_redraw;
 
-        let timeout_ms = if animating {
+        let base_timeout_ms = if animating {
             let elapsed = last_frame.elapsed();
             let music_only_compact = app.island.music.is_playing
                 && app.island.mode == island::IslandMode::CompactPill
@@ -1912,6 +2188,22 @@ fn main() {
             3000
         } else {
             1000
+        };
+        let timeout_ms = if app.key_repeat_enabled
+            && app.held_key.is_some()
+            && (app.launcher.is_open || app.todo.is_editing || app.todo.is_cal_editing)
+        {
+            let now_r = Instant::now();
+            let delay_end = app.held_key_started + app.key_repeat_delay;
+            let next_due = if now_r < delay_end || app.last_key_repeat == app.held_key_started {
+                delay_end
+            } else {
+                app.last_key_repeat + app.key_repeat_interval
+            };
+            let wait_ms = next_due.saturating_duration_since(now_r).as_millis() as i32;
+            base_timeout_ms.min(wait_ms.max(1))
+        } else {
+            base_timeout_ms
         };
 
         let guard = match conn.prepare_read() {
@@ -2109,5 +2401,16 @@ mod tests {
         drop(server);
         drop(listener);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_pop_word_and_modifier_filter() {
+        let mut s = "brave browser  ".to_string();
+        TodoWidget::pop_word(&mut s);
+        assert_eq!(s, "brave ");
+        TodoWidget::pop_word(&mut s);
+        assert_eq!(s, "");
+        assert!(ShellApp::is_modifier_keysym(Keysym::Control_L));
+        assert!(!ShellApp::is_modifier_keysym(Keysym::BackSpace));
     }
 }

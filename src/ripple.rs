@@ -1,0 +1,339 @@
+use glass_core::geometry::Shape;
+use glass_core::material::Material;
+use glass_core::{GlassRenderer, GlassSurface, SharedGpu};
+use raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle,
+    RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle, WindowHandle,
+};
+use smithay_client_toolkit::compositor::CompositorState;
+use smithay_client_toolkit::shell::wlr_layer::{
+    Anchor, KeyboardInteractivity, Layer, LayerShell, LayerSurface, LayerSurfaceConfigure,
+};
+use smithay_client_toolkit::shell::WaylandSurface;
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Instant;
+use wayland_client::protocol::{wl_region, wl_surface};
+use wayland_client::{Dispatch, Proxy, QueueHandle};
+
+const RIPPLE_DURATION_SECS: f32 = 1.55;
+
+pub struct WaylandWindow {
+    pub surface: wl_surface::WlSurface,
+    pub display: *mut std::ffi::c_void,
+}
+
+unsafe impl Send for WaylandWindow {}
+unsafe impl Sync for WaylandWindow {}
+
+impl HasWindowHandle for WaylandWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let ptr = std::ptr::NonNull::new(self.surface.id().as_ptr() as *mut _).unwrap();
+        let handle = WaylandWindowHandle::new(ptr);
+        unsafe { Ok(WindowHandle::borrow_raw(RawWindowHandle::Wayland(handle))) }
+    }
+}
+
+impl HasDisplayHandle for WaylandWindow {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        let ptr = std::ptr::NonNull::new(self.display).unwrap();
+        let handle = WaylandDisplayHandle::new(ptr);
+        unsafe { Ok(DisplayHandle::borrow_raw(RawDisplayHandle::Wayland(handle))) }
+    }
+}
+
+/// Full-screen, click-through underwater optical ripple surface (`Layer::Overlay`).
+/// Stays completely transparent and zero-cost at idle (`render(&[])`).
+pub struct RippleOverlay {
+    #[allow(dead_code)]
+    pub layer_surface: Option<LayerSurface>,
+    pub surface: wl_surface::WlSurface,
+    pub window_wrapper: Arc<WaylandWindow>,
+    pub renderer: Option<GlassRenderer>,
+    pub width: u32,
+    pub height: u32,
+    pub active: bool,
+    pub started_at: Instant,
+    pub origin: [f32; 2],
+    pub needs_redraw: bool,
+    pub bg_rgba: Vec<u8>,
+}
+
+impl RippleOverlay {
+    pub fn new<D>(
+        qh: &QueueHandle<D>,
+        compositor: &CompositorState,
+        layer_shell: &LayerShell,
+        display_ptr: *mut std::ffi::c_void,
+    ) -> Self
+    where
+        D: Dispatch<wl_surface::WlSurface, smithay_client_toolkit::compositor::SurfaceData>
+            + Dispatch<
+                smithay_client_toolkit::reexports::protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+                smithay_client_toolkit::shell::wlr_layer::LayerSurfaceData,
+            > + 'static,
+{
+        let surface = compositor.create_surface(qh);
+        let layer_surface = layer_shell.create_layer_surface(
+            qh,
+            surface.clone(),
+            Layer::Overlay,
+            Some("liquid-glass-ripple"),
+            None,
+        );
+        layer_surface.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        layer_surface.set_size(0, 0);
+        layer_surface.set_exclusive_zone(-1);
+        layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer_surface.commit();
+
+        let window_wrapper = Arc::new(WaylandWindow {
+            surface: surface.clone(),
+            display: display_ptr,
+        });
+
+        Self {
+            layer_surface: Some(layer_surface),
+            surface,
+            window_wrapper,
+            renderer: None,
+            width: 1920,
+            height: 1080,
+            active: false,
+            started_at: Instant::now(),
+            origin: [0.5, 0.5],
+            needs_redraw: false,
+            bg_rgba: Vec::new(),
+        }
+    }
+
+    pub fn surface_id(&self) -> wayland_client::backend::ObjectId {
+        self.surface.id()
+    }
+
+    pub fn apply_input_region<D>(&self, compositor: &CompositorState, qh: &QueueHandle<D>)
+    where
+        D: Dispatch<wl_region::WlRegion, ()> + 'static,
+    {
+        // Always empty input region so the entire overlay is 100% click-through.
+        let empty = compositor.wl_compositor().create_region(qh, ());
+        self.surface.set_input_region(Some(&empty));
+        empty.destroy();
+        self.surface.commit();
+    }
+
+    pub fn configure(&mut self, configure: LayerSurfaceConfigure) {
+        if configure.new_size.0 != 0 && configure.new_size.1 != 0 {
+            self.width = configure.new_size.0;
+            self.height = configure.new_size.1;
+            if let Some(renderer) = &mut self.renderer {
+                renderer.resize(self.width, self.height);
+            }
+        }
+    }
+
+    pub fn set_screen_geometry(&mut self, w: u32, h: u32) {
+        if w == 0 || h == 0 || (w == self.width && h == self.height) {
+            return;
+        }
+        self.width = w;
+        self.height = h;
+        if let Some(renderer) = &mut self.renderer {
+            renderer.resize(w, h);
+        }
+    }
+
+    pub fn init_gpu(&mut self, gpu: &SharedGpu) {
+        let mut renderer = gpu
+            .create_renderer(self.window_wrapper.clone(), self.width, self.height)
+            .expect("Failed to create GlassRenderer for ripple overlay");
+        renderer.set_power_save(false);
+        self.renderer = Some(renderer);
+    }
+
+    pub fn trigger(
+        &mut self,
+        origin_norm: Option<[f32; 2]>,
+        fallback_bg: Option<&[u8]>,
+        fb_size: (u32, u32),
+    ) {
+        self.origin = origin_norm.unwrap_or_else(|| {
+            if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
+                [
+                    (cx as f32 / self.width.max(1) as f32).clamp(0.05, 0.95),
+                    (cy as f32 / self.height.max(1) as f32).clamp(0.05, 0.95),
+                ]
+            } else {
+                [0.5, 0.5]
+            }
+        });
+
+        if !self.active || self.bg_rgba.is_empty() {
+            self.bg_rgba = Self::capture_screen(self.width, self.height, fallback_bg, fb_size);
+        }
+        if let Some(renderer) = &mut self.renderer {
+            renderer.update_background(self.width, self.height, &self.bg_rgba);
+        }
+
+        self.active = true;
+        self.started_at = Instant::now();
+        self.needs_redraw = true;
+    }
+
+    pub fn update_physics(&mut self) -> bool {
+        if !self.active {
+            return false;
+        }
+        if self.started_at.elapsed().as_secs_f32() >= RIPPLE_DURATION_SECS {
+            self.active = false;
+            self.needs_redraw = true;
+            return true;
+        }
+        true
+    }
+
+    pub fn draw(&mut self) -> bool {
+        let Some(renderer) = &mut self.renderer else {
+            return false;
+        };
+
+        if !self.active {
+            let _ = renderer.render(&[]);
+            self.needs_redraw = false;
+            return false;
+        }
+
+        let age = self.started_at.elapsed().as_secs_f32();
+        if age >= RIPPLE_DURATION_SECS {
+            self.active = false;
+            self.needs_redraw = false;
+            let _ = renderer.render(&[]);
+            return false;
+        }
+
+        let fade = 1.0 - ((age - 1.05).max(0.0) / 0.50).clamp(0.0, 1.0);
+        let wave = GlassSurface::new()
+            .material(Material::LiquidGlass)
+            .shape(Shape::RoundedRectangle { radius: 0.0 })
+            .bounds(0.0, 0.0, 1.0, 1.0)
+            .curvature(0.0)
+            .bevel(12.0)
+            .refraction(36.0)
+            .dispersion(0.16)
+            .blur(0.0)
+            .specular(1.30)
+            .fresnel(0.65)
+            .style_mode(2.0)
+            .tint(age, fade, 1.0, 0.0)
+            .element_type(29.0)
+            .pointer_pos(self.origin[0], self.origin[1]);
+
+        let _ = renderer.render(&[wave]);
+        self.needs_redraw = false;
+        true
+    }
+
+    fn capture_screen(
+        dw: u32,
+        dh: u32,
+        fallback_bg: Option<&[u8]>,
+        fb_size: (u32, u32),
+    ) -> Vec<u8> {
+        if let Ok(out) = Command::new("grim").args(["-t", "ppm", "-"]).output() {
+            if out.status.success() {
+                if let Some((sw, sh, rgba)) = Self::parse_ppm_p6(&out.stdout) {
+                    return if sw == dw && sh == dh {
+                        rgba
+                    } else {
+                        Self::scale_rgba_nearest(&rgba, sw, sh, dw, dh)
+                    };
+                }
+            }
+        }
+        if let Some(bg) = fallback_bg {
+            if fb_size.0 > 0 && fb_size.1 > 0 && bg.len() >= (fb_size.0 * fb_size.1 * 4) as usize {
+                return Self::scale_rgba_nearest(bg, fb_size.0, fb_size.1, dw, dh);
+            }
+        }
+        let mut solid = vec![0u8; (dw * dh * 4) as usize];
+        for px in solid.as_chunks_mut::<4>().0 {
+            px[0] = 22;
+            px[1] = 30;
+            px[2] = 44;
+            px[3] = 255;
+        }
+        solid
+    }
+
+    fn parse_ppm_p6(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+        if bytes.len() < 8 || &bytes[..2] != b"P6" {
+            return None;
+        }
+        let mut idx = 2usize;
+        let mut tokens = Vec::with_capacity(3);
+        while tokens.len() < 3 && idx < bytes.len() {
+            while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
+                idx += 1;
+            }
+            if idx < bytes.len() && bytes[idx] == b'#' {
+                while idx < bytes.len() && bytes[idx] != b'\n' {
+                    idx += 1;
+                }
+                continue;
+            }
+            let start = idx;
+            while idx < bytes.len() && !bytes[idx].is_ascii_whitespace() {
+                idx += 1;
+            }
+            if idx > start {
+                let s = std::str::from_utf8(&bytes[start..idx]).ok()?;
+                tokens.push(s.parse::<u32>().ok()?);
+            }
+        }
+        if tokens.len() < 3 || idx >= bytes.len() || tokens[0] == 0 || tokens[1] == 0 {
+            return None;
+        }
+        idx += 1; // Single whitespace byte after maxval per PPM spec
+        let (w, h) = (tokens[0], tokens[1]);
+        let needed = (w as usize) * (h as usize) * 3;
+        if idx + needed > bytes.len() {
+            return None;
+        }
+        let rgb = &bytes[idx..idx + needed];
+        let mut rgba = vec![255u8; (w as usize) * (h as usize) * 4];
+        for (src, dst) in rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(rgba.as_chunks_mut::<4>().0.iter_mut())
+        {
+            dst[0] = src[0];
+            dst[1] = src[1];
+            dst[2] = src[2];
+        }
+        Some((w, h, rgba))
+    }
+
+    fn scale_rgba_nearest(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
+        if sw == dw && sh == dh {
+            return src.to_vec();
+        }
+        let mut dst = vec![0u8; (dw * dh * 4) as usize];
+        for dy in 0..dh {
+            let sy = ((dy as u64 * sh as u64) / dh.max(1) as u64).min(sh.saturating_sub(1) as u64)
+                as usize;
+            let srow = sy * sw as usize;
+            let drow = (dy * dw) as usize;
+            for dx in 0..dw {
+                let sx = ((dx as u64 * sw as u64) / dw.max(1) as u64)
+                    .min(sw.saturating_sub(1) as u64) as usize;
+                let si = (srow + sx) * 4;
+                let di = (drow + dx as usize) * 4;
+                if si + 3 < src.len() && di + 3 < dst.len() {
+                    dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
+                }
+            }
+        }
+        dst
+    }
+}

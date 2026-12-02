@@ -8,7 +8,7 @@ use raw_window_handle::{
 };
 use serde::{Deserialize, Serialize};
 use smithay_client_toolkit::compositor::{CompositorState, SurfaceData};
-use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
+use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym, Modifiers};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind};
 use smithay_client_toolkit::shell::wlr_layer::{
     Anchor, KeyboardInteractivity, Layer, LayerShell, LayerSurface, LayerSurfaceConfigure,
@@ -104,6 +104,8 @@ pub struct TodoWidget {
 
     pub wallpaper_crop: Option<Vec<u8>>,
     pub overlay_buffer: Vec<u8>,
+    pub overlay_dirty: bool,
+    pub last_overlay_key: u64,
     pub is_wallpaper_light: bool,
 
     pub todos: TodoState,
@@ -261,6 +263,8 @@ impl TodoWidget {
 
             wallpaper_crop: None,
             overlay_buffer: Vec::new(),
+            overlay_dirty: true,
+            last_overlay_key: 0,
             is_wallpaper_light: false,
 
             todos,
@@ -790,7 +794,7 @@ impl TodoWidget {
         }
     }
 
-    pub fn on_keyboard_event(&mut self, event: &KeyEvent) -> bool {
+    pub fn on_keyboard_event(&mut self, event: &KeyEvent, mods: Modifiers) -> bool {
         if self.is_cal_editing {
             match event.keysym {
                 Keysym::Return => {
@@ -811,17 +815,34 @@ impl TodoWidget {
                     true
                 }
                 Keysym::BackSpace => {
+                    if mods.ctrl {
+                        Self::pop_word(&mut self.cal_input_buffer);
+                    } else {
+                        self.cal_input_buffer.pop();
+                    }
+                    true
+                }
+                Keysym::Delete => {
                     self.cal_input_buffer.pop();
                     true
                 }
+                Keysym::u | Keysym::U if mods.ctrl => {
+                    self.cal_input_buffer.clear();
+                    true
+                }
                 _ => {
+                    if mods.ctrl || mods.alt || mods.logo {
+                        return false;
+                    }
                     if let Some(txt) = &event.utf8 {
+                        let mut pushed = false;
                         for ch in txt.chars() {
                             if !ch.is_control() {
                                 self.cal_input_buffer.push(ch);
+                                pushed = true;
                             }
                         }
-                        true
+                        pushed
                     } else {
                         false
                     }
@@ -850,17 +871,34 @@ impl TodoWidget {
                     true
                 }
                 Keysym::BackSpace => {
+                    if mods.ctrl {
+                        Self::pop_word(&mut self.input_buffer);
+                    } else {
+                        self.input_buffer.pop();
+                    }
+                    true
+                }
+                Keysym::Delete => {
                     self.input_buffer.pop();
                     true
                 }
+                Keysym::u | Keysym::U if mods.ctrl => {
+                    self.input_buffer.clear();
+                    true
+                }
                 _ => {
+                    if mods.ctrl || mods.alt || mods.logo {
+                        return false;
+                    }
                     if let Some(txt) = &event.utf8 {
+                        let mut pushed = false;
                         for ch in txt.chars() {
                             if !ch.is_control() {
                                 self.input_buffer.push(ch);
+                                pushed = true;
                             }
                         }
-                        true
+                        pushed
                     } else {
                         false
                     }
@@ -880,6 +918,15 @@ impl TodoWidget {
             true
         } else {
             false
+        }
+    }
+
+    pub fn pop_word(s: &mut String) {
+        while s.ends_with(char::is_whitespace) {
+            s.pop();
+        }
+        while s.ends_with(|c: char| !c.is_whitespace()) {
+            s.pop();
         }
     }
     fn filtered_indices(&self) -> Vec<usize> {
@@ -1461,7 +1508,7 @@ impl TodoWidget {
             14.5,
             tab1_col,
             [0, 0, 0, 0],
-            FontWeight::Bold,
+            FontWeight::SemiBold,
         );
 
         let agenda_label = "Agenda";
@@ -1482,7 +1529,7 @@ impl TodoWidget {
             14.5,
             tab2_col,
             [0, 0, 0, 0],
-            FontWeight::Bold,
+            FontWeight::SemiBold,
         );
 
         if tasks_offset_x > -(content_w as f32) + 2.0 {
@@ -1560,7 +1607,7 @@ impl TodoWidget {
                 14.0,
                 f0_col,
                 [0, 0, 0, 0],
-                FontWeight::Bold,
+                FontWeight::SemiBold,
             );
             self.font.draw_text_centered(
                 buf,
@@ -1572,7 +1619,7 @@ impl TodoWidget {
                 14.0,
                 f1_col,
                 [0, 0, 0, 0],
-                FontWeight::Bold,
+                FontWeight::SemiBold,
             );
             self.font.draw_text_centered(
                 buf,
@@ -1584,7 +1631,7 @@ impl TodoWidget {
                 14.0,
                 f2_col,
                 [0, 0, 0, 0],
-                FontWeight::Bold,
+                FontWeight::SemiBold,
             );
 
             // 3. Task Rows (cy = 122.5 + row_idx * 44.0)
@@ -1605,7 +1652,7 @@ impl TodoWidget {
                     14.5,
                     col_dimmed,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
             }
             for (row_idx, &actual_idx) in visible_indices.iter().enumerate().take(6) {
@@ -1614,7 +1661,10 @@ impl TodoWidget {
                 let slide_x = self.slide_offsets[row_idx];
 
                 // Regional luminance adaptation: sample the actual text's bounding box width
-                let text_w = (self.font.measure_text(&task.text, 15.5, FontWeight::Bold) as u32)
+                let text_w = (self
+                    .font
+                    .measure_text(&task.text, 15.5, FontWeight::SemiBold)
+                    as u32)
                     .clamp(40, 240);
                 let (_mean_lum, _spread, _) = if let Some(crop) = &self.wallpaper_crop {
                     sample_subcrop_stats(
@@ -1647,9 +1697,9 @@ impl TodoWidget {
                 };
 
                 let (text_col, weight) = if task.done {
-                    (row_dimmed, FontWeight::Regular)
+                    (row_dimmed, FontWeight::SemiBold)
                 } else {
-                    (row_primary, FontWeight::Bold)
+                    (row_primary, FontWeight::SemiBold)
                 };
 
                 // Slide-to-Delete: Pure optical translucent liquid glass
@@ -1697,7 +1747,7 @@ impl TodoWidget {
                         11.5,
                         [255, 235, 240, 220],
                         [0, 0, 0, 0],
-                        FontWeight::Bold,
+                        FontWeight::SemiBold,
                     );
 
                     // Top: Translucent sliding liquid glass row
@@ -1947,7 +1997,7 @@ impl TodoWidget {
                     14.5,
                     input_col,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
 
                 // Blinking cursor
@@ -1981,7 +2031,7 @@ impl TodoWidget {
                     12.0,
                     add_dimmed,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
             } else {
                 self.font.draw_text_centered_y(
@@ -1994,7 +2044,7 @@ impl TodoWidget {
                     14.5,
                     add_secondary,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
 
                 // Dedicated '+' action button pill on right sharing input bar's ink
@@ -2023,7 +2073,7 @@ impl TodoWidget {
                     16.0,
                     add_primary,
                     col_shadow,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
             }
         }
@@ -2043,7 +2093,7 @@ impl TodoWidget {
                     14.5,
                     col_dimmed,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
                 self.font.draw_text_centered(
                     buf,
@@ -2055,7 +2105,7 @@ impl TodoWidget {
                     11.5,
                     col_secondary,
                     col_shadow,
-                    FontWeight::Regular,
+                    FontWeight::SemiBold,
                 );
             } else {
                 for (idx, item) in self.events.iter().enumerate().take(6) {
@@ -2093,7 +2143,7 @@ impl TodoWidget {
                         11.0,
                         col_secondary,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
 
                     // Title (starts at x = 108.0)
@@ -2113,7 +2163,7 @@ impl TodoWidget {
                         13.5,
                         col_primary,
                         col_shadow,
-                        FontWeight::Bold,
+                        FontWeight::SemiBold,
                     );
 
                     // Tag (cx = 304.0)
@@ -2128,7 +2178,7 @@ impl TodoWidget {
                         10.0,
                         col_dimmed,
                         col_shadow,
-                        FontWeight::Bold,
+                        FontWeight::SemiBold,
                     );
                 }
             }
@@ -2156,7 +2206,7 @@ impl TodoWidget {
                     12.0,
                     input_col,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
 
                 let elapsed_ms = self.cal_edit_start_time.elapsed().as_millis();
@@ -2188,7 +2238,7 @@ impl TodoWidget {
                     11.5,
                     col_primary,
                     col_shadow,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
             } else {
                 let btn_bg = if is_light {
@@ -2227,7 +2277,7 @@ impl TodoWidget {
                     11.5,
                     col_primary,
                     col_shadow,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
 
                 // 2. Events status count (cx = 175.0)
@@ -2242,7 +2292,7 @@ impl TodoWidget {
                     12.0,
                     col_secondary,
                     col_shadow,
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
 
                 // 3. Settings button pill with Lucide Settings gear icon (cx = 308.0)
@@ -2269,11 +2319,67 @@ impl TodoWidget {
         }
     }
 
+    fn overlay_state_key(&self, t: f32, progress_packed: f32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.width.hash(&mut h);
+        self.height.hash(&mut h);
+        ((t * 200.0) as i32).hash(&mut h);
+        ((self.tab_spring.value * 200.0) as i32).hash(&mut h);
+        ((self.filter_spring.value * 200.0) as i32).hash(&mut h);
+        self.active_tab.hash(&mut h);
+        self.active_filter.hash(&mut h);
+        progress_packed.to_bits().hash(&mut h);
+        self.todos.tasks.len().hash(&mut h);
+        self.events.len().hash(&mut h);
+        self.is_editing.hash(&mut h);
+        self.is_cal_editing.hash(&mut h);
+        self.input_buffer.hash(&mut h);
+        self.cal_input_buffer.hash(&mut h);
+        if self.is_editing || self.is_cal_editing {
+            (self.edit_start_time.elapsed().as_millis() / 450).hash(&mut h);
+        }
+        for s in self.slide_offsets {
+            (s.to_bits() / 4).hash(&mut h);
+        }
+        self.effective_is_light().hash(&mut h);
+        (self.effective_style_mode() >= 1.5).hash(&mut h);
+        self.pure_bw.hash(&mut h);
+        self.accent_color.hash(&mut h);
+        (self.dock_mode as u32).hash(&mut h);
+        let mut hover_zone = -1i32;
+        if t > 0.05 && self.is_hovered {
+            let cur_lx = self.cursor_pos[0] * (self.width as f32);
+            let cur_ly = self.cursor_pos[1] * (self.height as f32);
+            let card_top = self.dock_mode.dock_y();
+            let half_w = CARD_W * 0.5;
+            let local_x = cur_lx - ((self.current_cx() - half_w) + 180.0);
+            let local_y = cur_ly - card_top;
+            if local_x.abs() <= 156.0 {
+                if (local_y - self.get_tasks_add_bar_cy()).abs() <= 16.0 {
+                    hover_zone = 100;
+                } else {
+                    for r in 0..6i32 {
+                        let cy = 122.5 + (r as f32) * 44.0;
+                        if (local_y - cy).abs() <= 18.0 {
+                            hover_zone = r;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        hover_zone.hash(&mut h);
+        h.finish()
+    }
+
     pub fn draw(&mut self) -> bool {
         if self.is_hidden_by_window && self.is_compact {
             if let Some(renderer) = &mut self.renderer {
                 self.overlay_buffer.fill(0);
                 renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = true;
+                self.last_overlay_key = 0;
                 let _ = renderer.render(&[]);
             }
             return false;
@@ -2296,23 +2402,31 @@ impl TodoWidget {
         let progress_packed = (((item_count & 0xFFFF) << 16) | (bitmask & 0xFFFF)) as f32;
 
         let _card_h = self.get_card_height();
+        let t = self.size_spring.value.clamp(0.0, 1.0);
+        let overlay_key = self.overlay_state_key(t, progress_packed);
+        let needs_overlay_upload = self.overlay_dirty || overlay_key != self.last_overlay_key;
 
         // Generate dynamic Quicksand font overlay (reusing overlay_buffer without frame reallocations)
-        let required_len = (self.width * self.height * 4) as usize;
-        if self.overlay_buffer.len() != required_len {
-            self.overlay_buffer.resize(required_len, 0);
-        } else {
-            self.overlay_buffer.fill(0);
+        if needs_overlay_upload {
+            let required_len = (self.width * self.height * 4) as usize;
+            if self.overlay_buffer.len() != required_len {
+                self.overlay_buffer.resize(required_len, 0);
+            } else {
+                self.overlay_buffer.fill(0);
+            }
         }
-        let mut overlay_buf = std::mem::take(&mut self.overlay_buffer);
+        let mut overlay_buf = if needs_overlay_upload {
+            std::mem::take(&mut self.overlay_buffer)
+        } else {
+            Vec::new()
+        };
 
-        let t = self.size_spring.value.clamp(0.0, 1.0);
         let cx = self.current_cx();
 
         let card_top = self.dock_mode.dock_y();
 
         // 1. Render expanded content into overlay_buf if t > 0.05
-        if t > 0.05 {
+        if needs_overlay_upload && t > 0.05 {
             let content_w = CARD_W as usize;
             let content_h = CARD_H as usize;
             let mut content_buf = vec![0u8; content_w * content_h * 4];
@@ -2348,7 +2462,7 @@ impl TodoWidget {
         }
 
         // 2. Render compact tab overview if t < 0.35
-        if t < 0.35 {
+        if needs_overlay_upload && t < 0.35 {
             let comp_alpha = ((0.35 - t) / 0.35).clamp(0.0, 1.0);
             let is_light = self.effective_is_light();
             let is_liquid = self.effective_style_mode() >= 1.5;
@@ -2379,13 +2493,15 @@ impl TodoWidget {
                 13.5,
                 ink_col,
                 shadow_col,
-                FontWeight::Bold,
+                FontWeight::SemiBold,
             );
 
             // Count pending tasks
             let pending = self.todos.tasks.iter().filter(|tk| !tk.done).count();
             let badge_str = format!("{}", pending);
-            let badge_w = self.font.measure_text(&badge_str, 12.0, FontWeight::Bold);
+            let badge_w = self
+                .font
+                .measure_text(&badge_str, 12.0, FontWeight::SemiBold);
             let badge_cx = cx + 32.0;
             let badge_bg = if is_light {
                 [0, 0, 0, (28.0 * comp_alpha) as u8]
@@ -2406,7 +2522,7 @@ impl TodoWidget {
             let badge_text_x = badge_cx - badge_w * 0.5;
             let badge_baseline =
                 self.font
-                    .vertical_center_baseline(pill_cy, 12.0, FontWeight::Bold);
+                    .vertical_center_baseline(pill_cy, 12.0, FontWeight::SemiBold);
             self.font.draw_text_with_shadow(
                 &mut overlay_buf,
                 self.width,
@@ -2417,15 +2533,22 @@ impl TodoWidget {
                 12.0,
                 ink_col,
                 shadow_col,
-                FontWeight::Bold,
+                FontWeight::SemiBold,
             );
+        }
+        if needs_overlay_upload {
+            self.overlay_buffer = overlay_buf;
+            self.overlay_dirty = false;
+            self.last_overlay_key = overlay_key;
         }
 
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
 
         let eff_style = self.effective_style_mode();
-        let rendered = if let Some(renderer) = &mut self.renderer {
-            renderer.update_overlay(self.width, self.height, &overlay_buf);
+        if let Some(renderer) = &mut self.renderer {
+            if needs_overlay_upload {
+                renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+            }
 
             let (px, py) = if self.hover_effects && self.is_hovered {
                 (self.cursor_pos[0], self.cursor_pos[1])
@@ -2470,9 +2593,7 @@ impl TodoWidget {
             true
         } else {
             false
-        };
-        self.overlay_buffer = overlay_buf;
-        rendered
+        }
     }
 }
 
