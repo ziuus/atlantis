@@ -23,48 +23,46 @@ use smithay_client_toolkit::shell::WaylandSurface;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::Instant;
 use wayland_backend::client::ObjectId;
 use wayland_client::protocol::{wl_region, wl_surface};
 use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
-pub const LAUNCHER_W: u32 = 640;
+pub const LAUNCHER_W: u32 = 680;
 pub const LAUNCHER_H: u32 = 424;
-const SEARCH_CARD_X: f32 = 40.0;
-const SEARCH_CARD_W: f32 = 560.0;
-const SEARCH_CARD_Y: f32 = 2.0;
-const SEARCH_CARD_H: f32 = 52.0;
 
-const HERO_Y: f32 = 68.0;
-const HERO_H: f32 = 108.0;
-const HERO_MARGIN: f32 = 16.0;
-const HERO_GAP: f32 = 16.0;
-const HERO_W: f32 = 140.0;
+// Two crisp non-overlapping Liquid Glass surfaces: top command capsule + studio deck.
+const SEARCH_X: f32 = 12.0;
+const SEARCH_Y: f32 = 8.0;
+const SEARCH_W: f32 = 656.0;
+const SEARCH_H: f32 = 54.0;
 
-const BENTO_Y: f32 = 192.0;
-const BENTO_COL_W: f32 = 296.0;
-const BENTO_ROW_H: f32 = 56.0;
-const BENTO_ROW_GAP: f32 = 10.0;
-const FOOTER_CY: f32 = 398.0;
+const PANEL_X: f32 = 12.0;
+const PANEL_Y: f32 = 72.0;
+const PANEL_W: f32 = 656.0;
+const PANEL_H: f32 = 338.0;
+const PANEL_RADIUS: f32 = 24.0;
 
-const MAX_VISIBLE_ITEMS: usize = 10;
+const LIST_X: f32 = 22.0;
+const LIST_Y: f32 = 104.0;
+const LIST_W: f32 = 368.0;
+const ROW_H: f32 = 43.0;
+const DIVIDER_X: f32 = 402.0;
+const INSP_CX: f32 = 535.0;
+const FOOTER_LINE_Y: f32 = 368.0;
+const FOOTER_TEXT_Y: f32 = 388.0;
+const ACTION_BTN_CX: f32 = INSP_CX;
+const ACTION_BTN_CY: f32 = 340.0;
+const ACTION_BTN_HW: f32 = 96.0;
+const ACTION_BTN_HH: f32 = 15.0;
+
+const MAX_VISIBLE_ROWS: usize = 6;
 const SMALL_ICON_SZ: u32 = 28;
 const LARGE_ICON_SZ: u32 = 52;
 
 type LensColors = ([u8; 4], [u8; 4], [u8; 4], [u8; 4], [u8; 4]);
-
-#[derive(Clone, Copy)]
-struct SlotLayout {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    radius: f32,
-    is_hero: bool,
-    is_calc_wide: bool,
-}
 
 pub struct WaylandWindow {
     pub surface: wl_surface::WlSurface,
@@ -138,6 +136,9 @@ pub struct LauncherWidget {
     pub anim_speed: f32,
     pub is_wallpaper_light: bool,
     pub wallpaper_crop: Option<Vec<u8>>,
+    cached_search_light: bool,
+    cached_panel_light: bool,
+    cta_hovered: bool,
 
     pub font: UIFont,
     pub overlay_buffer: Vec<u8>,
@@ -149,9 +150,11 @@ pub struct LauncherWidget {
     pub selected_idx: usize,
     pub scroll_offset: usize,
     pub apps: Vec<DesktopApp>,
+    apps_stamp: Option<std::time::SystemTime>,
     pub freq: HashMap<String, u32>,
     filtered: Vec<SearchResult>,
     icon_cache: HashMap<String, Option<CachedIcon>>,
+    icon_rx: Option<mpsc::Receiver<(String, Option<CachedIcon>)>>,
     pub opened_at: Instant,
 }
 
@@ -194,6 +197,27 @@ impl LauncherWidget {
 
         let freq = Self::load_freq();
         let apps = Self::scan_desktop_apps();
+        let apps_stamp = Self::app_dirs_stamp();
+        let (icon_tx, icon_rx) = mpsc::channel();
+        let preload_apps = apps.clone();
+        let preload_freq = freq.clone();
+        std::thread::spawn(move || {
+            let mut sorted: Vec<DesktopApp> = preload_apps;
+            sorted.sort_by(|a, b| {
+                let fa = preload_freq.get(&a.name).copied().unwrap_or(0);
+                let fb = preload_freq.get(&b.name).copied().unwrap_or(0);
+                fb.cmp(&fa).then_with(|| a.name.cmp(&b.name))
+            });
+            for app in sorted {
+                if app.icon.is_empty() {
+                    continue;
+                }
+                let decoded = Self::decode_icon_pair(&app.icon);
+                if icon_tx.send((app.icon, decoded)).is_err() {
+                    break;
+                }
+            }
+        });
 
         let mut w = Self {
             layer_surface: Some(layer_surface),
@@ -211,9 +235,9 @@ impl LauncherWidget {
             open_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 380.0,
-                    damping: 33.0,
-                    mass: 0.75,
+                    stiffness: 420.0,
+                    damping: 35.0,
+                    mass: 0.72,
                     initial_velocity: 0.0,
                     epsilon: 0.002,
                 },
@@ -221,9 +245,9 @@ impl LauncherWidget {
             panel_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 240.0,
-                    damping: 30.0,
-                    mass: 1.05,
+                    stiffness: 420.0,
+                    damping: 35.0,
+                    mass: 0.72,
                     initial_velocity: 0.0,
                     epsilon: 0.002,
                 },
@@ -236,6 +260,9 @@ impl LauncherWidget {
             anim_speed: 1.0,
             is_wallpaper_light: false,
             wallpaper_crop: None,
+            cached_search_light: false,
+            cached_panel_light: false,
+            cta_hovered: false,
             font: UIFont::new(),
             overlay_buffer: Vec::new(),
             cursor_pos: [-1.0, -1.0],
@@ -245,9 +272,11 @@ impl LauncherWidget {
             selected_idx: 0,
             scroll_offset: 0,
             apps,
+            apps_stamp,
             freq,
             filtered: Vec::new(),
             icon_cache: HashMap::new(),
+            icon_rx: Some(icon_rx),
             opened_at: Instant::now(),
         };
         w.refilter();
@@ -299,8 +328,32 @@ impl LauncherWidget {
             r.update_background(self.width, self.height, &crop);
         }
         self.wallpaper_crop = Some(crop);
+        self.refresh_light_cache();
         if self.is_open {
             self.needs_redraw = true;
+        }
+    }
+
+    pub fn refresh_light_cache(&mut self) {
+        let fallback = self.effective_is_light();
+        if self.theme_mode == 0 {
+            self.cached_search_light = crate::dock::DockWidget::region_is_light(
+                self.wallpaper_crop.as_deref(),
+                (self.width as usize, self.height as usize),
+                (SEARCH_X + SEARCH_W * 0.5, SEARCH_Y + SEARCH_H * 0.5),
+                ((SEARCH_W * 0.42) as i32, 24),
+                fallback,
+            );
+            self.cached_panel_light = crate::dock::DockWidget::region_is_light(
+                self.wallpaper_crop.as_deref(),
+                (self.width as usize, self.height as usize),
+                (PANEL_X + PANEL_W * 0.5, PANEL_Y + PANEL_H * 0.5),
+                ((PANEL_W * 0.42) as i32, (PANEL_H * 0.42) as i32),
+                fallback,
+            );
+        } else {
+            self.cached_search_light = fallback;
+            self.cached_panel_light = fallback;
         }
     }
 
@@ -330,6 +383,7 @@ impl LauncherWidget {
 
     pub fn open(&mut self) {
         self.is_open = true;
+        self.cta_hovered = false;
         self.is_window_overlapping = crate::island::IslandWidget::query_hyprland_overlap(
             self.pos_x,
             self.pos_y,
@@ -340,10 +394,15 @@ impl LauncherWidget {
         self.query.clear();
         self.selected_idx = 0;
         self.scroll_offset = 0;
-        if self.apps.is_empty() {
+        self.drain_icon_channel();
+        // Only rescan when an app dir mtime changed.
+        let stamp = Self::app_dirs_stamp();
+        if self.apps.is_empty() || stamp != self.apps_stamp {
             self.apps = Self::scan_desktop_apps();
+            self.apps_stamp = stamp;
         }
         self.refilter();
+        self.refresh_light_cache();
         if self.open_spring.value < 0.02 && !self.power_save {
             self.open_spring.value = 0.02;
         }
@@ -356,23 +415,28 @@ impl LauncherWidget {
         self.needs_redraw = true;
     }
 
-    fn is_calc_at_scroll(&self) -> bool {
-        matches!(
-            self.filtered.get(self.scroll_offset),
-            Some(SearchResult::Calc { .. })
-        )
-    }
-
-    fn max_visible_count(&self) -> usize {
-        if self.is_calc_at_scroll() {
-            7
-        } else {
-            MAX_VISIBLE_ITEMS
+    fn drain_icon_channel(&mut self) {
+        let mut disconnect = false;
+        if let Some(rx) = &self.icon_rx {
+            loop {
+                match rx.try_recv() {
+                    Ok((name, icon)) => {
+                        self.icon_cache.entry(name).or_insert(icon);
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        disconnect = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if disconnect {
+            self.icon_rx = None;
         }
     }
 
     fn ensure_selection_visible(&mut self) {
-        let max_vis = self.max_visible_count();
         if self.filtered.is_empty() {
             self.selected_idx = 0;
             self.scroll_offset = 0;
@@ -380,73 +444,59 @@ impl LauncherWidget {
         }
         if self.selected_idx < self.scroll_offset {
             self.scroll_offset = self.selected_idx;
-        } else if self.selected_idx >= self.scroll_offset + max_vis {
-            self.scroll_offset = self.selected_idx + 1 - max_vis;
+        } else if self.selected_idx >= self.scroll_offset + MAX_VISIBLE_ROWS {
+            self.scroll_offset = self.selected_idx + 1 - MAX_VISIBLE_ROWS;
         }
     }
 
-    fn slot_layout(&self, slot: usize, slide_y: f32) -> Option<SlotLayout> {
-        let is_calc = self.is_calc_at_scroll();
-        let max_vis = if is_calc { 7 } else { MAX_VISIBLE_ITEMS };
-        let visible_count = self
-            .filtered
-            .len()
-            .saturating_sub(self.scroll_offset)
-            .min(max_vis);
-        if slot >= visible_count {
-            return None;
-        }
-        let hero_cap = if is_calc { 1 } else { 4.min(visible_count) };
-        if slot < hero_cap {
-            if is_calc {
-                return Some(SlotLayout {
-                    x: SEARCH_CARD_X,
-                    y: HERO_Y + slide_y,
-                    w: SEARCH_CARD_W,
-                    h: HERO_H - 12.0,
-                    radius: 24.0,
-                    is_hero: true,
-                    is_calc_wide: true,
-                });
+    fn wrap_text(
+        &self,
+        text: &str,
+        max_w: f32,
+        size: f32,
+        weight: FontWeight,
+        max_lines: usize,
+    ) -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut cur = String::new();
+        for word in text.split_whitespace() {
+            let cand = if cur.is_empty() {
+                word.to_string()
+            } else {
+                format!("{} {}", cur, word)
+            };
+            if self.font.measure_text(&cand, size, weight) <= max_w || cur.is_empty() {
+                cur = cand;
+            } else {
+                lines.push(cur);
+                if lines.len() >= max_lines {
+                    if let Some(last) = lines.last_mut() {
+                        *last = self.truncate_text(last, max_w, size, weight);
+                    }
+                    return lines;
+                }
+                cur = word.to_string();
             }
-            let row_w = (hero_cap as f32) * HERO_W + (hero_cap.saturating_sub(1) as f32) * HERO_GAP;
-            let start_x = ((self.width as f32) - row_w) * 0.5;
-            return Some(SlotLayout {
-                x: start_x + (slot as f32) * (HERO_W + HERO_GAP),
-                y: HERO_Y + slide_y,
-                w: HERO_W,
-                h: HERO_H,
-                radius: 22.0,
-                is_hero: true,
-                is_calc_wide: false,
-            });
         }
-        let bento_idx = slot - hero_cap;
-        let col = bento_idx % 2;
-        let row = bento_idx / 2;
-        Some(SlotLayout {
-            x: HERO_MARGIN + (col as f32) * (BENTO_COL_W + HERO_GAP),
-            y: BENTO_Y + slide_y + (row as f32) * (BENTO_ROW_H + BENTO_ROW_GAP),
-            w: BENTO_COL_W,
-            h: BENTO_ROW_H,
-            radius: 18.0,
-            is_hero: false,
-            is_calc_wide: false,
-        })
+        if !cur.is_empty() && lines.len() < max_lines {
+            lines.push(self.truncate_text(&cur, max_w, size, weight));
+        }
+        lines
     }
 
-    fn lens_light(&self, cx: f32, cy: f32, hw: i32, hh: i32) -> bool {
-        let base = self.effective_is_light();
+    fn search_light_cached(&self) -> bool {
         if self.theme_mode == 0 {
-            crate::dock::DockWidget::region_is_light(
-                self.wallpaper_crop.as_deref(),
-                (self.width as usize, self.height as usize),
-                (cx, cy),
-                (hw, hh),
-                base,
-            )
+            self.cached_search_light
         } else {
-            base
+            self.effective_is_light()
+        }
+    }
+
+    fn panel_light_cached(&self) -> bool {
+        if self.theme_mode == 0 {
+            self.cached_panel_light
+        } else {
+            self.effective_is_light()
         }
     }
 
@@ -545,6 +595,7 @@ impl LauncherWidget {
     }
 
     pub fn update_physics(&mut self, dt: f32) -> bool {
+        self.drain_icon_channel();
         if self.power_save {
             let changed = !self.open_spring.is_at_rest() || !self.panel_spring.is_at_rest();
             self.open_spring.snap_to_target();
@@ -617,8 +668,7 @@ impl LauncherWidget {
         }
     }
 
-    fn scan_desktop_apps() -> Vec<DesktopApp> {
-        let mut seen = HashMap::new();
+    fn app_dirs() -> Vec<PathBuf> {
         let home = std::env::var("HOME").unwrap_or_default();
         let mut dirs: Vec<PathBuf> = Vec::new();
         if let Ok(xdg_home) = std::env::var("XDG_DATA_HOME") {
@@ -646,6 +696,29 @@ impl LauncherWidget {
         ] {
             dirs.push(PathBuf::from(fallback));
         }
+        dirs
+    }
+
+    /// Cheap freshness probe: newest directory mtime across app dirs. Lets us
+    /// skip the full `.desktop` rescan on every open (which caused open lag)
+    /// while still picking up newly installed apps.
+    fn app_dirs_stamp() -> Option<std::time::SystemTime> {
+        let mut newest: Option<std::time::SystemTime> = None;
+        for dir in Self::app_dirs() {
+            if let Ok(meta) = std::fs::metadata(&dir) {
+                if let Ok(t) = meta.modified() {
+                    if newest.is_none_or(|n| t > n) {
+                        newest = Some(t);
+                    }
+                }
+            }
+        }
+        newest
+    }
+
+    fn scan_desktop_apps() -> Vec<DesktopApp> {
+        let mut seen = HashMap::new();
+        let dirs: Vec<PathBuf> = Self::app_dirs();
 
         let mut visited_dirs = std::collections::HashSet::new();
         let mut files = Vec::new();
@@ -780,11 +853,8 @@ impl LauncherWidget {
         None
     }
 
-    fn ensure_icon_cached(&mut self, icon_name: &str) {
-        if icon_name.is_empty() || self.icon_cache.contains_key(icon_name) {
-            return;
-        }
-        let loaded = Self::find_icon_png(icon_name).and_then(|path| {
+    fn decode_icon_pair(icon_name: &str) -> Option<CachedIcon> {
+        Self::find_icon_png(icon_name).and_then(|path| {
             let img = image::open(path).ok()?;
             let small = img
                 .resize_exact(
@@ -803,7 +873,18 @@ impl LauncherWidget {
                 .to_rgba8()
                 .into_raw();
             Some(CachedIcon { small, large })
-        });
+        })
+    }
+
+    fn ensure_icon_cached(&mut self, icon_name: &str) {
+        if icon_name.is_empty() || self.icon_cache.contains_key(icon_name) {
+            return;
+        }
+        // Background thread warms icons at boot; only decode on main thread if thread finished.
+        if self.icon_rx.is_some() {
+            return;
+        }
+        let loaded = Self::decode_icon_pair(icon_name);
         self.icon_cache.insert(icon_name.to_string(), loaded);
     }
 
@@ -1067,9 +1148,7 @@ impl LauncherWidget {
             }
         }
 
-        if self.selected_idx >= self.filtered.len() {
-            self.selected_idx = 0;
-        }
+        self.selected_idx = 0;
         self.scroll_offset = 0;
     }
 
@@ -1104,14 +1183,14 @@ impl LauncherWidget {
                 self.activate_selected();
                 true
             }
-            Keysym::Right | Keysym::Tab => {
+            Keysym::Down | Keysym::Tab => {
                 if !self.filtered.is_empty() {
                     self.selected_idx = (self.selected_idx + 1) % self.filtered.len();
                     self.ensure_selection_visible();
                 }
                 true
             }
-            Keysym::Left | Keysym::ISO_Left_Tab => {
+            Keysym::Up | Keysym::ISO_Left_Tab => {
                 if !self.filtered.is_empty() {
                     self.selected_idx = if self.selected_idx == 0 {
                         self.filtered.len() - 1
@@ -1122,50 +1201,17 @@ impl LauncherWidget {
                 }
                 true
             }
-            Keysym::Down => {
+            Keysym::Page_Down => {
                 if !self.filtered.is_empty() {
-                    let is_calc = self.is_calc_at_scroll();
-                    let hero_cap = if is_calc { 1 } else { 4 };
-                    let rel = self.selected_idx.saturating_sub(self.scroll_offset);
-                    if rel < hero_cap {
-                        let col = if is_calc { 0 } else { (rel / 2).min(1) };
-                        let target =
-                            (self.scroll_offset + hero_cap + col).min(self.filtered.len() - 1);
-                        self.selected_idx = if target > self.selected_idx {
-                            target
-                        } else {
-                            (self.selected_idx + 1) % self.filtered.len()
-                        };
-                    } else if self.selected_idx + 2 < self.filtered.len() {
-                        self.selected_idx += 2;
-                    } else if self.selected_idx + 1 < self.filtered.len() {
-                        self.selected_idx += 1;
-                    } else {
-                        self.selected_idx = 0;
-                    }
+                    self.selected_idx =
+                        (self.selected_idx + MAX_VISIBLE_ROWS).min(self.filtered.len() - 1);
                     self.ensure_selection_visible();
                 }
                 true
             }
-            Keysym::Up => {
+            Keysym::Page_Up => {
                 if !self.filtered.is_empty() {
-                    let is_calc = self.is_calc_at_scroll();
-                    let hero_cap = if is_calc { 1 } else { 4 };
-                    let rel = self.selected_idx.saturating_sub(self.scroll_offset);
-                    if rel >= hero_cap + 2 {
-                        self.selected_idx -= 2;
-                    } else if rel >= hero_cap {
-                        let bento_col = rel - hero_cap;
-                        self.selected_idx = if is_calc {
-                            self.scroll_offset
-                        } else {
-                            (self.scroll_offset + bento_col * 2).min(self.filtered.len() - 1)
-                        };
-                    } else if self.selected_idx > 0 {
-                        self.selected_idx = self.selected_idx.saturating_sub(1);
-                    } else {
-                        self.selected_idx = self.filtered.len() - 1;
-                    }
+                    self.selected_idx = self.selected_idx.saturating_sub(MAX_VISIBLE_ROWS);
                     self.ensure_selection_visible();
                 }
                 true
@@ -1195,17 +1241,24 @@ impl LauncherWidget {
         }
     }
 
-    fn hit_test_slot(&self, lx: f32, ly: f32) -> Option<usize> {
-        let max_vis = self.max_visible_count();
-        for slot in 0..max_vis {
-            let Some(rect) = self.slot_layout(slot, 0.0) else {
-                break;
-            };
-            if lx >= rect.x && lx <= rect.x + rect.w && ly >= rect.y && ly <= rect.y + rect.h {
-                return Some(self.scroll_offset + slot);
+    fn hit_test_row(&self, lx: f32, ly: f32) -> Option<usize> {
+        if lx < LIST_X || lx > LIST_X + LIST_W || ly < LIST_Y {
+            return None;
+        }
+        let rel = ((ly - LIST_Y) / ROW_H).floor() as usize;
+        if rel < MAX_VISIBLE_ROWS {
+            let idx = self.scroll_offset + rel;
+            if idx < self.filtered.len() {
+                return Some(idx);
             }
         }
         None
+    }
+
+    fn hit_test_cta(&self, lx: f32, ly: f32) -> bool {
+        !self.filtered.is_empty()
+            && (lx - ACTION_BTN_CX).abs() <= ACTION_BTN_HW
+            && (ly - ACTION_BTN_CY).abs() <= ACTION_BTN_HH
     }
 
     pub fn on_pointer_event(&mut self, event: &PointerEvent) -> bool {
@@ -1218,18 +1271,40 @@ impl LauncherWidget {
 
         match event.kind {
             PointerEventKind::Motion { .. } => {
-                if let Some(idx) = self.hit_test_slot(lx, ly) {
+                let mut changed = false;
+                if let Some(idx) = self.hit_test_row(lx, ly) {
                     if self.selected_idx != idx {
                         self.selected_idx = idx;
-                        return true;
+                        changed = true;
                     }
                 }
-                false
+                let cta_now = self.hit_test_cta(lx, ly);
+                if cta_now != self.cta_hovered {
+                    self.cta_hovered = cta_now;
+                    changed = true;
+                }
+                changed
             }
             PointerEventKind::Press { button: 272, .. } => {
-                if let Some(idx) = self.hit_test_slot(lx, ly) {
+                if let Some(idx) = self.hit_test_row(lx, ly) {
                     self.selected_idx = idx;
                     self.activate_selected();
+                    return true;
+                }
+                if self.hit_test_cta(lx, ly) {
+                    self.activate_selected();
+                    return true;
+                }
+                // Click on mode pill toggles `>` system commands cleanly
+                if (lx - (SEARCH_X + SEARCH_W - 60.0)).abs() <= 54.0
+                    && (ly - (SEARCH_Y + SEARCH_H * 0.5)).abs() <= 16.0
+                {
+                    if self.query.trim().starts_with('>') {
+                        self.query.clear();
+                    } else {
+                        self.query = ">".to_string();
+                    }
+                    self.refilter();
                     return true;
                 }
                 false
@@ -1276,7 +1351,7 @@ impl LauncherWidget {
         let raw = self.open_spring.value;
         let t = raw.clamp(0.0, 1.0);
         let fade = (t * t * (3.0 - 2.0 * t)).clamp(0.0, 1.0);
-        let slide_y = ((1.0 - raw.clamp(0.0, 1.04)) * 14.0).clamp(-2.0, 14.0);
+        let slide_y = ((1.0 - raw.clamp(0.0, 1.04)) * 10.0).clamp(-1.5, 10.0);
         (fade, slide_y)
     }
 
@@ -1286,585 +1361,742 @@ impl LauncherWidget {
             self.overlay_buffer.resize(req_len, 0);
         }
         self.overlay_buffer.fill(0);
+
         let (fade, slide_y) = self.open_motion();
         if fade <= 0.005 {
             return;
         }
 
-        let max_vis = self.max_visible_count();
-        let mut icons_to_cache = Vec::new();
-        for slot in 0..max_vis {
+        self.drain_icon_channel();
+        for slot in 0..MAX_VISIBLE_ROWS {
             if let Some(SearchResult::App(app)) = self.filtered.get(self.scroll_offset + slot) {
-                icons_to_cache.push(app.icon.clone());
+                let icon = app.icon.clone();
+                self.ensure_icon_cached(&icon);
             }
         }
         if let Some(SearchResult::App(app)) = self.filtered.get(self.selected_idx) {
-            icons_to_cache.push(app.icon.clone());
-        }
-        for name in icons_to_cache {
-            self.ensure_icon_cached(&name);
+            let icon = app.icon.clone();
+            self.ensure_icon_cached(&icon);
         }
 
         let is_liquid = self.effective_style_mode() >= 1.5;
+        let search_light = self.search_light_cached();
+        let panel_light = self.panel_light_cached();
 
-        // ── 1. COMMAND CAPSULE (floating top spotlight bar) ─────────────────
-        let cap_cx = SEARCH_CARD_X + SEARCH_CARD_W * 0.5;
-        let cap_y = SEARCH_CARD_Y + slide_y;
-        let cap_cy = cap_y + SEARCH_CARD_H * 0.5;
-        let cap_light = self.lens_light(cap_cx, SEARCH_CARD_Y + SEARCH_CARD_H * 0.5, 250, 24);
-        let (cap_ink, cap_dim, cap_acc, cap_shadow, cap_rim) = self.lens_palette(cap_light, fade);
-        let cap_scrim = crate::dock::DockWidget::optical_scrim(cap_light, is_liquid, fade);
+        let (s_ink, s_dim, s_acc, s_shadow, s_rim) = self.lens_palette(search_light, fade);
+        let (ink, dim, acc, shadow, rim) = self.lens_palette(panel_light, fade);
+        let s_scrim = crate::dock::DockWidget::optical_scrim(search_light, is_liquid, fade);
+        let p_scrim = crate::dock::DockWidget::optical_scrim(panel_light, is_liquid, fade);
 
-        {
-            let mut buf_vec = std::mem::take(&mut self.overlay_buffer);
-            let buf = &mut buf_vec[..];
-
-            if cap_scrim[3] > 0 {
-                UIFont::draw_rounded_rect_fill(
-                    buf,
-                    self.width,
-                    self.height,
-                    cap_cx,
-                    cap_cy,
-                    SEARCH_CARD_W * 0.5 - 1.0,
-                    SEARCH_CARD_H * 0.5 - 1.0,
-                    SEARCH_CARD_H * 0.5 - 1.0,
-                    cap_scrim,
-                );
+        // Pre-prepare inspector wrapped description before borrowing `self.overlay_buffer`
+        let selected_item = self.filtered.get(self.selected_idx).cloned();
+        let insp_lines = match &selected_item {
+            Some(SearchResult::Calc { expr, .. }) => {
+                vec![
+                    format!("Expression: {}", expr),
+                    "Press Enter to copy value to clipboard".into(),
+                ]
             }
-
-            Self::draw_search_icon(
-                buf,
-                self.width,
-                self.height,
-                SEARCH_CARD_X + 26.0,
-                cap_cy,
-                cap_acc,
-            );
-
-            let mode_label = if self.query.trim().starts_with('>') {
-                "Actions"
-            } else if Self::eval_math(&self.query).is_some() {
-                "Math"
-            } else {
-                "Apps"
-            };
-            let badge_s = format!("{} · {}", mode_label, self.filtered.len());
-            let bw = self.font.measure_text(&badge_s, 11.0, FontWeight::SemiBold);
-            let pill_hw = (bw * 0.5 + 11.0).max(34.0);
-            let pill_cx = SEARCH_CARD_X + SEARCH_CARD_W - 14.0 - pill_hw;
-            let pill_bg = if cap_light {
-                [0, 0, 0, (18.0 * fade) as u8]
-            } else {
-                [255, 255, 255, (26.0 * fade) as u8]
-            };
-
-            let q_start = SEARCH_CARD_X + 48.0;
-            let max_q_w = (pill_cx - pill_hw - 12.0 - q_start).max(120.0);
-            let display_q = if self.query.is_empty() {
-                "Search apps, > commands, or math...".to_string()
-            } else {
-                self.truncate_text(&self.query, max_q_w, 16.0, FontWeight::Medium)
-            };
-            let q_col = if self.query.is_empty() {
-                cap_dim
-            } else {
-                cap_ink
-            };
-            let q_end = self.font.draw_text_centered_y(
-                buf,
-                self.width,
-                self.height,
-                &display_q,
-                q_start,
-                cap_cy,
-                16.0,
-                q_col,
-                cap_shadow,
-                FontWeight::Medium,
-            );
-            if !self.query.is_empty() {
-                UIFont::draw_rounded_rect_fill(
-                    buf,
-                    self.width,
-                    self.height,
-                    q_end + 3.0,
-                    cap_cy,
-                    1.0,
-                    9.5,
-                    0.5,
-                    cap_acc,
-                );
+            Some(SearchResult::App(app)) => {
+                let desc = if app.comment.is_empty() {
+                    if app.is_action {
+                        "Execute Atlantis system command".to_string()
+                    } else {
+                        "Launch desktop application".to_string()
+                    }
+                } else {
+                    app.comment.clone()
+                };
+                self.wrap_text(&desc, 206.0, 11.0, FontWeight::Medium, 2)
             }
+            None => Vec::new(),
+        };
 
+        let mut buf = std::mem::take(&mut self.overlay_buffer);
+
+        // ── 1. FLOATING SEARCH CAPSULE ──────────────────────────────────────
+        let search_cy = SEARCH_Y + SEARCH_H * 0.5 + slide_y;
+        if s_scrim[3] > 0 {
             UIFont::draw_rounded_rect_fill(
-                buf,
+                &mut buf,
                 self.width,
                 self.height,
-                pill_cx,
-                cap_cy,
-                pill_hw,
-                12.5,
-                12.5,
-                pill_bg,
+                SEARCH_X + SEARCH_W * 0.5,
+                search_cy,
+                SEARCH_W * 0.5 - 1.0,
+                SEARCH_H * 0.5 - 1.0,
+                SEARCH_H * 0.5 - 1.0,
+                s_scrim,
             );
-            UIFont::draw_rounded_rect_stroke(
-                buf,
-                self.width,
-                self.height,
-                pill_cx,
-                cap_cy,
-                pill_hw,
-                12.5,
-                12.5,
-                0.8,
-                cap_rim,
-            );
-            self.font.draw_text_centered(
-                buf,
-                self.width,
-                self.height,
-                &badge_s,
-                pill_cx,
-                cap_cy,
-                11.0,
-                cap_ink,
-                cap_shadow,
-                FontWeight::SemiBold,
-            );
+        }
+        Self::draw_search_icon(
+            &mut buf,
+            self.width,
+            self.height,
+            SEARCH_X + 28.0,
+            search_cy,
+            s_acc,
+        );
 
-            self.overlay_buffer = buf_vec;
+        let is_actions_mode = self.query.trim().starts_with('>');
+        let is_calc_mode = Self::eval_math(&self.query).is_some();
+        let mode_label = if is_actions_mode {
+            "Actions"
+        } else if is_calc_mode {
+            "Math"
+        } else {
+            "Apps"
+        };
+        let badge_s = format!("{} · {}", mode_label, self.filtered.len());
+        let bw = self.font.measure_text(&badge_s, 11.0, FontWeight::SemiBold);
+        let pill_hw = (bw * 0.5 + 12.0).max(38.0);
+        let pill_cx = SEARCH_X + SEARCH_W - 14.0 - pill_hw;
+        let pill_bg = if search_light {
+            [0, 0, 0, (18.0 * fade) as u8]
+        } else {
+            [255, 255, 255, (24.0 * fade) as u8]
+        };
+
+        let q_weight = if self.query.is_empty() {
+            FontWeight::SemiBold
+        } else {
+            FontWeight::Bold
+        };
+        let q_start = SEARCH_X + 52.0;
+        let max_q_w = (pill_cx - pill_hw - 14.0 - q_start).max(160.0);
+        let display_q = if self.query.is_empty() {
+            "Search apps, > commands, or math...".to_string()
+        } else {
+            self.truncate_text(&self.query, max_q_w, 16.0, q_weight)
+        };
+        let q_col = if self.query.is_empty() { s_dim } else { s_ink };
+        let q_end = self.font.draw_text_centered_y(
+            &mut buf,
+            self.width,
+            self.height,
+            &display_q,
+            q_start,
+            search_cy,
+            16.0,
+            q_col,
+            s_shadow,
+            q_weight,
+        );
+        if !self.query.is_empty() {
+            UIFont::draw_rounded_rect_fill(
+                &mut buf,
+                self.width,
+                self.height,
+                q_end + 3.0,
+                search_cy,
+                1.0,
+                9.5,
+                0.5,
+                s_acc,
+            );
         }
 
-        // ── 2. HERO CONSTELLATION + BENTO RESULT MATRIX ─────────────────────
-        for slot in 0..max_vis {
-            let Some(rect) = self.slot_layout(slot, slide_y) else {
-                break;
-            };
-            let idx = self.scroll_offset + slot;
-            let Some(item) = self.filtered.get(idx).cloned() else {
-                break;
-            };
-            let is_sel = idx == self.selected_idx;
+        UIFont::draw_rounded_rect_fill(
+            &mut buf,
+            self.width,
+            self.height,
+            pill_cx,
+            search_cy,
+            pill_hw,
+            12.5,
+            12.5,
+            pill_bg,
+        );
+        UIFont::draw_rounded_rect_stroke(
+            &mut buf,
+            self.width,
+            self.height,
+            pill_cx,
+            search_cy,
+            pill_hw,
+            12.5,
+            12.5,
+            0.8,
+            s_rim,
+        );
+        self.font.draw_text_centered(
+            &mut buf,
+            self.width,
+            self.height,
+            &badge_s,
+            pill_cx,
+            search_cy,
+            11.0,
+            s_ink,
+            s_shadow,
+            FontWeight::SemiBold,
+        );
 
-            let card_cx = rect.x + rect.w * 0.5;
-            let card_cy = rect.y + rect.h * 0.5;
-            let lens_light = self.lens_light(
-                card_cx,
-                card_cy - slide_y,
-                (rect.w * 0.42) as i32,
-                (rect.h * 0.42) as i32,
+        // ── 2. STUDIO DECK MICRO-SCRIM + SECTION HEADER + DIVIDERS ─────────
+        if p_scrim[3] > 0 {
+            UIFont::draw_rounded_rect_fill(
+                &mut buf,
+                self.width,
+                self.height,
+                PANEL_X + PANEL_W * 0.5,
+                PANEL_Y + PANEL_H * 0.5 + slide_y,
+                PANEL_W * 0.5 - 1.0,
+                PANEL_H * 0.5 - 1.0,
+                PANEL_RADIUS - 1.0,
+                p_scrim,
             );
-            let (col_ink, col_dim, col_acc, col_shadow, col_rim) =
-                self.lens_palette(lens_light, fade);
-            let base_scrim = crate::dock::DockWidget::optical_scrim(lens_light, is_liquid, fade);
-            let card_fill = if is_sel {
-                if lens_light {
-                    [255, 255, 255, (72.0 * fade) as u8]
-                } else {
-                    [255, 255, 255, (32.0 * fade) as u8]
-                }
-            } else {
-                base_scrim
-            };
+        }
 
-            let (title_hero, sub_calc, count_badge, trunc_name, trunc_sub) = match &item {
-                SearchResult::Calc { expr, value } => (
-                    format!("= {}", value),
-                    format!("{} · Enter to copy", expr),
-                    None,
-                    self.truncate_text(
-                        &format!("= {}", value),
-                        rect.w - 86.0,
-                        13.0,
-                        FontWeight::SemiBold,
-                    ),
-                    self.truncate_text(
-                        &format!("{} · Copy", expr),
-                        rect.w - 86.0,
-                        10.2,
-                        FontWeight::Medium,
-                    ),
-                ),
-                SearchResult::App(app) => {
-                    let launches = self.freq.get(&app.name).copied().unwrap_or(0);
-                    let badge = (launches > 0).then(|| format!("{}×", launches));
-                    let sub_src = if app.comment.is_empty() {
-                        &app.exec
-                    } else {
-                        &app.comment
-                    };
-                    (
-                        self.truncate_text(&app.name, rect.w - 18.0, 12.5, FontWeight::SemiBold),
-                        String::new(),
-                        badge,
-                        self.truncate_text(&app.name, rect.w - 86.0, 13.0, FontWeight::SemiBold),
-                        self.truncate_text(sub_src, rect.w - 86.0, 10.2, FontWeight::Medium),
-                    )
-                }
-            };
+        let section_label = if is_actions_mode {
+            "SYSTEM COMMANDS"
+        } else if is_calc_mode {
+            "CALCULATOR & MATCHES"
+        } else if self.query.trim().is_empty() {
+            "FREQUENT & INSTALLED"
+        } else {
+            "SEARCH RESULTS"
+        };
+        let hdr_y = LIST_Y - 16.0 + slide_y;
+        self.font.draw_text_centered_y(
+            &mut buf,
+            self.width,
+            self.height,
+            section_label,
+            LIST_X + 6.0,
+            hdr_y,
+            9.5,
+            dim,
+            shadow,
+            FontWeight::Bold,
+        );
+        if !self.filtered.is_empty() {
+            let start = self.scroll_offset + 1;
+            let end = (self.scroll_offset + MAX_VISIBLE_ROWS).min(self.filtered.len());
+            let range_s = format!("{}-{} / {}", start, end, self.filtered.len());
+            let rw = self.font.measure_text(&range_s, 9.5, FontWeight::SemiBold);
+            self.font.draw_text_centered_y(
+                &mut buf,
+                self.width,
+                self.height,
+                &range_s,
+                LIST_X + LIST_W - 6.0 - rw,
+                hdr_y,
+                9.5,
+                dim,
+                shadow,
+                FontWeight::SemiBold,
+            );
+        }
 
-            let mut buf_vec = std::mem::take(&mut self.overlay_buffer);
-            let buf = &mut buf_vec[..];
+        // Hairline vertical split & bottom footer divider
+        UIFont::draw_rounded_rect_fill(
+            &mut buf,
+            self.width,
+            self.height,
+            DIVIDER_X,
+            224.0 + slide_y,
+            0.5,
+            136.0,
+            0.5,
+            rim,
+        );
+        UIFont::draw_rounded_rect_fill(
+            &mut buf,
+            self.width,
+            self.height,
+            PANEL_X + PANEL_W * 0.5,
+            FOOTER_LINE_Y + slide_y,
+            PANEL_W * 0.5 - 16.0,
+            0.5,
+            0.5,
+            rim,
+        );
 
-            if card_fill[3] > 0 {
-                UIFont::draw_rounded_rect_fill(
-                    buf,
-                    self.width,
-                    self.height,
-                    card_cx,
-                    card_cy,
-                    rect.w * 0.5 - 1.0,
-                    rect.h * 0.5 - 1.0,
-                    rect.radius - 1.0,
-                    card_fill,
-                );
-            }
-            if is_sel {
-                UIFont::draw_rounded_rect_stroke(
-                    buf,
-                    self.width,
-                    self.height,
-                    card_cx,
-                    card_cy,
-                    rect.w * 0.5 - 1.5,
-                    rect.h * 0.5 - 1.5,
-                    rect.radius - 1.5,
-                    1.2,
-                    col_acc,
-                );
-            } else {
-                UIFont::draw_rounded_rect_stroke(
-                    buf,
-                    self.width,
-                    self.height,
-                    card_cx,
-                    card_cy,
-                    rect.w * 0.5 - 1.0,
-                    rect.h * 0.5 - 1.0,
-                    rect.radius - 1.0,
-                    0.7,
-                    col_rim,
-                );
-            }
+        // ── 3. LEFT COLUMN: RANKED COMMAND LIST (6 ROWS) ───────────────────
+        if self.filtered.is_empty() {
+            self.font.draw_text_centered(
+                &mut buf,
+                self.width,
+                self.height,
+                "No matching results",
+                LIST_X + LIST_W * 0.5,
+                LIST_Y + 116.0 + slide_y,
+                14.0,
+                ink,
+                shadow,
+                FontWeight::SemiBold,
+            );
+            self.font.draw_text_centered(
+                &mut buf,
+                self.width,
+                self.height,
+                "Try another app name or > for actions",
+                LIST_X + LIST_W * 0.5,
+                LIST_Y + 138.0 + slide_y,
+                11.0,
+                dim,
+                shadow,
+                FontWeight::Medium,
+            );
+        } else {
+            let row_cx = LIST_X + LIST_W * 0.5;
+            for slot in 0..MAX_VISIBLE_ROWS {
+                let idx = self.scroll_offset + slot;
+                let Some(item) = self.filtered.get(idx) else {
+                    break;
+                };
+                let ry = LIST_Y + ROW_H * 0.5 + (slot as f32) * ROW_H + slide_y;
+                let is_sel = idx == self.selected_idx;
 
-            if rect.is_calc_wide {
-                if let SearchResult::Calc { expr, value } = &item {
-                    let orb_cx = rect.x + 44.0;
-                    let orb_bg = if lens_light {
-                        [0, 0, 0, (18.0 * fade) as u8]
-                    } else {
-                        [255, 255, 255, (28.0 * fade) as u8]
-                    };
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        orb_cx,
-                        card_cy,
-                        22.0,
-                        22.0,
-                        14.0,
-                        orb_bg,
-                    );
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        "=",
-                        orb_cx,
-                        card_cy,
-                        22.0,
-                        col_acc,
-                        col_shadow,
-                        FontWeight::Bold,
-                    );
-                    self.font.draw_text_centered_y(
-                        buf,
-                        self.width,
-                        self.height,
-                        expr,
-                        rect.x + 82.0,
-                        card_cy - 12.0,
-                        12.5,
-                        col_dim,
-                        col_shadow,
-                        FontWeight::Medium,
-                    );
-                    let _ = sub_calc;
-                    self.font.draw_text_centered_y(
-                        buf,
-                        self.width,
-                        self.height,
-                        "Press Enter to copy value",
-                        rect.x + 82.0,
-                        card_cy + 11.0,
-                        11.0,
-                        col_dim,
-                        col_shadow,
-                        FontWeight::Medium,
-                    );
-                    let val_s = format!("= {}", value);
-                    let vw = self.font.measure_text(&val_s, 28.0, FontWeight::Bold);
-                    self.font.draw_text_centered_y(
-                        buf,
-                        self.width,
-                        self.height,
-                        &val_s,
-                        rect.x + rect.w - 24.0 - vw,
-                        card_cy,
-                        28.0,
-                        col_ink,
-                        col_shadow,
-                        FontWeight::Bold,
-                    );
-                }
-            } else if rect.is_hero {
-                if let SearchResult::App(app) = &item {
-                    // Key index hint (top-left) & usage badge (top-right)
-                    let idx_s = format!("{}", slot + 1);
-                    self.font.draw_text_centered_y(
-                        buf,
-                        self.width,
-                        self.height,
-                        &idx_s,
-                        rect.x + 12.0,
-                        rect.y + 13.0,
-                        9.5,
-                        if is_sel { col_acc } else { col_dim },
-                        col_shadow,
-                        FontWeight::Bold,
-                    );
-                    if let Some(badge) = count_badge {
-                        let bw = self.font.measure_text(&badge, 9.0, FontWeight::SemiBold);
-                        self.font.draw_text_centered_y(
-                            buf,
-                            self.width,
-                            self.height,
-                            &badge,
-                            rect.x + rect.w - 12.0 - bw,
-                            rect.y + 13.0,
-                            9.0,
-                            col_dim,
-                            col_shadow,
-                            FontWeight::SemiBold,
-                        );
-                    }
-
-                    let icon_cy = rect.y + 44.0;
-                    if let Some(Some(cached)) = self.icon_cache.get(&app.icon) {
-                        Self::blit_rgba_rounded(
-                            buf,
-                            (self.width, self.height),
-                            &cached.large,
-                            (LARGE_ICON_SZ, LARGE_ICON_SZ),
-                            (card_cx, icon_cy),
-                            13.0,
-                            fade,
-                        );
-                    } else {
-                        let orb_bg = if lens_light {
-                            [0, 0, 0, (16.0 * fade) as u8]
-                        } else {
-                            [255, 255, 255, (24.0 * fade) as u8]
-                        };
-                        UIFont::draw_rounded_rect_fill(
-                            buf,
-                            self.width,
-                            self.height,
-                            card_cx,
-                            icon_cy,
-                            24.0,
-                            24.0,
-                            14.0,
-                            orb_bg,
-                        );
-                        Self::draw_fallback_icon(
-                            &self.font,
-                            buf,
-                            (self.width, self.height),
-                            app,
-                            (card_cx, icon_cy),
-                            col_ink,
-                            true,
-                        );
-                    }
-
-                    self.font.draw_text_centered(
-                        buf,
-                        self.width,
-                        self.height,
-                        &title_hero,
-                        card_cx,
-                        rect.y + 84.0,
-                        12.5,
-                        col_ink,
-                        col_shadow,
-                        FontWeight::SemiBold,
-                    );
-
-                    if is_sel {
-                        UIFont::draw_rounded_rect_fill(
-                            buf,
-                            self.width,
-                            self.height,
-                            card_cx,
-                            rect.y + rect.h - 8.5,
-                            14.0,
-                            1.4,
-                            1.4,
-                            col_acc,
-                        );
-                    }
-                }
-            } else {
-                // 2x3 Bento Glass Pill
                 if is_sel {
+                    let sel_bg = if panel_light {
+                        [255, 255, 255, (128.0 * fade) as u8]
+                    } else {
+                        [255, 255, 255, (34.0 * fade) as u8]
+                    };
                     UIFont::draw_rounded_rect_fill(
-                        buf,
+                        &mut buf,
                         self.width,
                         self.height,
-                        rect.x + 5.0,
-                        card_cy,
+                        row_cx,
+                        ry,
+                        LIST_W * 0.5,
+                        ROW_H * 0.5 - 1.5,
+                        12.0,
+                        sel_bg,
+                    );
+                    UIFont::draw_rounded_rect_stroke(
+                        &mut buf,
+                        self.width,
+                        self.height,
+                        row_cx,
+                        ry,
+                        LIST_W * 0.5 - 0.5,
+                        ROW_H * 0.5 - 2.0,
+                        12.0,
+                        0.9,
+                        rim,
+                    );
+                    UIFont::draw_rounded_rect_fill(
+                        &mut buf,
+                        self.width,
+                        self.height,
+                        LIST_X + 5.0,
+                        ry,
                         1.5,
-                        13.0,
+                        11.0,
                         1.5,
-                        col_acc,
+                        acc,
                     );
                 }
 
-                let icon_cx = rect.x + 30.0;
-                let well_bg = if lens_light {
-                    [0, 0, 0, (16.0 * fade) as u8]
+                let icon_cx = LIST_X + 28.0;
+                let well_bg = if panel_light {
+                    [0, 0, 0, (14.0 * fade) as u8]
                 } else {
-                    [255, 255, 255, (24.0 * fade) as u8]
+                    [255, 255, 255, (22.0 * fade) as u8]
                 };
                 UIFont::draw_rounded_rect_fill(
-                    buf,
+                    &mut buf,
                     self.width,
                     self.height,
                     icon_cx,
-                    card_cy,
-                    17.5,
-                    17.5,
-                    10.0,
+                    ry,
+                    16.0,
+                    16.0,
+                    9.0,
                     well_bg,
                 );
 
-                match &item {
-                    SearchResult::Calc { .. } => {
+                match item {
+                    SearchResult::Calc { expr, value } => {
                         self.font.draw_text_centered(
-                            buf,
+                            &mut buf,
                             self.width,
                             self.height,
                             "=",
                             icon_cx,
-                            card_cy,
+                            ry,
                             15.0,
-                            col_acc,
-                            col_shadow,
+                            acc,
+                            shadow,
                             FontWeight::Bold,
+                        );
+                        let title = self.truncate_text(
+                            &format!("= {}", value),
+                            252.0,
+                            13.0,
+                            FontWeight::SemiBold,
+                        );
+                        let sub = self.truncate_text(
+                            &format!("{} · Enter to copy", expr),
+                            252.0,
+                            10.2,
+                            FontWeight::Medium,
+                        );
+                        self.font.draw_text_centered_y(
+                            &mut buf,
+                            self.width,
+                            self.height,
+                            &title,
+                            LIST_X + 54.0,
+                            ry - 7.5,
+                            13.0,
+                            ink,
+                            shadow,
+                            FontWeight::SemiBold,
+                        );
+                        self.font.draw_text_centered_y(
+                            &mut buf,
+                            self.width,
+                            self.height,
+                            &sub,
+                            LIST_X + 54.0,
+                            ry + 8.5,
+                            10.2,
+                            dim,
+                            shadow,
+                            FontWeight::Medium,
                         );
                     }
                     SearchResult::App(app) => {
                         if let Some(Some(cached)) = self.icon_cache.get(&app.icon) {
                             Self::blit_rgba_rounded(
-                                buf,
+                                &mut buf,
                                 (self.width, self.height),
                                 &cached.small,
                                 (SMALL_ICON_SZ, SMALL_ICON_SZ),
-                                (icon_cx, card_cy),
+                                (icon_cx, ry),
                                 7.0,
                                 fade,
                             );
                         } else {
                             Self::draw_fallback_icon(
                                 &self.font,
-                                buf,
+                                &mut buf,
                                 (self.width, self.height),
                                 app,
-                                (icon_cx, card_cy),
-                                col_ink,
+                                (icon_cx, ry),
+                                ink,
                                 false,
                             );
                         }
+                        let name_w = if is_sel {
+                            FontWeight::Bold
+                        } else {
+                            FontWeight::SemiBold
+                        };
+                        let title = self.truncate_text(&app.name, 252.0, 13.0, name_w);
+                        let sub_src = if app.comment.is_empty() {
+                            &app.exec
+                        } else {
+                            &app.comment
+                        };
+                        let sub = self.truncate_text(sub_src, 252.0, 10.2, FontWeight::Medium);
+                        self.font.draw_text_centered_y(
+                            &mut buf,
+                            self.width,
+                            self.height,
+                            &title,
+                            LIST_X + 54.0,
+                            ry - 7.5,
+                            13.0,
+                            ink,
+                            shadow,
+                            name_w,
+                        );
+                        self.font.draw_text_centered_y(
+                            &mut buf,
+                            self.width,
+                            self.height,
+                            &sub,
+                            LIST_X + 54.0,
+                            ry + 8.5,
+                            10.2,
+                            dim,
+                            shadow,
+                            FontWeight::Medium,
+                        );
                     }
                 }
-
-                self.font.draw_text_centered_y(
-                    buf,
-                    self.width,
-                    self.height,
-                    &trunc_name,
-                    rect.x + 58.0,
-                    card_cy - 8.0,
-                    13.0,
-                    col_ink,
-                    col_shadow,
-                    FontWeight::SemiBold,
-                );
-                self.font.draw_text_centered_y(
-                    buf,
-                    self.width,
-                    self.height,
-                    &trunc_sub,
-                    rect.x + 58.0,
-                    card_cy + 9.0,
-                    10.2,
-                    col_dim,
-                    col_shadow,
-                    FontWeight::Medium,
-                );
 
                 if is_sel {
                     let rw = self.font.measure_text("↵", 12.0, FontWeight::Bold);
                     self.font.draw_text_centered_y(
-                        buf,
+                        &mut buf,
                         self.width,
                         self.height,
                         "↵",
-                        rect.x + rect.w - 14.0 - rw,
-                        card_cy,
+                        LIST_X + LIST_W - 12.0 - rw,
+                        ry,
                         12.0,
-                        col_acc,
-                        col_shadow,
+                        acc,
+                        shadow,
                         FontWeight::Bold,
                     );
                 }
             }
-
-            self.overlay_buffer = buf_vec;
         }
 
-        // ── 3. AMBIENT NAVIGATION FOOTER ─────────────────────────────────────
-        let foot_light = self.lens_light(320.0, FOOTER_CY, 220, 12);
-        let (_, foot_dim, _, foot_shadow, _) = self.lens_palette(foot_light, fade);
-        let hint = if self.filtered.len() > max_vis {
-            let start = self.scroll_offset + 1;
-            let end = (self.scroll_offset + max_vis).min(self.filtered.len());
-            format!(
-                "←↑↓→ Navigate  ·  Showing {}-{} of {}  ·  ↵ Launch  ·  Esc Close",
-                start,
-                end,
-                self.filtered.len()
-            )
-        } else {
-            "←↑↓→ Navigate  ·  ↵ Launch  ·  > Actions  ·  2+2 Math  ·  Esc Close".to_string()
-        };
-        let mut buf_vec = std::mem::take(&mut self.overlay_buffer);
+        // ── 4. RIGHT COLUMN: LIVE INSPECTOR ─────────────────────────────────
+        if let Some(item) = &selected_item {
+            let pedestal_cy = 138.0 + slide_y;
+            let ped_bg = if panel_light {
+                [255, 255, 255, (72.0 * fade) as u8]
+            } else {
+                [255, 255, 255, (22.0 * fade) as u8]
+            };
+            UIFont::draw_rounded_rect_fill(
+                &mut buf,
+                self.width,
+                self.height,
+                INSP_CX,
+                pedestal_cy,
+                34.0,
+                34.0,
+                18.0,
+                ped_bg,
+            );
+            UIFont::draw_rounded_rect_stroke(
+                &mut buf,
+                self.width,
+                self.height,
+                INSP_CX,
+                pedestal_cy,
+                34.0,
+                34.0,
+                18.0,
+                0.9,
+                rim,
+            );
+
+            let (insp_title, kind_label, meta_foot, cta_label) = match item {
+                SearchResult::Calc { value, .. } => {
+                    self.font.draw_text_centered(
+                        &mut buf,
+                        self.width,
+                        self.height,
+                        "=",
+                        INSP_CX,
+                        pedestal_cy,
+                        32.0,
+                        acc,
+                        shadow,
+                        FontWeight::Bold,
+                    );
+                    (
+                        self.truncate_text(&format!("= {}", value), 224.0, 18.0, FontWeight::Bold),
+                        "Calculator".to_string(),
+                        "Instant math evaluation".to_string(),
+                        "Copy Result  ↵",
+                    )
+                }
+                SearchResult::App(app) => {
+                    if let Some(Some(cached)) = self.icon_cache.get(&app.icon) {
+                        Self::blit_rgba_rounded(
+                            &mut buf,
+                            (self.width, self.height),
+                            &cached.large,
+                            (LARGE_ICON_SZ, LARGE_ICON_SZ),
+                            (INSP_CX, pedestal_cy),
+                            13.0,
+                            fade,
+                        );
+                    } else {
+                        Self::draw_fallback_icon(
+                            &self.font,
+                            &mut buf,
+                            (self.width, self.height),
+                            app,
+                            (INSP_CX, pedestal_cy),
+                            ink,
+                            true,
+                        );
+                    }
+                    let launches = self.freq.get(&app.name).copied().unwrap_or(0);
+                    let bin = app.exec.split_whitespace().next().unwrap_or(&app.exec);
+                    let foot = if launches > 0 {
+                        format!("{}  ·  {}× launched", bin, launches)
+                    } else {
+                        format!("{}  ·  Ready", bin)
+                    };
+                    (
+                        self.truncate_text(&app.name, 224.0, 15.5, FontWeight::Bold),
+                        if app.is_action {
+                            "System Action".to_string()
+                        } else {
+                            "Application".to_string()
+                        },
+                        self.truncate_text(&foot, 210.0, 10.0, FontWeight::Medium),
+                        if app.is_action {
+                            "Run Command  ↵"
+                        } else {
+                            "Launch App  ↵"
+                        },
+                    )
+                }
+            };
+
+            self.font.draw_text_centered(
+                &mut buf,
+                self.width,
+                self.height,
+                &insp_title,
+                INSP_CX,
+                192.0 + slide_y,
+                15.5,
+                ink,
+                shadow,
+                FontWeight::Bold,
+            );
+
+            let kw = self
+                .font
+                .measure_text(&kind_label, 10.0, FontWeight::SemiBold);
+            UIFont::draw_rounded_rect_fill(
+                &mut buf,
+                self.width,
+                self.height,
+                INSP_CX,
+                215.0 + slide_y,
+                kw * 0.5 + 10.0,
+                9.5,
+                9.5,
+                pill_bg,
+            );
+            self.font.draw_text_centered(
+                &mut buf,
+                self.width,
+                self.height,
+                &kind_label,
+                INSP_CX,
+                215.0 + slide_y,
+                10.0,
+                dim,
+                shadow,
+                FontWeight::SemiBold,
+            );
+
+            // Soft metadata box
+            let meta_cy = 274.0 + slide_y;
+            let meta_bg = if panel_light {
+                [255, 255, 255, (52.0 * fade) as u8]
+            } else {
+                [255, 255, 255, (14.0 * fade) as u8]
+            };
+            UIFont::draw_rounded_rect_fill(
+                &mut buf,
+                self.width,
+                self.height,
+                INSP_CX,
+                meta_cy,
+                114.0,
+                37.0,
+                12.0,
+                meta_bg,
+            );
+            UIFont::draw_rounded_rect_stroke(
+                &mut buf,
+                self.width,
+                self.height,
+                INSP_CX,
+                meta_cy,
+                114.0,
+                37.0,
+                12.0,
+                0.7,
+                rim,
+            );
+
+            for (li, line) in insp_lines.iter().enumerate() {
+                let ly = meta_cy - 17.0 + (li as f32) * 15.0;
+                self.font.draw_text_centered(
+                    &mut buf,
+                    self.width,
+                    self.height,
+                    line,
+                    INSP_CX,
+                    ly,
+                    11.0,
+                    ink,
+                    shadow,
+                    FontWeight::SemiBold,
+                );
+            }
+            self.font.draw_text_centered(
+                &mut buf,
+                self.width,
+                self.height,
+                &meta_foot,
+                INSP_CX,
+                meta_cy + 19.0,
+                10.0,
+                dim,
+                shadow,
+                FontWeight::SemiBold,
+            );
+
+            // Primary Action CTA
+            let cta_cy = ACTION_BTN_CY + slide_y;
+            let cta_bg = if self.cta_hovered {
+                [acc[0], acc[1], acc[2], (72.0 * fade) as u8]
+            } else if panel_light {
+                [255, 255, 255, (115.0 * fade) as u8]
+            } else {
+                [255, 255, 255, (30.0 * fade) as u8]
+            };
+            UIFont::draw_rounded_rect_fill(
+                &mut buf,
+                self.width,
+                self.height,
+                ACTION_BTN_CX,
+                cta_cy,
+                ACTION_BTN_HW,
+                ACTION_BTN_HH,
+                ACTION_BTN_HH,
+                cta_bg,
+            );
+            UIFont::draw_rounded_rect_stroke(
+                &mut buf,
+                self.width,
+                self.height,
+                ACTION_BTN_CX,
+                cta_cy,
+                ACTION_BTN_HW,
+                ACTION_BTN_HH,
+                ACTION_BTN_HH,
+                1.0,
+                acc,
+            );
+            self.font.draw_text_centered(
+                &mut buf,
+                self.width,
+                self.height,
+                cta_label,
+                ACTION_BTN_CX,
+                cta_cy,
+                11.5,
+                ink,
+                shadow,
+                FontWeight::Bold,
+            );
+        }
+
+        // ── 5. STUDIO FOOTER KEYHINTS ───────────────────────────────────────
         self.font.draw_text_centered(
-            &mut buf_vec,
+            &mut buf,
             self.width,
             self.height,
-            &hint,
-            (self.width as f32) * 0.5,
-            FOOTER_CY + slide_y,
-            10.5,
-            foot_dim,
-            foot_shadow,
-            FontWeight::Medium,
+            "↑↓ Navigate  ·  PgUp/Dn Page  ·  ↵ Open  ·  > Actions  ·  2+2 Math  ·  Esc Close",
+            PANEL_X + PANEL_W * 0.5,
+            FOOTER_TEXT_Y + slide_y,
+            10.2,
+            dim,
+            shadow,
+            FontWeight::SemiBold,
         );
-        self.overlay_buffer = buf_vec;
+
+        self.overlay_buffer = buf;
     }
 
     pub fn draw(&mut self) -> bool {
@@ -1883,91 +2115,53 @@ impl LauncherWidget {
         let eff_style = self.effective_style_mode();
         let w_total = self.width as f32;
         let h_total = self.height as f32;
-        let max_vis = self.max_visible_count();
+        let search_light = if self.search_light_cached() { 1.0 } else { 0.0 };
+        let panel_light = if self.panel_light_cached() { 1.0 } else { 0.0 };
 
-        let cap_light = if self.lens_light(
-            SEARCH_CARD_X + SEARCH_CARD_W * 0.5,
-            SEARCH_CARD_Y + SEARCH_CARD_H * 0.5,
-            250,
-            24,
-        ) {
-            1.0
-        } else {
-            0.0
-        };
-
-        let mut surfaces = Vec::with_capacity(1 + max_vis);
-        surfaces.push(
+        let surfaces = [
             GlassSurface::new()
                 .material(Material::LiquidGlass)
                 .shape(Shape::Capsule)
                 .bounds(
-                    SEARCH_CARD_X / w_total,
-                    (SEARCH_CARD_Y + slide_y) / h_total,
-                    SEARCH_CARD_W / w_total,
-                    SEARCH_CARD_H / h_total,
+                    SEARCH_X / w_total,
+                    (SEARCH_Y + slide_y) / h_total,
+                    SEARCH_W / w_total,
+                    SEARCH_H / h_total,
                 )
                 .curvature(24.0)
-                .bevel(14.0)
-                .refraction(18.0)
-                .dispersion(0.14)
+                .bevel(13.0)
+                .refraction(16.0)
+                .dispersion(0.11)
                 .blur(self.blur_radius)
                 .specular(1.25)
-                .fresnel(0.62)
+                .fresnel(0.60)
                 .style_mode(eff_style)
-                .tint(0.0, 0.0, fade, cap_light)
+                .tint(0.0, 0.0, fade, search_light)
                 .element_type(27.0)
                 .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]),
-        );
-
-        for slot in 0..max_vis {
-            let Some(rect) = self.slot_layout(slot, slide_y) else {
-                break;
-            };
-            let idx = self.scroll_offset + slot;
-            let is_sel = idx == self.selected_idx;
-            let (gx, gy, gw, gh) = if is_sel && rect.is_hero && !rect.is_calc_wide {
-                (rect.x - 2.0, rect.y - 2.0, rect.w + 4.0, rect.h + 4.0)
-            } else {
-                (rect.x, rect.y, rect.w, rect.h)
-            };
-            let card_light = if self.lens_light(
-                rect.x + rect.w * 0.5,
-                rect.y - slide_y + rect.h * 0.5,
-                (rect.w * 0.42) as i32,
-                (rect.h * 0.42) as i32,
-            ) {
-                1.0
-            } else {
-                0.0
-            };
-            let (curv, bev, refr, spec) = if is_sel {
-                (22.0, 15.0, 22.0, 1.45)
-            } else if rect.is_hero {
-                (18.0, 12.0, 16.0, 1.15)
-            } else {
-                (16.0, 11.0, 14.0, 1.05)
-            };
-            surfaces.push(
-                GlassSurface::new()
-                    .material(Material::LiquidGlass)
-                    .shape(Shape::RoundedRectangle {
-                        radius: rect.radius,
-                    })
-                    .bounds(gx / w_total, gy / h_total, gw / w_total, gh / h_total)
-                    .curvature(curv)
-                    .bevel(bev)
-                    .refraction(refr)
-                    .dispersion(if is_sel { 0.16 } else { 0.11 })
-                    .blur(self.blur_radius)
-                    .specular(spec)
-                    .fresnel(0.60)
-                    .style_mode(eff_style)
-                    .tint(0.0, 0.0, fade, card_light)
-                    .element_type(27.0)
-                    .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]),
-            );
-        }
+            GlassSurface::new()
+                .material(Material::LiquidGlass)
+                .shape(Shape::RoundedRectangle {
+                    radius: PANEL_RADIUS,
+                })
+                .bounds(
+                    PANEL_X / w_total,
+                    (PANEL_Y + slide_y) / h_total,
+                    PANEL_W / w_total,
+                    PANEL_H / h_total,
+                )
+                .curvature(24.0)
+                .bevel(15.0)
+                .refraction(18.0)
+                .dispersion(0.12)
+                .blur(self.blur_radius)
+                .specular(1.20)
+                .fresnel(0.60)
+                .style_mode(eff_style)
+                .tint(0.0, 0.0, fade, panel_light)
+                .element_type(27.0)
+                .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]),
+        ];
 
         if let Some(r) = &mut self.renderer {
             r.update_overlay(self.width, self.height, &self.overlay_buffer);

@@ -15,7 +15,7 @@ use smithay_client_toolkit::shell::wlr_layer::{
 };
 use smithay_client_toolkit::shell::WaylandSurface;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use wayland_backend::client::ObjectId;
 use wayland_client::protocol::{wl_region, wl_surface};
@@ -570,6 +570,23 @@ impl DockWidget {
         self.wallpaper_crop = Some(crop);
     }
 
+    /// Precomputed 256-entry sRGB -> linear luminance LUT (eliminates `powf(2.4)` in hot loops).
+    fn srgb_lin_lut() -> &'static [f32; 256] {
+        static LUT: OnceLock<[f32; 256]> = OnceLock::new();
+        LUT.get_or_init(|| {
+            let mut arr = [0.0f32; 256];
+            for (i, slot) in arr.iter_mut().enumerate() {
+                let c = i as f32 / 255.0;
+                *slot = if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                };
+            }
+            arr
+        })
+    }
+
     /// Sample wallpaper luminance over a configurable rectangular region around `center`.
     pub fn region_is_light(
         crop_opt: Option<&[u8]>,
@@ -585,12 +602,13 @@ impl DockWidget {
             if crop.len() != w * h * 4 || w == 0 || h == 0 {
                 return fallback_is_light;
             }
+            let lut = Self::srgb_lin_lut();
             let icx = cx as i32;
             let icy = cy as i32;
             let step = if half_w.max(half_h) > 22 {
-                3usize
+                5usize
             } else {
-                1usize
+                2usize
             };
             let mut total_lum = 0.0f64;
             let mut count = 0usize;
@@ -606,18 +624,10 @@ impl DockWidget {
                     }
                     let idx = (y as usize * w + x as usize) * 4;
                     if idx + 2 < crop.len() {
-                        let r = crop[idx] as f64 / 255.0;
-                        let g = crop[idx + 1] as f64 / 255.0;
-                        let b = crop[idx + 2] as f64 / 255.0;
-                        let to_lin = |c: f64| {
-                            if c <= 0.04045 {
-                                c / 12.92
-                            } else {
-                                ((c + 0.055) / 1.055).powf(2.4)
-                            }
-                        };
-                        let y_lin = 0.2126 * to_lin(r) + 0.7152 * to_lin(g) + 0.0722 * to_lin(b);
-                        total_lum += y_lin;
+                        let y_lin = 0.2126 * lut[crop[idx] as usize]
+                            + 0.7152 * lut[crop[idx + 1] as usize]
+                            + 0.0722 * lut[crop[idx + 2] as usize];
+                        total_lum += y_lin as f64;
                         count += 1;
                     }
                 }

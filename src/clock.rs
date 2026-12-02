@@ -146,6 +146,9 @@ pub struct ClockWidget {
     pub overlay_buffer: Vec<u8>,
     pub wallpaper_crop: Option<Vec<u8>>,
     pub is_wallpaper_light: bool,
+    pub cached_expanded_light: bool,
+    pub cached_tile_lights: Vec<bool>,
+    pub cached_footer_light: bool,
     #[allow(dead_code)]
     pub date_is_light: bool,
     #[allow(dead_code)]
@@ -241,23 +244,52 @@ impl ClockWidget {
             1 => false, // Forced Dark
             2 => true,  // Forced Light
             _ => {
-                if let Some(crop) = &self.wallpaper_crop {
-                    if self.is_compact || self.size_spring.value < 0.35 {
-                        let pill_h = 40.min(self.height) as usize;
-                        let row_bytes = (self.width * 4) as usize;
-                        let sub_len = (pill_h * row_bytes).min(crop.len());
-                        WallpaperManager::is_buffer_light_hysteresis(
-                            &crop[..sub_len],
-                            self.is_wallpaper_light,
-                        )
-                    } else {
-                        WallpaperManager::is_buffer_light_hysteresis(crop, self.is_wallpaper_light)
-                    }
-                } else {
+                if self.is_compact || self.size_spring.value < 0.35 {
                     self.is_wallpaper_light
+                } else {
+                    self.cached_expanded_light
                 }
             }
         }
+    }
+
+    pub fn refresh_light_cache(&mut self) {
+        if let Some(crop) = &self.wallpaper_crop {
+            let pill_h = 40.min(self.height) as usize;
+            let row_bytes = (self.width * 4) as usize;
+            let sub_len = (pill_h * row_bytes).min(crop.len());
+            self.is_wallpaper_light = WallpaperManager::is_buffer_light_hysteresis(
+                &crop[..sub_len],
+                self.is_wallpaper_light,
+            );
+            self.cached_expanded_light =
+                WallpaperManager::is_buffer_light_hysteresis(crop, self.cached_expanded_light);
+        }
+        let fallback = self.cached_expanded_light;
+        let vis = self.visible_boxes();
+        self.cached_tile_lights = vis
+            .iter()
+            .enumerate()
+            .map(|(slot, _)| {
+                let (tcx, tcy) = self.box_center(slot, 0.0);
+                crate::dock::DockWidget::region_is_light(
+                    self.wallpaper_crop.as_deref(),
+                    (self.width as usize, self.height as usize),
+                    (tcx, tcy),
+                    (68, 54),
+                    fallback,
+                )
+            })
+            .collect();
+        let cx = self.current_cx();
+        let bar_y = self.footer_bar_y(0.0);
+        self.cached_footer_light = crate::dock::DockWidget::region_is_light(
+            self.wallpaper_crop.as_deref(),
+            (self.width as usize, self.height as usize),
+            (cx, bar_y),
+            (110, 14),
+            fallback,
+        );
     }
 
     pub fn new<D>(
@@ -298,19 +330,19 @@ impl ClockWidget {
         });
 
         let spring_params = SpringParams {
-            stiffness: 240.0,
-            damping: 24.0,
-            mass: 1.0,
+            stiffness: 420.0,
+            damping: 36.0,
+            mass: 0.78,
             initial_velocity: 0.0,
-            epsilon: 0.001,
+            epsilon: 0.002,
         };
 
         let page_params = SpringParams {
-            stiffness: 260.0,
-            damping: 26.0,
-            mass: 0.9,
+            stiffness: 340.0,
+            damping: 30.0,
+            mass: 0.85,
             initial_velocity: 0.0,
-            epsilon: 0.001,
+            epsilon: 0.002,
         };
 
         let mut widget = Self {
@@ -331,6 +363,9 @@ impl ClockWidget {
             overlay_buffer: Vec::new(),
             wallpaper_crop: None,
             is_wallpaper_light: false,
+            cached_expanded_light: false,
+            cached_tile_lights: Vec::new(),
+            cached_footer_light: false,
             date_is_light: false,
             time_is_light: false,
             bat_is_light: false,
@@ -570,25 +605,19 @@ impl ClockWidget {
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
-        let is_light = if self.is_compact {
-            let pill_h = 40.min(self.height) as usize;
-            let row_bytes = (self.width * 4) as usize;
-            let sub_len = (pill_h * row_bytes).min(crop.len());
-            WallpaperManager::is_buffer_light_hysteresis(&crop[..sub_len], self.is_wallpaper_light)
-        } else {
-            WallpaperManager::is_buffer_light_hysteresis(&crop, self.is_wallpaper_light)
-        };
-        self.is_wallpaper_light = is_light;
         if let Some(renderer) = &mut self.renderer {
             renderer.update_background(self.width, self.height, &crop);
         }
         self.wallpaper_crop = Some(crop);
+        self.refresh_light_cache();
+        self.needs_redraw = true;
     }
 
     pub fn expand(&mut self) {
         self.is_hidden_by_window = false;
         if self.is_compact {
             self.is_compact = false;
+            self.refresh_light_cache();
             self.size_spring.set_target(1.0);
             self.last_hover_time = Instant::now();
             self.needs_input_region_update = true;
@@ -845,20 +874,26 @@ impl ClockWidget {
                 let py = event.position.1 as f32;
                 let nx = px / (self.width as f32);
                 let ny = py / (self.height as f32);
+                let moved_far = (nx - self.cursor_pos[0]).abs() > 0.035
+                    || (ny - self.cursor_pos[1]).abs() > 0.035;
                 self.cursor_pos = [nx, ny];
                 self.last_hover_time = Instant::now();
 
                 let inside = self.is_inside(px, py);
                 self.is_hovered = inside;
+                let mut changed = false;
                 if self.is_hidden_by_window {
                     self.is_hidden_by_window = false;
-                    self.needs_redraw = true;
                     self.needs_input_region_update = true;
+                    changed = true;
                 }
                 if inside && self.is_compact && self.hover_to_expand {
                     self.expand();
+                    changed = true;
                 }
 
+                let prev_tile = self.hovered_tile;
+                let prev_btn = self.hovered_btn;
                 if !self.is_compact {
                     self.hovered_tile = self.hit_test_tile(px, py);
                     self.hovered_btn = self.hit_test_action_btn(px, py);
@@ -866,7 +901,10 @@ impl ClockWidget {
                     self.hovered_tile = None;
                     self.hovered_btn = None;
                 }
-                true
+                changed
+                    || prev_tile != self.hovered_tile
+                    || prev_btn != self.hovered_btn
+                    || moved_far
             }
             PointerEventKind::Press { button, .. } => {
                 let px = event.position.0 as f32;
@@ -877,6 +915,7 @@ impl ClockWidget {
                 // Right-click: cycle attachment mode (AttachedCurved→AttachedStraight→Floating)
                 if button == 273 {
                     self.dock_mode = self.dock_mode.next();
+                    self.refresh_light_cache();
                     self.save_config();
                     self.needs_input_region_update = true;
                     self.needs_redraw = true;
@@ -898,6 +937,7 @@ impl ClockWidget {
                         && (px - (cx_mid - 58.0)).abs() <= 48.0
                     {
                         self.show_more = !self.show_more;
+                        self.refresh_light_cache();
                         self.more_spring
                             .set_target(if self.show_more { 1.0 } else { 0.0 });
                         self.needs_input_region_update = true;
@@ -912,6 +952,7 @@ impl ClockWidget {
                         } else {
                             self.save_config();
                         }
+                        self.refresh_light_cache();
                         self.needs_input_region_update = true;
                         self.needs_redraw = true;
                         return true;
@@ -925,6 +966,7 @@ impl ClockWidget {
                         if (py - (tcy - 44.0)).abs() <= 13.0 {
                             if (px - (tcx - 58.0)).abs() <= 13.0 && slot > 0 {
                                 self.box_configs.swap(slot, slot - 1);
+                                self.refresh_light_cache();
                                 self.save_config();
                                 self.needs_redraw = true;
                                 return true;
@@ -933,12 +975,14 @@ impl ClockWidget {
                                 && slot + 1 < self.box_configs.len()
                             {
                                 self.box_configs.swap(slot, slot + 1);
+                                self.refresh_light_cache();
                                 self.save_config();
                                 self.needs_redraw = true;
                                 return true;
                             }
                             if (px - (tcx + 48.0)).abs() <= 24.0 {
                                 self.box_configs[slot].enabled = !self.box_configs[slot].enabled;
+                                self.refresh_light_cache();
                                 self.save_config();
                                 self.needs_redraw = true;
                                 return true;
@@ -1431,16 +1475,12 @@ impl ClockWidget {
                 let eff_exp = exp_alpha * box_alpha;
                 let eff_u8 = (255.0 * eff_exp) as u8;
 
-                // Per-tile local luminance ensures white ink over dark leaves and black ink
-                // over white clouds even inside the same split wallpaper.
+                // Per-tile cached local luminance (O(1) per frame, refreshed on wallpaper/layout changes).
                 let tile_light = if self.theme_mode == 0 {
-                    crate::dock::DockWidget::region_is_light(
-                        self.wallpaper_crop.as_deref(),
-                        (self.width as usize, self.height as usize),
-                        (tcx, tcy),
-                        (68, 54),
-                        is_light,
-                    )
+                    self.cached_tile_lights
+                        .get(slot)
+                        .copied()
+                        .unwrap_or(is_light)
                 } else {
                     is_light
                 };
@@ -2280,13 +2320,7 @@ impl ClockWidget {
 
             let bar_y = self.footer_bar_y(slide_y);
             let footer_light = if self.theme_mode == 0 {
-                crate::dock::DockWidget::region_is_light(
-                    self.wallpaper_crop.as_deref(),
-                    (self.width as usize, self.height as usize),
-                    (cx, bar_y),
-                    (110, 14),
-                    is_light,
-                )
+                self.cached_footer_light
             } else {
                 is_light
             };
@@ -2418,6 +2452,17 @@ impl ClockWidget {
         let bat_pct = self.sys_stats.bat_pct as f32;
         let bar_y_draw = self.footer_bar_y(slide_y_draw);
         let show_more_pill = !self.customizing && self.enabled_box_count() > 4;
+        let theme_override = self.theme_mode;
+        let cached_tile_lights = &self.cached_tile_lights;
+        let footer_light_f32 = if theme_override == 0 {
+            if self.cached_footer_light {
+                1.0
+            } else {
+                0.0
+            }
+        } else {
+            is_light_f32
+        };
         let res = if let Some(renderer) = &mut self.renderer {
             renderer.update_overlay(self.width, self.height, &overlay_vec);
 
@@ -2478,6 +2523,20 @@ impl ClockWidget {
                         let tw_norm = cur_w / sw;
                         let th_norm = cur_h / sh;
 
+                        let tile_light_f32 = if theme_override == 0 {
+                            if cached_tile_lights
+                                .get(slot)
+                                .copied()
+                                .unwrap_or(is_light_f32 > 0.5)
+                            {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        } else {
+                            is_light_f32
+                        };
+
                         Some(
                             GlassSurface::new()
                                 .material(Material::LiquidGlass)
@@ -2491,7 +2550,7 @@ impl ClockWidget {
                                 .specular(1.20)
                                 .fresnel(0.65)
                                 .style_mode(eff_style)
-                                .tint(0.0, 0.0, extra_m, is_light_f32)
+                                .tint(0.0, 0.0, extra_m, tile_light_f32)
                                 .roughness(if is_bat { bat_pct } else { 0.0 })
                                 .element_type(27.0)
                                 .deformation(0.0)
@@ -2528,7 +2587,7 @@ impl ClockWidget {
                                 .specular(1.10)
                                 .fresnel(0.55)
                                 .style_mode(eff_style)
-                                .tint(0.0, 0.0, pill_a, is_light_f32)
+                                .tint(0.0, 0.0, pill_a, footer_light_f32)
                                 .element_type(27.0)
                                 .deformation(0.0)
                                 .pointer_pos(px, py),
