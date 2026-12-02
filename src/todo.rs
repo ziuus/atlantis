@@ -158,6 +158,7 @@ pub struct TodoWidget {
     pub is_window_overlapping: bool,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
+    pub hover_effects: bool,
     #[allow(dead_code)]
     pub last_window_check: Instant,
     pub is_hidden_by_window: bool,
@@ -319,6 +320,7 @@ impl TodoWidget {
             is_window_overlapping: false,
             app_backdrop_solid: true,
             power_save: false,
+            hover_effects: true,
             last_window_check: Instant::now() - std::time::Duration::from_secs(60),
             is_hidden_by_window: false,
             needs_redraw: true,
@@ -576,6 +578,7 @@ impl TodoWidget {
             PointerEventKind::Enter { .. } => {
                 let px = event.position.0 as f32;
                 let py = event.position.1 as f32;
+                self.cursor_pos = [px / self.width as f32, py / self.height as f32];
                 self.is_hidden_by_window = false;
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
@@ -1458,7 +1461,7 @@ impl TodoWidget {
             14.5,
             tab1_col,
             [0, 0, 0, 0],
-            FontWeight::SemiBold,
+            FontWeight::Bold,
         );
 
         let agenda_label = "Agenda";
@@ -1479,7 +1482,7 @@ impl TodoWidget {
             14.5,
             tab2_col,
             [0, 0, 0, 0],
-            FontWeight::SemiBold,
+            FontWeight::Bold,
         );
 
         if tasks_offset_x > -(content_w as f32) + 2.0 {
@@ -2110,7 +2113,7 @@ impl TodoWidget {
                         13.5,
                         col_primary,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
 
                     // Tag (cx = 304.0)
@@ -2239,7 +2242,7 @@ impl TodoWidget {
                     12.0,
                     col_secondary,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 // 3. Settings button pill with Lucide Settings gear icon (cx = 308.0)
@@ -2376,7 +2379,7 @@ impl TodoWidget {
                 13.5,
                 ink_col,
                 shadow_col,
-                FontWeight::SemiBold,
+                FontWeight::Bold,
             );
 
             // Count pending tasks
@@ -2424,7 +2427,11 @@ impl TodoWidget {
         let rendered = if let Some(renderer) = &mut self.renderer {
             renderer.update_overlay(self.width, self.height, &overlay_buf);
 
-            let (px, py) = (self.cursor_pos[0], self.cursor_pos[1]);
+            let (px, py) = if self.hover_effects && self.is_hovered {
+                (self.cursor_pos[0], self.cursor_pos[1])
+            } else {
+                (-10.0, -10.0)
+            };
 
             let card_left = cx - self.current_w * 0.5;
             let x_norm = card_left / (self.width as f32);

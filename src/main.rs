@@ -508,6 +508,17 @@ impl ShellApp {
                     self.dock.app_backdrop_solid = ab;
                     self.launcher.app_backdrop_solid = ab;
                 }
+                let he = val
+                    .get("hover_effects")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                self.island.hover_effects = he;
+                self.clock.hover_effects = he;
+                self.todo.hover_effects = he;
+                self.dock.hover_effects = he;
+                self.launcher.hover_effects = he;
+                self.clock.overlay_dirty = true;
+                self.launcher.overlay_dirty = true;
                 // color_theme: "bw" (default pure #000/#fff), "slate"/"glass", or named accent ("ocean", "purple", "emerald", "crimson", "amber")
                 if let Some(ct) = val.get("color_theme").and_then(|v| v.as_str()) {
                     let (bw, ac) = match ct.to_lowercase().as_str() {
@@ -857,6 +868,7 @@ fn print_cli_help() {
            -h, --help, help               Show this help message\n  \
            status                         Show service & config status\n  \
            eco <on|off|toggle>            Control power-save / eco mode\n  \
+           hover <on|off|toggle>          Toggle water edge hover optics\n  \
            power-mode <on|off|toggle>     Alias for eco\n  \
            theme <auto|dark|light>        Set theme mode\n  \
            style <liquid|frost|obsidian>  Set glass style mode\n  \
@@ -907,6 +919,10 @@ fn handle_cli_if_present() -> Option<i32> {
                 .get("power_save")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
+            let hover_fx = cfg
+                .get("hover_effects")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
             let pure_bw = cfg.get("pure_bw").and_then(|v| v.as_bool()).unwrap_or(true);
             let theme = cfg.get("theme_mode").and_then(|v| v.as_u64()).unwrap_or(0);
             let style = cfg
@@ -914,14 +930,51 @@ fn handle_cli_if_present() -> Option<i32> {
                 .and_then(|v| v.as_f64())
                 .unwrap_or(2.0);
             println!(
-                "atlantis {} | service: {} | power_save: {} | pure_bw: {} | theme_mode: {} | style_mode: {}\nconfig: {}",
+                "atlantis {} | service: {} | power_save: {} | hover_effects: {} | pure_bw: {} | theme_mode: {} | style_mode: {}\nconfig: {}",
                 env!("CARGO_PKG_VERSION"),
                 active,
                 eco,
+                hover_fx,
                 pure_bw,
                 theme,
                 style,
                 cfg_path.display()
+            );
+            Some(0)
+        }
+        "hover" | "hover_effects" | "hover-effects" | "water" => {
+            let next = match arg {
+                "on" | "true" | "1" | "enable" => Some(true),
+                "off" | "false" | "0" | "disable" => Some(false),
+                "toggle" | "" => None,
+                _ => {
+                    eprintln!("Usage: atlantis hover <on|off|toggle>");
+                    return Some(2);
+                }
+            };
+            let mut resulting = true;
+            update_config_json(|obj| {
+                let cur = obj
+                    .get("hover_effects")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                resulting = next.unwrap_or(!cur);
+                obj.insert("hover_effects".into(), serde_json::json!(resulting));
+            });
+            let fifo_msg = if resulting { "hover on" } else { "hover off" };
+            let live = send_fifo_cmd(fifo_msg);
+            println!(
+                "hover_effects: {} ({})",
+                if resulting {
+                    "ON (Water FX)"
+                } else {
+                    "OFF (Still)"
+                },
+                if live {
+                    "applied live"
+                } else {
+                    "saved to config"
+                }
             );
             Some(0)
         }
@@ -1433,7 +1486,8 @@ fn main() {
     }
 
     let mut last_minute = 999u32;
-    let mut prev_power_save = false;
+    let mut prev_power_save = app.island.power_save;
+    let mut prev_hover_effects = app.island.hover_effects;
     let mut prev_font_scale = glass_core::font::UIFont::global_scale();
     let mut last_frame = Instant::now();
     let mut last_draw = Instant::now();
@@ -1616,12 +1670,29 @@ fn main() {
             app.dock.needs_redraw = true;
             app.center_hero.needs_redraw = true;
         }
+        if app.island.hover_effects != prev_hover_effects {
+            prev_hover_effects = app.island.hover_effects;
+            let he = prev_hover_effects;
+            app.clock.hover_effects = he;
+            app.todo.hover_effects = he;
+            app.dock.hover_effects = he;
+            app.launcher.hover_effects = he;
+            app.island.needs_redraw = true;
+            app.clock.needs_redraw = true;
+            app.todo.needs_redraw = true;
+            app.dock.needs_redraw = true;
+            if app.launcher.is_open {
+                app.launcher.needs_redraw = true;
+            }
+        }
         if app.clock.app_backdrop_solid != app.island.app_backdrop_solid {
             let ab = app.island.app_backdrop_solid;
             app.clock.app_backdrop_solid = ab;
             app.todo.app_backdrop_solid = ab;
             app.dock.app_backdrop_solid = ab;
             app.launcher.app_backdrop_solid = ab;
+            app.clock.overlay_dirty = true;
+            app.launcher.overlay_dirty = true;
             app.clock.draw();
             app.todo.draw();
             app.dock.draw();
@@ -1649,22 +1720,6 @@ fn main() {
         let clock_active = app.clock.update_physics(dt);
         let dock_active = app.dock.update_physics(dt);
         let launcher_active = app.launcher.update_physics(dt);
-
-        if app.island.needs_input_region_update {
-            app.island.apply_input_region(&app.compositor_state, &qh);
-        }
-        if app.todo.needs_input_region_update {
-            app.todo.apply_input_region(&app.compositor_state, &qh);
-        }
-        if app.clock.needs_input_region_update {
-            app.clock.apply_input_region(&app.compositor_state, &qh);
-        }
-        if app.dock.needs_input_region_update {
-            app.dock.apply_input_region(&app.compositor_state, &qh);
-        }
-        if app.launcher.needs_input_region_update {
-            app.launcher.apply_input_region(&app.compositor_state, &qh);
-        }
 
         // Check wallpaper updates across all widgets
         if app.wallpaper_mgr.check_update() {
@@ -1801,10 +1856,36 @@ fn main() {
             }
         }
 
+        let mut region_committed = false;
+        if app.island.needs_input_region_update && !app.island.needs_redraw {
+            app.island.apply_input_region(&app.compositor_state, &qh);
+            region_committed = true;
+        }
+        if app.todo.needs_input_region_update && !app.todo.needs_redraw {
+            app.todo.apply_input_region(&app.compositor_state, &qh);
+            region_committed = true;
+        }
+        if app.clock.needs_input_region_update && !app.clock.needs_redraw {
+            app.clock.apply_input_region(&app.compositor_state, &qh);
+            region_committed = true;
+        }
+        if app.dock.needs_input_region_update && !app.dock.needs_redraw {
+            app.dock.apply_input_region(&app.compositor_state, &qh);
+            region_committed = true;
+        }
+        if app.launcher.needs_input_region_update && !app.launcher.needs_redraw {
+            app.launcher.apply_input_region(&app.compositor_state, &qh);
+            region_committed = true;
+        }
+        if region_committed {
+            let _ = conn.flush();
+        }
+
         let pending_redraw = app.island.needs_redraw
             || app.todo.needs_redraw
             || app.clock.needs_redraw
             || app.dock.needs_redraw
+            || app.launcher.needs_redraw
             || app.center_hero.needs_redraw;
         let animating = any_active || any_dwelling || pending_redraw;
 

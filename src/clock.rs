@@ -1,5 +1,5 @@
 use crate::island::SysStats;
-use chrono::Local;
+use chrono::{Local, Timelike};
 use glass_core::font::{FontWeight, QuicksandFont, UIFont};
 use glass_core::geometry::Shape;
 use glass_core::renderer::GlassRenderer;
@@ -198,6 +198,10 @@ pub struct ClockWidget {
     pub is_window_overlapping: bool,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
+    pub hover_effects: bool,
+    pub overlay_dirty: bool,
+    last_rendered_poll: Instant,
+    last_rendered_minute: u32,
     pub opened_via_shortcut: bool,
     pub last_window_check: Instant,
     pub is_hidden_by_window: bool,
@@ -227,7 +231,9 @@ impl ClockWidget {
             return false;
         }
         self.is_hovered = false;
+        self.cursor_pos = [-10.0, -10.0];
         self.collapse();
+        self.overlay_dirty = true;
         if self.is_window_overlapping {
             self.is_hidden_by_window = true;
         }
@@ -290,6 +296,7 @@ impl ClockWidget {
             (110, 14),
             fallback,
         );
+        self.overlay_dirty = true;
     }
 
     pub fn new<D>(
@@ -403,6 +410,10 @@ impl ClockWidget {
             is_window_overlapping: false,
             app_backdrop_solid: true,
             power_save: false,
+            hover_effects: true,
+            overlay_dirty: true,
+            last_rendered_poll: Instant::now() - Duration::from_secs(60),
+            last_rendered_minute: 99,
             opened_via_shortcut: false,
             last_window_check: Instant::now() - Duration::from_secs(60),
             is_hidden_by_window: false,
@@ -587,6 +598,7 @@ impl ClockWidget {
             renderer.update_background(self.width, self.height, crop);
         }
         self.renderer = Some(renderer);
+        self.overlay_dirty = true;
     }
 
     pub fn configure(&mut self, configure: LayerSurfaceConfigure) {
@@ -602,6 +614,7 @@ impl ClockWidget {
                 renderer.update_background(self.width, self.height, crop);
             }
         }
+        self.overlay_dirty = true;
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
@@ -610,6 +623,7 @@ impl ClockWidget {
         }
         self.wallpaper_crop = Some(crop);
         self.refresh_light_cache();
+        self.overlay_dirty = true;
         self.needs_redraw = true;
     }
 
@@ -620,6 +634,7 @@ impl ClockWidget {
             self.refresh_light_cache();
             self.size_spring.set_target(1.0);
             self.last_hover_time = Instant::now();
+            self.overlay_dirty = true;
             self.needs_input_region_update = true;
         }
     }
@@ -699,6 +714,7 @@ impl ClockWidget {
             if let Some(ls) = &self.layer_surface {
                 ls.set_keyboard_interactivity(KeyboardInteractivity::None);
             }
+            self.overlay_dirty = true;
             self.needs_input_region_update = true;
             self.needs_redraw = true;
         }
@@ -834,23 +850,38 @@ impl ClockWidget {
             PointerEventKind::Enter { .. } => {
                 let px = event.position.0 as f32;
                 let py = event.position.1 as f32;
+                self.cursor_pos = [px / (self.width as f32), py / (self.height as f32)];
+                let was_hidden = self.is_hidden_by_window;
                 self.is_hidden_by_window = false;
-                self.needs_redraw = true;
                 self.needs_input_region_update = true;
                 let inside = self.is_inside(px, py);
                 self.is_hovered = inside;
                 if let Some(ls) = &self.layer_surface {
                     ls.set_keyboard_interactivity(KeyboardInteractivity::None);
                 }
+                let mut ui_changed = was_hidden;
                 if inside {
                     self.last_hover_time = Instant::now();
                     if self.is_compact && self.hover_to_expand {
                         self.expand();
+                        ui_changed = true;
                     }
                 }
-                true
+                if ui_changed {
+                    self.overlay_dirty = true;
+                }
+                let need_draw = ui_changed || (self.hover_effects && self.is_hovered);
+                if need_draw {
+                    self.needs_redraw = true;
+                }
+                need_draw
             }
             PointerEventKind::Leave { .. } => {
+                let had_hover_state = self.hovered_tab.is_some()
+                    || self.hovered_row.is_some()
+                    || self.hovered_tile.is_some()
+                    || self.hovered_btn.is_some()
+                    || self.power_held.is_some();
                 self.is_hovered = false;
                 self.cursor_pos = [-10.0, -10.0];
                 self.hovered_tab = None;
@@ -859,7 +890,6 @@ impl ClockWidget {
                 self.hovered_btn = None;
                 self.power_held = None;
                 self.last_hover_time = Instant::now();
-                self.needs_redraw = true;
                 self.needs_input_region_update = true;
                 if let Some(ls) = &self.layer_surface {
                     ls.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -867,15 +897,21 @@ impl ClockWidget {
                 if !self.is_compact {
                     self.collapse();
                 }
-                true
+                if had_hover_state {
+                    self.overlay_dirty = true;
+                }
+                if had_hover_state || !self.is_compact || self.hover_effects {
+                    self.needs_redraw = true;
+                    true
+                } else {
+                    false
+                }
             }
             PointerEventKind::Motion { .. } => {
                 let px = event.position.0 as f32;
                 let py = event.position.1 as f32;
                 let nx = px / (self.width as f32);
                 let ny = py / (self.height as f32);
-                let moved_far = (nx - self.cursor_pos[0]).abs() > 0.035
-                    || (ny - self.cursor_pos[1]).abs() > 0.035;
                 self.cursor_pos = [nx, ny];
                 self.last_hover_time = Instant::now();
 
@@ -901,10 +937,12 @@ impl ClockWidget {
                     self.hovered_tile = None;
                     self.hovered_btn = None;
                 }
-                changed
-                    || prev_tile != self.hovered_tile
-                    || prev_btn != self.hovered_btn
-                    || moved_far
+                let ui_changed =
+                    changed || prev_tile != self.hovered_tile || prev_btn != self.hovered_btn;
+                if ui_changed {
+                    self.overlay_dirty = true;
+                }
+                ui_changed || (self.hover_effects && self.is_hovered)
             }
             PointerEventKind::Press { button, .. } => {
                 let px = event.position.0 as f32;
@@ -912,6 +950,7 @@ impl ClockWidget {
                 if !self.is_inside(px, py) {
                     return false;
                 }
+                self.overlay_dirty = true;
                 // Right-click: cycle attachment mode (AttachedCurved→AttachedStraight→Floating)
                 if button == 273 {
                     self.dock_mode = self.dock_mode.next();
@@ -1129,6 +1168,9 @@ impl ClockWidget {
                 true
             }
             PointerEventKind::Release { .. } => {
+                if self.power_held.is_some() {
+                    self.overlay_dirty = true;
+                }
                 self.power_held = None;
                 true
             }
@@ -1144,6 +1186,7 @@ impl ClockWidget {
                         if !self.show_more && self.enabled_box_count() > 4 {
                             self.show_more = true;
                             self.more_spring.set_target(1.0);
+                            self.overlay_dirty = true;
                             self.needs_input_region_update = true;
                             self.needs_redraw = true;
                         }
@@ -1153,6 +1196,7 @@ impl ClockWidget {
                     {
                         self.show_more = false;
                         self.more_spring.set_target(0.0);
+                        self.overlay_dirty = true;
                         self.needs_input_region_update = true;
                         self.needs_redraw = true;
                     }
@@ -1177,11 +1221,17 @@ impl ClockWidget {
             self.current_w = COMPACT_W + (self.target_w - COMPACT_W) * t;
             self.current_h = COMPACT_H + (self.target_h - COMPACT_H) * t;
             if changed {
+                self.overlay_dirty = true;
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
             }
             return false;
         }
+        let was_moving = !self.size_spring.is_at_rest()
+            || !self.page_spring.is_at_rest()
+            || !self.more_spring.is_at_rest()
+            || self.power_held.is_some()
+            || self.power_hold_progress > 0.001;
         let eff_dt = dt * self.anim_speed;
         self.size_spring.update(eff_dt);
         if (self.size_spring.value - self.size_spring.target).abs() < 0.002
@@ -1232,11 +1282,15 @@ impl ClockWidget {
             self.collapse();
         }
 
-        !self.size_spring.is_at_rest()
+        let still_active = !self.size_spring.is_at_rest()
             || !self.page_spring.is_at_rest()
             || !self.more_spring.is_at_rest()
             || self.power_held.is_some()
-            || self.power_hold_progress > 0.001
+            || self.power_hold_progress > 0.001;
+        if was_moving || still_active {
+            self.overlay_dirty = true;
+        }
+        still_active
     }
 
     pub fn render_ui_overlay(&mut self, buf: &mut [u8]) {
@@ -1332,9 +1386,7 @@ impl ClockWidget {
             // ── Col 0: RAM (Micro Icon + GB) ──
             let ram_str = format!("{:.1}G", self.sys_stats.ram_used_gb);
             let ram_size = 10.5f32;
-            let ram_w = self
-                .font
-                .measure_text(&ram_str, ram_size, FontWeight::SemiBold);
+            let ram_w = self.font.measure_text(&ram_str, ram_size, FontWeight::Bold);
             let r_icon_w = 11.0f32;
             let r_gap = 4.0f32;
             let col0_w = r_icon_w + r_gap + ram_w;
@@ -1357,15 +1409,13 @@ impl ClockWidget {
                 ram_size,
                 ink_col,
                 col_shadow,
-                FontWeight::SemiBold,
+                FontWeight::Bold,
             );
 
             // ── Col 1: CPU % (Micro Icon + Value on same baseline) ──
             let cpu_str = format!("{}%", self.sys_stats.cpu_pct);
             let cpu_size = 10.5f32;
-            let cpu_w = self
-                .font
-                .measure_text(&cpu_str, cpu_size, FontWeight::SemiBold);
+            let cpu_w = self.font.measure_text(&cpu_str, cpu_size, FontWeight::Bold);
             let icon_w = 11.0f32;
             let gap = 4.0f32;
             let col1_w = icon_w + gap + cpu_w;
@@ -1384,16 +1434,14 @@ impl ClockWidget {
                 cpu_size,
                 ink_col,
                 col_shadow,
-                FontWeight::SemiBold,
+                FontWeight::Bold,
             );
 
             // ── Col 2: Battery (Micro Icon + Value on same baseline) ──
             let bat_pct = self.sys_stats.bat_pct;
             let bat_str = format!("{}%", bat_pct);
             let bat_size = 10.5f32;
-            let bat_w = self
-                .font
-                .measure_text(&bat_str, bat_size, FontWeight::SemiBold);
+            let bat_w = self.font.measure_text(&bat_str, bat_size, FontWeight::Bold);
             let bat_icon_w = 13.0f32;
             let col2_w = bat_icon_w + gap + bat_w;
             let col2_start_x = (cx + 62.0) - col2_w * 0.5;
@@ -1420,7 +1468,7 @@ impl ClockWidget {
                 bat_size,
                 ink_col,
                 col_shadow,
-                FontWeight::SemiBold,
+                FontWeight::Bold,
             );
         }
 
@@ -2084,7 +2132,7 @@ impl ClockWidget {
                                 9.5,
                                 col_bp,
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Bold,
                             );
                         }
                     }
@@ -2154,7 +2202,7 @@ impl ClockWidget {
                                 9.0,
                                 col_bp,
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Bold,
                             );
                         }
                     }
@@ -2218,7 +2266,7 @@ impl ClockWidget {
                                 10.5,
                                 if on { col_bp } else { col_bsub },
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Bold,
                             );
                         }
                     }
@@ -2267,7 +2315,7 @@ impl ClockWidget {
                                 10.0,
                                 col_bp,
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Bold,
                             );
                         }
                     }
@@ -2347,7 +2395,7 @@ impl ClockWidget {
                     10.5,
                     footer_ink,
                     footer_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
             }
             let cust_lbl = if self.customizing {
@@ -2365,13 +2413,14 @@ impl ClockWidget {
                 10.5,
                 footer_ink,
                 footer_shadow,
-                FontWeight::SemiBold,
+                FontWeight::Bold,
             );
         }
     }
 
     pub fn draw(&mut self) -> bool {
         if !self.enabled || (self.is_hidden_by_window && self.is_compact) {
+            self.overlay_dirty = false;
             if let Some(renderer) = &mut self.renderer {
                 self.overlay_buffer.fill(0);
                 renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
@@ -2381,14 +2430,23 @@ impl ClockWidget {
         }
 
         self.sys_stats.poll();
+        let cur_min = Local::now().minute();
+        let dirty = self.overlay_dirty
+            || self.sys_stats.last_poll != self.last_rendered_poll
+            || cur_min != self.last_rendered_minute;
 
         let req_len = (self.width * self.height * 4) as usize;
         if self.overlay_buffer.len() != req_len {
             self.overlay_buffer.resize(req_len, 0);
         }
-        self.overlay_buffer.fill(0);
         let mut overlay_vec = std::mem::take(&mut self.overlay_buffer);
-        self.render_ui_overlay(&mut overlay_vec);
+        if dirty {
+            overlay_vec.fill(0);
+            self.render_ui_overlay(&mut overlay_vec);
+            self.last_rendered_poll = self.sys_stats.last_poll;
+            self.last_rendered_minute = cur_min;
+            self.overlay_dirty = false;
+        }
 
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
         let cx = self.current_cx();
@@ -2425,9 +2483,15 @@ impl ClockWidget {
             is_light_f32
         };
         let res = if let Some(renderer) = &mut self.renderer {
-            renderer.update_overlay(self.width, self.height, &overlay_vec);
+            if dirty {
+                renderer.update_overlay(self.width, self.height, &overlay_vec);
+            }
 
-            let (px, py) = (self.cursor_pos[0], self.cursor_pos[1]);
+            let (px, py) = if self.hover_effects && self.is_hovered {
+                (self.cursor_pos[0], self.cursor_pos[1])
+            } else {
+                (-10.0, -10.0)
+            };
 
             let sw = self.width as f32;
             let sh = self.height as f32;

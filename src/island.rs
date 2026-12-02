@@ -358,7 +358,7 @@ pub struct SysStats {
     pub disk_pct: u32,
     prev_idle: u64,
     prev_total: u64,
-    last_poll: Instant,
+    pub last_poll: Instant,
 }
 
 impl SysStats {
@@ -536,6 +536,8 @@ pub enum IslandIpcEvent {
     SetAppBackdrop(bool),
     TogglePowerSave,
     SetPowerSave(bool),
+    ToggleHoverEffects,
+    SetHoverEffects(bool),
     SetFontScale(f32),
     SetTheme(u32),
     CycleTheme,
@@ -670,6 +672,7 @@ pub struct IslandWidget {
     pub style_mode: f32,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
+    pub hover_effects: bool,
     pub dnd_enabled: bool,
     pub opened_via_shortcut: bool,
     pub theme_mode: u32,
@@ -1284,6 +1287,7 @@ impl IslandWidget {
             style_mode,
             app_backdrop_solid: true,
             power_save: false,
+            hover_effects: true,
             dnd_enabled: false,
             opened_via_shortcut: false,
             theme_mode,
@@ -1464,7 +1468,7 @@ impl IslandWidget {
                 self.is_swiping = false;
                 self.hot_edge_dwell_start = None;
                 self.hover_dwell_start = None;
-                self.cursor_pos = [-1.0, -1.0];
+                self.cursor_pos = [-10.0, -10.0];
                 self.last_interaction = Instant::now();
                 if let Some(ls) = &self.layer_surface {
                     ls.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -1562,9 +1566,10 @@ impl IslandWidget {
                         }
                     }
                 }
-                !(self.mode == IslandMode::CompactPill
-                    && !self.is_pressed
-                    && prev_hover == self.is_hovered)
+                (self.hover_effects && self.is_hovered)
+                    || !(self.mode == IslandMode::CompactPill
+                        && !self.is_pressed
+                        && prev_hover == self.is_hovered)
             }
             PointerEventKind::Press { button, .. } => {
                 let lx = event.position.0 as f32;
@@ -1979,6 +1984,7 @@ impl IslandWidget {
         root_val["style_mode"] = serde_json::json!(self.style_mode);
         root_val["app_backdrop_solid"] = serde_json::json!(self.app_backdrop_solid);
         root_val["power_save"] = serde_json::json!(self.power_save);
+        root_val["hover_effects"] = serde_json::json!(self.hover_effects);
         root_val["font_scale"] = serde_json::json!(glass_core::font::UIFont::global_scale());
         root_val["blur_radius"] = serde_json::json!(self.blur_radius);
         root_val["animation_speed"] = serde_json::json!(self.anim_speed);
@@ -2195,6 +2201,16 @@ impl IslandWidget {
                 }
                 IslandIpcEvent::SetPowerSave(v) => {
                     self.power_save = v;
+                    self.needs_redraw = true;
+                    self.save_config();
+                }
+                IslandIpcEvent::ToggleHoverEffects => {
+                    self.hover_effects = !self.hover_effects;
+                    self.needs_redraw = true;
+                    self.save_config();
+                }
+                IslandIpcEvent::SetHoverEffects(v) => {
+                    self.hover_effects = v;
                     self.needs_redraw = true;
                     self.save_config();
                 }
@@ -4334,13 +4350,13 @@ impl IslandWidget {
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION - 0.5,
                     col_dim,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
                 let cur_ly = self.cursor_pos[1] * (self.height as f32);
 
-                // Top-right header pills: DND toggle + App BG toggle
+                // Top-right header pills: Water FX + Eco + DND + App BG
                 let ab_label = if self.app_backdrop_solid {
                     "App BG: Solid"
                 } else {
@@ -4353,6 +4369,45 @@ impl IslandWidget {
                 let dnd_hw = 22.0;
                 let eco_cx = dnd_cx - 52.0;
                 let eco_hw = 24.0;
+                let fx_cx = eco_cx - 59.0;
+                let fx_hw = 29.0;
+                let fx_hover = self.is_hovered
+                    && (cur_lx - fx_cx).abs() <= fx_hw
+                    && (cur_ly - ab_cy).abs() <= 11.0;
+                let fx_bg = if self.hover_effects {
+                    [64, 156, 255, if fx_hover { 110 } else { 78 }]
+                } else if is_light {
+                    [0, 0, 0, if fx_hover { 20 } else { 10 }]
+                } else {
+                    [255, 255, 255, if fx_hover { 28 } else { 14 }]
+                };
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    fx_cx,
+                    ab_cy,
+                    fx_hw,
+                    10.5,
+                    10.5,
+                    fx_bg,
+                );
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    if self.hover_effects {
+                        "Water FX"
+                    } else {
+                        "Still"
+                    },
+                    fx_cx,
+                    ab_cy,
+                    Tokens::TYPE_CAPTION - 1.0,
+                    if self.hover_effects { col_ink } else { col_dim },
+                    col_shadow,
+                    FontWeight::Bold,
+                );
                 let eco_hover = self.is_hovered
                     && (cur_lx - eco_cx).abs() <= eco_hw
                     && (cur_ly - ab_cy).abs() <= 11.0;
@@ -4384,7 +4439,7 @@ impl IslandWidget {
                     Tokens::TYPE_CAPTION - 1.0,
                     if self.power_save { col_ink } else { col_dim },
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 let dnd_hover = self.is_hovered
                     && (cur_lx - dnd_cx).abs() <= dnd_hw
@@ -4421,7 +4476,7 @@ impl IslandWidget {
                     Tokens::TYPE_CAPTION - 1.0,
                     if self.dnd_enabled { col_ink } else { col_dim },
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 let ab_hover = self.is_hovered
                     && (cur_lx - ab_cx).abs() <= ab_hw
@@ -4462,7 +4517,7 @@ impl IslandWidget {
                         col_dim
                     },
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 let toggles = [
@@ -5228,7 +5283,18 @@ impl IslandWidget {
                 )
                 .element_type(27.0)
                 .deformation(self.dock_mode.deformation())
-                .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]);
+                .pointer_pos(
+                    if self.hover_effects && self.is_hovered {
+                        self.cursor_pos[0]
+                    } else {
+                        -10.0
+                    },
+                    if self.hover_effects && self.is_hovered {
+                        self.cursor_pos[1]
+                    } else {
+                        -10.0
+                    },
+                );
 
             let _ = renderer.render(&[island]);
             self.animating
@@ -5445,6 +5511,13 @@ impl IslandWidget {
                 let ab_cy = island_top + 22.0;
                 let dnd_cx = ab_cx - 72.0;
                 let eco_cx = dnd_cx - 52.0;
+                let fx_cx = eco_cx - 59.0;
+                if (lx - fx_cx).abs() <= 29.0 && (ly - ab_cy).abs() <= 13.0 {
+                    self.hover_effects = !self.hover_effects;
+                    self.needs_redraw = true;
+                    self.save_config();
+                    return;
+                }
                 if (lx - eco_cx).abs() <= 26.0 && (ly - ab_cy).abs() <= 13.0 {
                     self.power_save = !self.power_save;
                     self.needs_redraw = true;
@@ -5802,6 +5875,12 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             send_evt(IslandIpcEvent::SetPowerSave(true));
                         } else if trimmed == "power_save off" || trimmed == "eco off" {
                             send_evt(IslandIpcEvent::SetPowerSave(false));
+                        } else if trimmed == "hover" || trimmed == "hover toggle" {
+                            send_evt(IslandIpcEvent::ToggleHoverEffects);
+                        } else if trimmed == "hover on" || trimmed == "hover_effects on" {
+                            send_evt(IslandIpcEvent::SetHoverEffects(true));
+                        } else if trimmed == "hover off" || trimmed == "hover_effects off" {
+                            send_evt(IslandIpcEvent::SetHoverEffects(false));
                         } else if trimmed == "font_scale +" || trimmed == "font +" {
                             let cur = glass_core::font::UIFont::global_scale();
                             send_evt(IslandIpcEvent::SetFontScale(cur + 0.06));

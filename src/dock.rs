@@ -223,6 +223,7 @@ pub struct DockWidget {
     pub is_window_overlapping: bool,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
+    pub hover_effects: bool,
     pub last_window_check: Instant,
     pub hot_edge_dwell_start: Option<Instant>,
     pub needs_redraw: bool,
@@ -349,6 +350,7 @@ impl DockWidget {
             is_window_overlapping: false,
             app_backdrop_solid: true,
             power_save: false,
+            hover_effects: true,
             last_window_check: Instant::now() - Duration::from_secs(60),
             hot_edge_dwell_start: None,
             needs_redraw: true,
@@ -784,6 +786,7 @@ impl DockWidget {
             PointerEventKind::Enter { .. } => {
                 let px = event.position.0 as f32;
                 let py = event.position.1 as f32;
+                self.cursor_pos = [px / (self.width as f32), py / (self.height as f32)];
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
                 let inside = self.is_inside(px, py);
@@ -1354,7 +1357,18 @@ impl DockWidget {
                 } else {
                     self.dock_mode.deformation()
                 })
-                .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]);
+                .pointer_pos(
+                    if self.hover_effects && self.is_hovered {
+                        self.cursor_pos[0]
+                    } else {
+                        -10.0
+                    },
+                    if self.hover_effects && self.is_hovered {
+                        self.cursor_pos[1]
+                    } else {
+                        -10.0
+                    },
+                );
 
             let _ = renderer.render(&[dock_card]);
             !self.size_spring.is_at_rest()

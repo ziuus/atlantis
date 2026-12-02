@@ -115,6 +115,9 @@ pub struct LauncherWidget {
     pub is_window_overlapping: bool,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
+    pub hover_effects: bool,
+    pub is_hovered: bool,
+    pub overlay_dirty: bool,
     pub open_spring: Spring,
     pub panel_spring: Spring,
     pub style_mode: f32,
@@ -124,6 +127,7 @@ pub struct LauncherWidget {
     /// When true, primary text uses exact #000 / #FFF.
     pub pure_bw: bool,
     pub blur_radius: f32,
+    #[allow(dead_code)]
     pub anim_speed: f32,
     pub is_wallpaper_light: bool,
     pub wallpaper_crop: Option<Vec<u8>>,
@@ -222,6 +226,9 @@ impl LauncherWidget {
             is_window_overlapping: false,
             app_backdrop_solid: true,
             power_save: false,
+            hover_effects: true,
+            is_hovered: false,
+            overlay_dirty: true,
             open_spring: Spring::with_params(
                 0.0,
                 SpringParams {
@@ -254,7 +261,7 @@ impl LauncherWidget {
             cached_panel_light: false,
             font: UIFont::new(),
             overlay_buffer: Vec::new(),
-            cursor_pos: [-1.0, -1.0],
+            cursor_pos: [-10.0, -10.0],
             needs_redraw: false,
             needs_input_region_update: true,
             query: String::new(),
@@ -293,6 +300,7 @@ impl LauncherWidget {
             renderer.update_background(self.width, self.height, crop);
         }
         self.renderer = Some(renderer);
+        self.overlay_dirty = true;
     }
 
     pub fn configure(&mut self, configure: LayerSurfaceConfigure) {
@@ -308,6 +316,7 @@ impl LauncherWidget {
                 r.update_background(self.width, self.height, crop);
             }
         }
+        self.overlay_dirty = true;
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
@@ -318,6 +327,7 @@ impl LauncherWidget {
         }
         self.wallpaper_crop = Some(crop);
         self.refresh_light_cache();
+        self.overlay_dirty = true;
         if self.is_open {
             self.needs_redraw = true;
         }
@@ -382,25 +392,36 @@ impl LauncherWidget {
         }
         self.refilter();
         self.refresh_light_cache();
-        if self.open_spring.value < 0.02 && !self.power_save {
-            self.open_spring.value = 0.02;
-        }
         self.open_spring.set_target(1.0);
+        self.open_spring.snap_to_target();
         self.panel_spring.set_target(1.0);
+        self.panel_spring.snap_to_target();
         if let Some(ls) = &self.layer_surface {
             ls.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
         }
+        self.overlay_dirty = true;
         self.needs_input_region_update = true;
-        self.needs_redraw = true;
+        if self.renderer.is_some() {
+            self.draw();
+            self.needs_redraw = false;
+        } else {
+            self.needs_redraw = true;
+        }
     }
 
-    fn drain_icon_channel(&mut self) {
+    fn drain_icon_channel(&mut self) -> bool {
+        let mut inserted = false;
         let mut disconnect = false;
         if let Some(rx) = &self.icon_rx {
             loop {
                 match rx.try_recv() {
                     Ok((name, icon)) => {
-                        self.icon_cache.entry(name).or_insert(icon);
+                        if let std::collections::hash_map::Entry::Vacant(e) =
+                            self.icon_cache.entry(name)
+                        {
+                            e.insert(icon);
+                            inserted = true;
+                        }
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => {
@@ -413,9 +434,11 @@ impl LauncherWidget {
         if disconnect {
             self.icon_rx = None;
         }
+        inserted
     }
 
     fn ensure_selection_visible(&mut self) {
+        self.overlay_dirty = true;
         if self.filtered.is_empty() {
             self.selected_idx = 0;
             self.scroll_offset = 0;
@@ -515,13 +538,25 @@ impl LauncherWidget {
 
     pub fn close(&mut self) {
         self.is_open = false;
+        self.is_hovered = false;
+        self.cursor_pos = [-10.0, -10.0];
         self.open_spring.set_target(0.0);
+        self.open_spring.snap_to_target();
         self.panel_spring.set_target(0.0);
+        self.panel_spring.snap_to_target();
+        self.overlay_dirty = false;
         if let Some(ls) = &self.layer_surface {
             ls.set_keyboard_interactivity(KeyboardInteractivity::None);
         }
         self.needs_input_region_update = true;
-        self.needs_redraw = true;
+        self.overlay_buffer.fill(0);
+        if let Some(r) = &mut self.renderer {
+            r.update_overlay(self.width, self.height, &self.overlay_buffer);
+            let _ = r.render(&[]);
+            self.needs_redraw = false;
+        } else {
+            self.needs_redraw = true;
+        }
     }
 
     pub fn apply_input_region<D>(&mut self, compositor: &CompositorState, qh: &QueueHandle<D>)
@@ -538,39 +573,14 @@ impl LauncherWidget {
         self.surface.commit();
     }
 
-    pub fn update_physics(&mut self, dt: f32) -> bool {
-        self.drain_icon_channel();
-        if self.power_save {
-            let changed = !self.open_spring.is_at_rest() || !self.panel_spring.is_at_rest();
-            self.open_spring.snap_to_target();
-            self.panel_spring.snap_to_target();
-            if changed {
-                self.needs_redraw = true;
-                self.needs_input_region_update = true;
-            }
-            return false;
+    pub fn update_physics(&mut self, _dt: f32) -> bool {
+        if self.drain_icon_channel() && self.is_open {
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
         }
-        let eff_dt = (dt * self.anim_speed).clamp(0.0, 0.05);
-        self.open_spring.update(eff_dt);
-        self.panel_spring.update(eff_dt);
-        if (self.open_spring.value - self.open_spring.target).abs() < 0.002
-            && self.open_spring.velocity.abs() < 0.01
-        {
-            if !self.open_spring.is_at_rest() {
-                self.needs_redraw = true;
-                self.needs_input_region_update = true;
-            }
-            self.open_spring.snap_to_target();
-        }
-        if (self.panel_spring.value - self.panel_spring.target).abs() < 0.002
-            && self.panel_spring.velocity.abs() < 0.01
-        {
-            if !self.panel_spring.is_at_rest() {
-                self.needs_redraw = true;
-            }
-            self.panel_spring.snap_to_target();
-        }
-        !self.open_spring.is_at_rest() || !self.panel_spring.is_at_rest()
+        self.open_spring.snap_to_target();
+        self.panel_spring.snap_to_target();
+        false
     }
 
     fn freq_path() -> String {
@@ -1082,6 +1092,7 @@ impl LauncherWidget {
 
         self.selected_idx = 0;
         self.scroll_offset = 0;
+        self.overlay_dirty = true;
     }
 
     fn activate_selected(&mut self) {
@@ -1196,14 +1207,26 @@ impl LauncherWidget {
         self.cursor_pos = [lx / (self.width as f32), ly / (self.height as f32)];
 
         match event.kind {
+            PointerEventKind::Enter { .. } => {
+                self.is_hovered = true;
+                self.hover_effects
+            }
+            PointerEventKind::Leave { .. } => {
+                self.is_hovered = false;
+                self.cursor_pos = [-10.0, -10.0];
+                self.hover_effects
+            }
             PointerEventKind::Motion { .. } => {
+                self.is_hovered = true;
+                let mut changed = false;
                 if let Some(idx) = self.hit_test_row(lx, ly) {
                     if self.selected_idx != idx {
                         self.selected_idx = idx;
-                        return true;
+                        self.overlay_dirty = true;
+                        changed = true;
                     }
                 }
-                false
+                changed || self.hover_effects
             }
             PointerEventKind::Press { button: 272, .. } => {
                 if let Some(idx) = self.hit_test_row(lx, ly) {
@@ -1264,11 +1287,7 @@ impl LauncherWidget {
     }
 
     fn open_motion(&self) -> (f32, f32) {
-        let raw = self.open_spring.value;
-        let t = raw.clamp(0.0, 1.0);
-        let fade = (t * t * (3.0 - 2.0 * t)).clamp(0.0, 1.0);
-        let slide_y = ((1.0 - raw.clamp(0.0, 1.04)) * 10.0).clamp(-1.5, 10.0);
-        (fade, slide_y)
+        (if self.is_open { 1.0 } else { 0.0 }, 0.0)
     }
 
     fn render_ui_overlay(&mut self) {
@@ -1328,11 +1347,7 @@ impl LauncherWidget {
         let pill_hw = (bw * 0.5 + 14.0).max(42.0);
         let pill_cx = SEARCH_X + SEARCH_W - 16.0 - pill_hw;
 
-        let q_weight = if self.query.is_empty() {
-            FontWeight::SemiBold
-        } else {
-            FontWeight::Bold
-        };
+        let q_weight = FontWeight::Bold;
         let q_size = if self.query.is_empty() { 18.5 } else { 20.0 };
         let q_start = SEARCH_X + 56.0;
         let max_q_w = (pill_cx - pill_hw - 16.0 - q_start).max(160.0);
@@ -1480,9 +1495,7 @@ impl LauncherWidget {
                             FontWeight::Bold,
                         );
                         let copy_hint = format!("{}  ·  Copy  ↵", expr);
-                        let cw = self
-                            .font
-                            .measure_text(&copy_hint, 13.0, FontWeight::SemiBold);
+                        let cw = self.font.measure_text(&copy_hint, 13.0, FontWeight::Bold);
                         self.font.draw_text_centered_y(
                             &mut buf,
                             self.width,
@@ -1493,7 +1506,7 @@ impl LauncherWidget {
                             13.0,
                             dim,
                             shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Bold,
                         );
                     }
                     SearchResult::App(app) => {
@@ -1522,7 +1535,7 @@ impl LauncherWidget {
                         let (name_size, name_w) = if is_sel {
                             (18.0, FontWeight::Bold)
                         } else {
-                            (17.0, FontWeight::SemiBold)
+                            (17.0, FontWeight::Bold)
                         };
                         let right_reserve = if is_sel { 96.0 } else { 24.0 };
                         let title = self.truncate_text(
@@ -1592,7 +1605,7 @@ impl LauncherWidget {
             12.0,
             dim,
             shadow,
-            FontWeight::SemiBold,
+            FontWeight::Bold,
         );
 
         self.overlay_buffer = buf;
@@ -1601,6 +1614,7 @@ impl LauncherWidget {
     pub fn draw(&mut self) -> bool {
         let (fade, slide_y) = self.open_motion();
         if !self.is_open && fade <= 0.005 {
+            self.overlay_dirty = false;
             if let Some(r) = &mut self.renderer {
                 self.overlay_buffer.fill(0);
                 r.update_overlay(self.width, self.height, &self.overlay_buffer);
@@ -1609,13 +1623,22 @@ impl LauncherWidget {
             return false;
         }
 
-        self.render_ui_overlay();
+        let dirty = self.overlay_dirty;
+        if dirty {
+            self.render_ui_overlay();
+            self.overlay_dirty = false;
+        }
 
         let eff_style = self.effective_style_mode();
         let w_total = self.width as f32;
         let h_total = self.height as f32;
         let search_light = if self.search_light_cached() { 1.0 } else { 0.0 };
         let panel_light = if self.panel_light_cached() { 1.0 } else { 0.0 };
+        let (px, py) = if self.hover_effects && self.is_hovered {
+            (self.cursor_pos[0], self.cursor_pos[1])
+        } else {
+            (-10.0, -10.0)
+        };
 
         let surfaces = [
             GlassSurface::new()
@@ -1637,7 +1660,7 @@ impl LauncherWidget {
                 .style_mode(eff_style)
                 .tint(0.0, 0.0, fade, search_light)
                 .element_type(27.0)
-                .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]),
+                .pointer_pos(px, py),
             GlassSurface::new()
                 .material(Material::LiquidGlass)
                 .shape(Shape::RoundedRectangle {
@@ -1659,14 +1682,16 @@ impl LauncherWidget {
                 .style_mode(eff_style)
                 .tint(0.0, 0.0, fade, panel_light)
                 .element_type(27.0)
-                .pointer_pos(self.cursor_pos[0], self.cursor_pos[1]),
+                .pointer_pos(px, py),
         ];
 
         if let Some(r) = &mut self.renderer {
-            r.update_overlay(self.width, self.height, &self.overlay_buffer);
+            if dirty {
+                r.update_overlay(self.width, self.height, &self.overlay_buffer);
+            }
             let _ = r.render(&surfaces);
         }
-        !self.open_spring.is_at_rest() || !self.panel_spring.is_at_rest()
+        false
     }
 }
 
