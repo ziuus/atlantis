@@ -339,19 +339,19 @@ impl ClockWidget {
         });
 
         let spring_params = SpringParams {
-            stiffness: 420.0,
-            damping: 36.0,
-            mass: 0.78,
+            stiffness: 320.0,
+            damping: 34.0,
+            mass: 0.92,
             initial_velocity: 0.0,
-            epsilon: 0.002,
+            epsilon: 0.0015,
         };
 
         let page_params = SpringParams {
-            stiffness: 340.0,
-            damping: 30.0,
-            mass: 0.85,
+            stiffness: 320.0,
+            damping: 32.0,
+            mass: 0.90,
             initial_velocity: 0.0,
-            epsilon: 0.002,
+            epsilon: 0.0015,
         };
 
         let mut widget = Self {
@@ -428,11 +428,11 @@ impl ClockWidget {
             more_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 280.0,
-                    damping: 28.0,
-                    mass: 0.9,
+                    stiffness: 300.0,
+                    damping: 32.0,
+                    mass: 0.92,
                     initial_velocity: 0.0,
-                    epsilon: 0.002,
+                    epsilon: 0.0015,
                 },
             ),
             customizing: false,
@@ -633,6 +633,8 @@ impl ClockWidget {
 
     pub fn expand(&mut self) {
         self.is_hidden_by_window = false;
+        self.last_window_check = Instant::now() - Duration::from_secs(10);
+        self.check_window_overlap();
         if self.is_compact {
             self.is_compact = false;
             self.refresh_light_cache();
@@ -1291,7 +1293,7 @@ impl ClockWidget {
             || !self.more_spring.is_at_rest()
             || self.power_held.is_some()
             || self.power_hold_progress > 0.001;
-        let eff_dt = dt * self.anim_speed;
+        let eff_dt = (dt * self.anim_speed).clamp(0.001, 0.033);
         self.size_spring.update(eff_dt);
         if (self.size_spring.value - self.size_spring.target).abs() < 0.002
             && self.size_spring.velocity.abs() < 0.01

@@ -515,7 +515,11 @@ impl LauncherWidget {
     }
 
     pub fn effective_style_mode(&self) -> f32 {
-        self.style_mode
+        if self.app_backdrop_solid && self.is_window_overlapping {
+            0.0
+        } else {
+            self.style_mode
+        }
     }
 
     pub fn effective_is_light(&self) -> bool {
@@ -544,7 +548,12 @@ impl LauncherWidget {
 
     pub fn open(&mut self) {
         self.is_open = true;
-        self.is_window_overlapping = false;
+        self.is_window_overlapping = crate::island::IslandWidget::query_hyprland_overlap(
+            self.pos_x,
+            self.pos_y,
+            self.width as i32,
+            self.height as i32,
+        );
         self.opened_at = Instant::now();
         self.query.clear();
         self.selected_idx = 0;
@@ -559,9 +568,11 @@ impl LauncherWidget {
         self.refilter();
         self.refresh_light_cache();
         self.open_spring.set_target(1.0);
-        self.open_spring.snap_to_target();
         self.panel_spring.set_target(1.0);
-        self.panel_spring.snap_to_target();
+        if self.power_save {
+            self.open_spring.snap_to_target();
+            self.panel_spring.snap_to_target();
+        }
         let start_y = LIST_Y + ROW_H * 0.5;
         self.sel_y_spring.set_target(start_y);
         self.sel_y_spring.snap_to_target();
@@ -573,7 +584,7 @@ impl LauncherWidget {
         self.needs_input_region_update = true;
         if self.renderer.is_some() {
             self.draw();
-            self.needs_redraw = false;
+            self.needs_redraw = !self.open_spring.is_at_rest();
         } else {
             self.needs_redraw = true;
         }
@@ -780,19 +791,23 @@ impl LauncherWidget {
         self.is_hovered = false;
         self.cursor_pos = [-10.0, -10.0];
         self.open_spring.set_target(0.0);
-        self.open_spring.snap_to_target();
         self.panel_spring.set_target(0.0);
-        self.panel_spring.snap_to_target();
-        self.overlay_dirty = false;
         if let Some(ls) = &self.layer_surface {
             ls.set_keyboard_interactivity(KeyboardInteractivity::None);
         }
         self.needs_input_region_update = true;
-        self.overlay_buffer.fill(0);
-        if let Some(r) = &mut self.renderer {
-            r.update_overlay(self.width, self.height, &self.overlay_buffer);
-            let _ = r.render(&[]);
-            self.needs_redraw = false;
+        if self.power_save {
+            self.open_spring.snap_to_target();
+            self.panel_spring.snap_to_target();
+            self.overlay_dirty = false;
+            self.overlay_buffer.fill(0);
+            if let Some(r) = &mut self.renderer {
+                r.update_overlay(self.width, self.height, &self.overlay_buffer);
+                let _ = r.render(&[]);
+                self.needs_redraw = false;
+            } else {
+                self.needs_redraw = true;
+            }
         } else {
             self.needs_redraw = true;
         }
@@ -822,13 +837,10 @@ impl LauncherWidget {
             self.overlay_dirty = true;
             self.needs_redraw = true;
         }
-        self.open_spring.snap_to_target();
-        self.panel_spring.snap_to_target();
-        if !self.is_open {
-            return false;
-        }
         if self.power_save {
-            let changed = !self.sel_y_spring.is_at_rest();
+            let changed = !self.open_spring.is_at_rest() || !self.sel_y_spring.is_at_rest();
+            self.open_spring.snap_to_target();
+            self.panel_spring.snap_to_target();
             self.sel_y_spring.snap_to_target();
             if changed {
                 self.overlay_dirty = true;
@@ -836,19 +848,39 @@ impl LauncherWidget {
             }
             return false;
         }
-        let was_sliding = !self.sel_y_spring.is_at_rest();
-        let eff_dt = (dt * self.anim_speed).clamp(0.001, 0.05);
-        self.sel_y_spring.update(eff_dt);
-        if (self.sel_y_spring.value - self.sel_y_spring.target).abs() < 0.35
-            && self.sel_y_spring.velocity.abs() < 4.0
-        {
-            self.sel_y_spring.snap_to_target();
+
+        let eff_dt = (dt * self.anim_speed).clamp(0.001, 0.033);
+        let was_fading = !self.open_spring.is_at_rest();
+        if was_fading {
+            self.open_spring.update(eff_dt);
+            self.panel_spring.update(eff_dt);
+            if (self.open_spring.value - self.open_spring.target).abs() < 0.004
+                && self.open_spring.velocity.abs() < 0.02
+            {
+                self.open_spring.snap_to_target();
+                self.panel_spring.snap_to_target();
+            }
         }
-        let still_sliding = !self.sel_y_spring.is_at_rest();
-        if was_sliding || still_sliding {
-            self.overlay_dirty = true;
+        let still_fading = !self.open_spring.is_at_rest();
+        if !self.is_open && !still_fading && self.open_spring.value <= 0.005 {
+            return false;
         }
-        still_sliding
+
+        let mut still_sliding = false;
+        if self.is_open {
+            let was_sliding = !self.sel_y_spring.is_at_rest();
+            self.sel_y_spring.update(eff_dt);
+            if (self.sel_y_spring.value - self.sel_y_spring.target).abs() < 0.35
+                && self.sel_y_spring.velocity.abs() < 4.0
+            {
+                self.sel_y_spring.snap_to_target();
+            }
+            still_sliding = !self.sel_y_spring.is_at_rest();
+            if was_sliding || still_sliding {
+                self.overlay_dirty = true;
+            }
+        }
+        was_fading || still_fading || still_sliding
     }
 
     fn freq_path() -> String {
@@ -1396,19 +1428,19 @@ impl LauncherWidget {
             "Apps"
         };
         let badge_s = format!("{} · {}", mode_label, self.filtered.len());
-        let bw = self.font.measure_text(&badge_s, 12.5, FontWeight::SemiBold);
-        let mode_hw = (bw * 0.5 + 14.0).max(42.0);
+        let bw = self.font.measure_text(&badge_s, 11.0, FontWeight::SemiBold);
+        let mode_hw = (bw * 0.5 + 12.0).max(38.0);
         let mode_cx = l.search_x + l.search_w - 16.0 - mode_hw;
 
         let det_lbl = "Details";
-        let dw = self.font.measure_text(det_lbl, 12.5, FontWeight::SemiBold);
-        let det_hw = (dw * 0.5 + 13.0).max(36.0);
-        let det_cx = mode_cx - mode_hw - 7.0 - det_hw;
+        let dw = self.font.measure_text(det_lbl, 11.0, FontWeight::SemiBold);
+        let det_hw = (dw * 0.5 + 11.0).max(33.0);
+        let det_cx = mode_cx - mode_hw - 6.0 - det_hw;
 
         let desc_lbl = "Desc";
-        let dsw = self.font.measure_text(desc_lbl, 12.5, FontWeight::SemiBold);
-        let desc_hw = (dsw * 0.5 + 12.0).max(28.0);
-        let desc_cx = det_cx - det_hw - 7.0 - desc_hw;
+        let dsw = self.font.measure_text(desc_lbl, 11.0, FontWeight::SemiBold);
+        let desc_hw = (dsw * 0.5 + 10.0).max(26.0);
+        let desc_cx = det_cx - det_hw - 6.0 - desc_hw;
 
         SearchPills {
             mode_cx,
@@ -1686,7 +1718,7 @@ impl LauncherWidget {
     }
 
     fn open_motion(&self) -> (f32, f32) {
-        (if self.is_open { 1.0 } else { 0.0 }, 0.0)
+        (self.open_spring.value.clamp(0.0, 1.0), 0.0)
     }
 
     fn static_state_key(&self) -> u64 {
@@ -1734,10 +1766,12 @@ impl LauncherWidget {
         }
         self.static_overlay.fill(0);
 
-        let (fade, slide_y) = self.open_motion();
-        if fade <= 0.005 {
+        let (fade_now, slide_y) = self.open_motion();
+        if !self.is_open && fade_now <= 0.005 {
             return;
         }
+        // Render CPU overlay at full alpha; GPU shader applies smooth premultiplied fade via tint.z
+        let fade = 1.0f32;
 
         self.drain_icon_channel();
         for slot in 0..MAX_VISIBLE_ROWS {
@@ -1776,8 +1810,8 @@ impl LauncherWidget {
         let p = self.search_pills(&l);
 
         let q_weight = FontWeight::SemiBold;
-        let q_size = if self.query.is_empty() { 18.5 } else { 20.0 };
-        let q_start = l.search_x + 56.0;
+        let q_size = if self.query.is_empty() { 15.0 } else { 16.0 };
+        let q_start = l.search_x + 52.0;
         let max_q_w = (p.desc_cx - p.desc_hw - 12.0 - q_start).max(120.0);
         let display_q = if self.query.is_empty() {
             "Search apps, > commands, = math...".to_string()
@@ -1805,7 +1839,7 @@ impl LauncherWidget {
                 q_end + 4.0,
                 search_cy,
                 1.2,
-                11.0,
+                10.0,
                 0.6,
                 s_acc,
             );
@@ -1818,8 +1852,8 @@ impl LauncherWidget {
             p.desc_cx,
             search_cy,
             p.desc_hw,
-            14.0,
-            14.0,
+            13.0,
+            13.0,
             if self.show_descriptions { 1.4 } else { 1.0 },
             if self.show_descriptions { s_acc } else { s_rim },
         );
@@ -1830,7 +1864,7 @@ impl LauncherWidget {
             p.desc_lbl,
             p.desc_cx,
             search_cy,
-            12.5,
+            11.0,
             if self.show_descriptions { s_ink } else { s_dim },
             s_shadow,
             FontWeight::SemiBold,
@@ -1843,8 +1877,8 @@ impl LauncherWidget {
             p.det_cx,
             search_cy,
             p.det_hw,
-            14.0,
-            14.0,
+            13.0,
+            13.0,
             if self.show_details { 1.4 } else { 1.0 },
             if self.show_details { s_acc } else { s_rim },
         );
@@ -1855,7 +1889,7 @@ impl LauncherWidget {
             p.det_lbl,
             p.det_cx,
             search_cy,
-            12.5,
+            11.0,
             if self.show_details { s_ink } else { s_dim },
             s_shadow,
             FontWeight::SemiBold,
@@ -1868,8 +1902,8 @@ impl LauncherWidget {
             p.mode_cx,
             search_cy,
             p.mode_hw,
-            14.0,
-            14.0,
+            13.0,
+            13.0,
             1.0,
             s_rim,
         );
@@ -1880,7 +1914,7 @@ impl LauncherWidget {
             &p.badge_s,
             p.mode_cx,
             search_cy,
-            12.5,
+            11.0,
             s_ink,
             s_shadow,
             FontWeight::SemiBold,
@@ -1895,7 +1929,7 @@ impl LauncherWidget {
                 "No matching apps",
                 l.panel_x + l.panel_w * 0.5,
                 l.panel_y + l.panel_h * 0.45 + slide_y,
-                18.0,
+                15.0,
                 ink,
                 shadow,
                 FontWeight::SemiBold,
@@ -1918,7 +1952,7 @@ impl LauncherWidget {
                             "=",
                             icon_cx,
                             ry,
-                            24.0,
+                            20.0,
                             acc,
                             shadow,
                             FontWeight::SemiBold,
@@ -1927,7 +1961,7 @@ impl LauncherWidget {
                         let title = self.truncate_text(
                             &res_s,
                             (l.list_w - 200.0).max(160.0),
-                            22.0,
+                            18.0,
                             FontWeight::SemiBold,
                         );
                         self.font.draw_text_centered_y(
@@ -1937,13 +1971,13 @@ impl LauncherWidget {
                             &title,
                             l.list_x + 74.0,
                             ry,
-                            22.0,
+                            18.0,
                             ink,
                             shadow,
                             FontWeight::SemiBold,
                         );
                         if self.show_details {
-                            let cw = self.font.measure_text(expr, 13.0, FontWeight::SemiBold);
+                            let cw = self.font.measure_text(expr, 11.5, FontWeight::SemiBold);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
@@ -1951,7 +1985,7 @@ impl LauncherWidget {
                                 expr,
                                 l.list_x + l.list_w - 18.0 - cw,
                                 ry,
-                                13.0,
+                                11.5,
                                 dim,
                                 shadow,
                                 FontWeight::SemiBold,
@@ -1961,19 +1995,19 @@ impl LauncherWidget {
                     SearchResult::App(app) => {
                         self.draw_item_icon(&mut buf, app, (icon_cx, ry), ink, fade);
 
-                        let right_reserve = if !self.show_details { 96.0 } else { 24.0 };
+                        let right_reserve = if !self.show_details { 90.0 } else { 24.0 };
                         let avail_w = (l.list_w - 76.0 - right_reserve).max(120.0);
                         if self.show_descriptions && !app.comment.is_empty() {
                             let title =
-                                self.truncate_text(&app.name, avail_w, 16.5, FontWeight::SemiBold);
+                                self.truncate_text(&app.name, avail_w, 14.0, FontWeight::SemiBold);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
                                 self.height,
                                 &title,
                                 l.list_x + 74.0,
-                                ry - 9.0,
-                                16.5,
+                                ry - 8.5,
+                                14.0,
                                 ink,
                                 shadow,
                                 FontWeight::SemiBold,
@@ -1981,7 +2015,7 @@ impl LauncherWidget {
                             let desc = self.truncate_text(
                                 &app.comment,
                                 avail_w,
-                                12.0,
+                                11.0,
                                 FontWeight::SemiBold,
                             );
                             self.font.draw_text_centered_y(
@@ -1990,15 +2024,15 @@ impl LauncherWidget {
                                 self.height,
                                 &desc,
                                 l.list_x + 74.0,
-                                ry + 10.5,
-                                12.0,
+                                ry + 9.5,
+                                11.0,
                                 dim,
                                 shadow,
                                 FontWeight::SemiBold,
                             );
                         } else {
                             let title =
-                                self.truncate_text(&app.name, avail_w, 17.5, FontWeight::SemiBold);
+                                self.truncate_text(&app.name, avail_w, 14.5, FontWeight::SemiBold);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
@@ -2006,7 +2040,7 @@ impl LauncherWidget {
                                 &title,
                                 l.list_x + 74.0,
                                 ry,
-                                17.5,
+                                14.5,
                                 ink,
                                 shadow,
                                 FontWeight::SemiBold,
@@ -2037,7 +2071,7 @@ impl LauncherWidget {
             &foot,
             l.panel_x + l.panel_w * 0.5,
             FOOTER_TEXT_Y + slide_y,
-            12.0,
+            10.5,
             dim,
             shadow,
             FontWeight::SemiBold,
@@ -2150,7 +2184,7 @@ impl LauncherWidget {
                             kind,
                             d_cx,
                             l.detail_y + 102.0 + slide_y,
-                            11.5,
+                            10.5,
                             d_acc,
                             d_shadow,
                             FontWeight::SemiBold,
@@ -2158,7 +2192,7 @@ impl LauncherWidget {
                         let name = self.truncate_text(
                             &app.name,
                             l.detail_w - 38.0,
-                            19.5,
+                            17.0,
                             FontWeight::SemiBold,
                         );
                         self.font.draw_text_centered(
@@ -2167,8 +2201,8 @@ impl LauncherWidget {
                             self.height,
                             &name,
                             d_cx,
-                            l.detail_y + 136.0 + slide_y,
-                            19.5,
+                            l.detail_y + 134.0 + slide_y,
+                            17.0,
                             d_ink,
                             d_shadow,
                             FontWeight::SemiBold,
@@ -2185,7 +2219,7 @@ impl LauncherWidget {
                         let lines = self.wrap_text(
                             desc_src,
                             l.detail_w - 44.0,
-                            13.5,
+                            12.0,
                             FontWeight::SemiBold,
                             3,
                         );
@@ -2196,8 +2230,8 @@ impl LauncherWidget {
                                 self.height,
                                 line,
                                 d_cx,
-                                l.detail_y + 174.0 + (li as f32) * 20.0 + slide_y,
-                                13.5,
+                                l.detail_y + 170.0 + (li as f32) * 18.0 + slide_y,
+                                12.0,
                                 d_dim,
                                 d_shadow,
                                 FontWeight::SemiBold,
@@ -2220,7 +2254,7 @@ impl LauncherWidget {
                         let meta_t = self.truncate_text(
                             &meta,
                             l.detail_w - 44.0,
-                            12.0,
+                            11.0,
                             FontWeight::SemiBold,
                         );
                         self.font.draw_text_centered(
@@ -2230,7 +2264,7 @@ impl LauncherWidget {
                             &meta_t,
                             d_cx,
                             l.detail_y + 258.0 + slide_y,
-                            12.0,
+                            11.0,
                             d_dim,
                             d_shadow,
                             FontWeight::SemiBold,
@@ -2260,7 +2294,7 @@ impl LauncherWidget {
                             cta,
                             d_cx,
                             l.detail_y + 306.0 + slide_y,
-                            14.0,
+                            12.5,
                             d_ink,
                             d_shadow,
                             FontWeight::SemiBold,
@@ -2275,14 +2309,15 @@ impl LauncherWidget {
 
     fn render_ui_overlay(&mut self) {
         let req_len = (self.width * self.height * 4) as usize;
-        let (fade, slide_y) = self.open_motion();
-        if fade <= 0.005 {
+        let (open_fade, slide_y) = self.open_motion();
+        if !self.is_open && open_fade <= 0.005 {
             if self.overlay_buffer.len() != req_len {
                 self.overlay_buffer.resize(req_len, 0);
             }
             self.overlay_buffer.fill(0);
             return;
         }
+        let fade = 1.0f32;
 
         let skey = self.static_state_key();
         if self.static_dirty || self.static_overlay.len() != req_len || skey != self.last_static_key
@@ -2367,7 +2402,7 @@ impl LauncherWidget {
                             }
                         }
                     };
-                    let cw = self.font.measure_text(cta, 13.5, FontWeight::SemiBold);
+                    let cw = self.font.measure_text(cta, 12.0, FontWeight::SemiBold);
                     self.font.draw_text_centered_y(
                         &mut buf,
                         self.width,
@@ -2375,7 +2410,7 @@ impl LauncherWidget {
                         cta,
                         l.list_x + l.list_w - 18.0 - cw,
                         sel_y,
-                        13.5,
+                        12.0,
                         acc,
                         shadow,
                         FontWeight::SemiBold,
