@@ -257,7 +257,7 @@ impl LauncherWidget {
             app_backdrop_solid: true,
             power_save: false,
             hover_effects: true,
-            show_details: false,
+            show_details: true,
             show_descriptions: false,
             is_hovered: false,
             overlay_dirty: true,

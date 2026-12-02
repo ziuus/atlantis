@@ -654,7 +654,7 @@ impl ShellApp {
                 let ld = val
                     .get("launcher_details")
                     .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
+                    .unwrap_or(true);
                 self.launcher.set_details(ld, false);
                 let ldesc = val
                     .get("launcher_descriptions")
@@ -1180,7 +1180,7 @@ fn handle_cli_if_present() -> Option<i32> {
                 let cur = obj
                     .get("launcher_details")
                     .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
+                    .unwrap_or(true);
                 resulting = next.unwrap_or(!cur);
                 obj.insert("launcher_details".into(), serde_json::json!(resulting));
             });
