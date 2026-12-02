@@ -3400,16 +3400,14 @@ impl IslandWidget {
                     // ── Sleek Compact Dynamic Island (164px: Media Icon • Workspace Dots • Bell) ──
                     let col_dim_icon = if is_light {
                         if self.pure_bw {
-                            [0, 0, 0, 180]
+                            [0, 0, 0, 235]
                         } else {
-                            [8, 12, 20, 150]
+                            [8, 12, 20, 180]
                         }
+                    } else if self.pure_bw {
+                        [255, 255, 255, 235]
                     } else {
-                        if self.pure_bw {
-                            [255, 255, 255, 180]
-                        } else {
-                            [245, 247, 250, 150]
-                        }
+                        [245, 247, 250, 180]
                     };
 
                     // Left: Hairline music note icon (ready for playback)
@@ -3445,16 +3443,14 @@ impl IslandWidget {
                         } else {
                             let dot_c = if is_light {
                                 if self.pure_bw {
-                                    [0, 0, 0, 80]
+                                    [0, 0, 0, 65]
                                 } else {
-                                    [8, 12, 20, 65]
+                                    [8, 12, 20, 55]
                                 }
+                            } else if self.pure_bw {
+                                [255, 255, 255, 42]
                             } else {
-                                if self.pure_bw {
-                                    [255, 255, 255, 80]
-                                } else {
-                                    [245, 247, 250, 65]
-                                }
+                                [245, 247, 250, 38]
                             };
                             UIFont::draw_rounded_rect_fill(
                                 buf,

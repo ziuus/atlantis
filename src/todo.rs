@@ -1424,9 +1424,9 @@ impl TodoWidget {
             16.0,
             10.0,
             if is_light {
-                [0, 0, 0, 16]
+                [0, 0, 0, 14]
             } else {
-                [255, 255, 255, 14]
+                [255, 255, 255, 7]
             },
         );
 
@@ -1435,7 +1435,7 @@ impl TodoWidget {
         let pill_fill = if is_light {
             [255, 255, 255, 110]
         } else {
-            [255, 255, 255, 48]
+            [255, 255, 255, 20]
         };
         UIFont::draw_rounded_rect_fill(
             buf,
@@ -1551,7 +1551,7 @@ impl TodoWidget {
                 if is_light {
                     [0, 0, 0, 14]
                 } else {
-                    [255, 255, 255, 14]
+                    [255, 255, 255, 7]
                 },
             );
 
@@ -1559,7 +1559,7 @@ impl TodoWidget {
             let filter_pill_fill = if is_light {
                 [255, 255, 255, 110]
             } else {
-                [255, 255, 255, 48]
+                [255, 255, 255, 20]
             };
             UIFont::draw_rounded_rect_fill(
                 buf,
@@ -2490,7 +2490,7 @@ impl TodoWidget {
                 "Tasks",
                 cx - 22.0,
                 pill_cy,
-                13.5,
+                14.0,
                 ink_col,
                 shadow_col,
                 FontWeight::SemiBold,
@@ -2501,12 +2501,12 @@ impl TodoWidget {
             let badge_str = format!("{}", pending);
             let badge_w = self
                 .font
-                .measure_text(&badge_str, 12.0, FontWeight::SemiBold);
+                .measure_text(&badge_str, 12.5, FontWeight::SemiBold);
             let badge_cx = cx + 32.0;
             let badge_bg = if is_light {
-                [0, 0, 0, (28.0 * comp_alpha) as u8]
+                [0, 0, 0, (18.0 * comp_alpha) as u8]
             } else {
-                [255, 255, 255, (36.0 * comp_alpha) as u8]
+                [255, 255, 255, (10.0 * comp_alpha) as u8]
             };
             UIFont::draw_rounded_rect_fill(
                 &mut overlay_buf,
@@ -2522,7 +2522,7 @@ impl TodoWidget {
             let badge_text_x = badge_cx - badge_w * 0.5;
             let badge_baseline =
                 self.font
-                    .vertical_center_baseline(pill_cy, 12.0, FontWeight::SemiBold);
+                    .vertical_center_baseline(pill_cy, 12.5, FontWeight::SemiBold);
             self.font.draw_text_with_shadow(
                 &mut overlay_buf,
                 self.width,
@@ -2530,7 +2530,7 @@ impl TodoWidget {
                 &badge_str,
                 badge_text_x,
                 badge_baseline,
-                12.0,
+                12.5,
                 ink_col,
                 shadow_col,
                 FontWeight::SemiBold,

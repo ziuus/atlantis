@@ -1443,23 +1443,10 @@ impl ClockWidget {
                     [250, 252, 255, alpha_u8]
                 }
             };
-            let sub_ink = if is_light {
-                if self.pure_bw {
-                    [0, 0, 0, (245.0 * comp_alpha) as u8]
-                } else {
-                    [45, 60, 80, (220.0 * comp_alpha) as u8]
-                }
-            } else {
-                if self.pure_bw {
-                    [255, 255, 255, (245.0 * comp_alpha) as u8]
-                } else {
-                    [200, 215, 235, (220.0 * comp_alpha) as u8]
-                }
-            };
             let div_ink = if is_light {
-                [25, 40, 60, (26.0 * comp_alpha) as u8]
+                [25, 40, 60, (22.0 * comp_alpha) as u8]
             } else {
-                [255, 255, 255, (24.0 * comp_alpha) as u8]
+                [255, 255, 255, (14.0 * comp_alpha) as u8]
             };
 
             let card_top = self.dock_mode.dock_y();
@@ -1501,7 +1488,7 @@ impl ClockWidget {
 
             // ── Col 0: RAM (Micro Icon + GB) ──
             let ram_str = format!("{:.1}G", self.sys_stats.ram_used_gb);
-            let ram_size = 10.5f32;
+            let ram_size = 11.0f32;
             let ram_w = self
                 .font
                 .measure_text(&ram_str, ram_size, FontWeight::SemiBold);
@@ -1515,7 +1502,7 @@ impl ClockWidget {
                 self.height,
                 col0_start + r_icon_w * 0.5,
                 pill_cy,
-                sub_ink,
+                ink_col,
             );
             self.font.draw_text_centered_y(
                 buf,
@@ -1532,7 +1519,7 @@ impl ClockWidget {
 
             // ── Col 1: CPU % (Micro Icon + Value on same baseline) ──
             let cpu_str = format!("{}%", self.sys_stats.cpu_pct);
-            let cpu_size = 10.5f32;
+            let cpu_size = 11.0f32;
             let cpu_w = self
                 .font
                 .measure_text(&cpu_str, cpu_size, FontWeight::SemiBold);
@@ -1543,7 +1530,7 @@ impl ClockWidget {
             let cpu_icon_cx = col1_start_x + icon_w * 0.5;
             let cpu_text_x = col1_start_x + icon_w + gap;
 
-            UIFont::draw_cpu_icon(buf, self.width, self.height, cpu_icon_cx, pill_cy, sub_ink);
+            UIFont::draw_cpu_icon(buf, self.width, self.height, cpu_icon_cx, pill_cy, ink_col);
             self.font.draw_text_centered_y(
                 buf,
                 self.width,
@@ -1560,7 +1547,7 @@ impl ClockWidget {
             // ── Col 2: Battery (Micro Icon + Value on same baseline) ──
             let bat_pct = self.sys_stats.bat_pct;
             let bat_str = format!("{}%", bat_pct);
-            let bat_size = 10.5f32;
+            let bat_size = 11.0f32;
             let bat_w = self
                 .font
                 .measure_text(&bat_str, bat_size, FontWeight::SemiBold);
@@ -1677,9 +1664,9 @@ impl ClockWidget {
                 let is_tile_hover = self.hovered_tile == Some(slot);
                 if is_tile_hover {
                     let fill_col = if tile_light {
-                        [0, 0, 0, (18.0 * exp_alpha) as u8]
+                        [0, 0, 0, (14.0 * exp_alpha) as u8]
                     } else {
-                        [255, 255, 255, (20.0 * exp_alpha) as u8]
+                        [255, 255, 255, (8.0 * exp_alpha) as u8]
                     };
                     UIFont::draw_rounded_rect_fill(
                         buf,
@@ -1695,14 +1682,14 @@ impl ClockWidget {
                 }
                 let stroke_col = if is_tile_hover {
                     if tile_light {
-                        [0, 0, 0, (56.0 * exp_alpha) as u8]
+                        [0, 0, 0, (40.0 * exp_alpha) as u8]
                     } else {
-                        [255, 255, 255, (94.0 * exp_alpha) as u8]
+                        [255, 255, 255, (28.0 * exp_alpha) as u8]
                     }
                 } else if tile_light {
-                    [0, 0, 0, (22.0 * eff_exp) as u8]
+                    [0, 0, 0, (20.0 * eff_exp) as u8]
                 } else {
-                    [255, 255, 255, (30.0 * eff_exp) as u8]
+                    [255, 255, 255, (14.0 * eff_exp) as u8]
                 };
                 UIFont::draw_rounded_rect_stroke(
                     buf,
@@ -1761,6 +1748,7 @@ impl ClockWidget {
                             col_shadow,
                             FontWeight::SemiBold,
                         );
+                        let chip_alpha = if tile_light { 20.0 } else { 9.0 };
                         UIFont::draw_rounded_rect_fill(
                             buf,
                             self.width,
@@ -1774,7 +1762,7 @@ impl ClockWidget {
                                 tile_base[0],
                                 tile_base[1],
                                 tile_base[2],
-                                (26.0 * eff_exp) as u8,
+                                (chip_alpha * eff_exp) as u8,
                             ],
                         );
                         self.font.draw_text_centered(
@@ -1802,7 +1790,7 @@ impl ClockWidget {
                                     tile_base[0],
                                     tile_base[1],
                                     tile_base[2],
-                                    (22.0 * eff_exp) as u8,
+                                    ((if tile_light { 18.0 } else { 8.0 }) * eff_exp) as u8,
                                 ]
                             };
                             UIFont::draw_rounded_rect_fill(
@@ -1866,7 +1854,7 @@ impl ClockWidget {
                                 tile_base[0],
                                 tile_base[1],
                                 tile_base[2],
-                                (26.0 * eff_exp) as u8,
+                                ((if tile_light { 20.0 } else { 9.0 }) * eff_exp) as u8,
                             ],
                         );
                         self.font.draw_text_centered(

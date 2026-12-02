@@ -590,20 +590,21 @@ impl CenterHeroClock {
         } else {
             // Day & Date with Liquid Glass Time Numerals underneath
             let day_tracking = 8.0f32;
+            let day_size = 30.0f32;
             let day_chars: Vec<char> = wday_full.chars().collect();
             let mut total_day_w = 0.0f32;
             for (i, &ch) in day_chars.iter().enumerate() {
                 let s = ch.to_string();
-                total_day_w += self.font.measure_text(&s, 28.0, FontWeight::SemiBold);
+                total_day_w += self.font.measure_text(&s, day_size, FontWeight::SemiBold);
                 if i < day_chars.len() - 1 {
                     total_day_w += day_tracking;
                 }
             }
             let mut cur_day_x = cx - total_day_w * 0.5;
-            let day_cy = cy - 76.0;
+            let day_cy = cy - 78.0;
             for (i, &ch) in day_chars.iter().enumerate() {
                 let s = ch.to_string();
-                let ch_w = self.font.measure_text(&s, 28.0, FontWeight::SemiBold);
+                let ch_w = self.font.measure_text(&s, day_size, FontWeight::SemiBold);
                 draw_glyph(
                     buf,
                     &self.font,
@@ -612,7 +613,7 @@ impl CenterHeroClock {
                     &s,
                     cur_day_x,
                     day_cy,
-                    28.0,
+                    day_size,
                     col_day,
                     col_day_shadow,
                     col_day_halo,
@@ -625,7 +626,7 @@ impl CenterHeroClock {
             }
 
             let date_tracking = 4.5f32;
-            let date_size = 16.5f32;
+            let date_size = 17.5f32;
             let mut total_date_w = 0.0f32;
             let date_chars: Vec<char> = date_full.chars().collect();
             for (i, &ch) in date_chars.iter().enumerate() {
@@ -780,9 +781,9 @@ impl CenterHeroClock {
                             22.0f32,
                             0.14f32,
                             if numeral_is_light_f32 > 0.5 {
-                                38.0f32
+                                32.0f32
                             } else {
-                                28.0f32
+                                14.0f32
                             },
                             1.30f32,
                             0.65f32,

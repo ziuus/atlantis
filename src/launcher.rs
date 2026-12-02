@@ -705,9 +705,9 @@ impl LauncherWidget {
         let is_liquid = self.effective_style_mode() >= 1.5;
         let shadow = crate::dock::DockWidget::optical_shadow(lens_light, is_liquid, alpha);
         let rim = if lens_light {
-            [0, 0, 0, (36.0 * alpha) as u8]
+            [0, 0, 0, (28.0 * alpha) as u8]
         } else {
-            [255, 255, 255, (52.0 * alpha) as u8]
+            [255, 255, 255, (20.0 * alpha) as u8]
         };
         (ink, dim, accent, shadow, rim)
     }
@@ -2357,14 +2357,14 @@ impl LauncherWidget {
             ) + slide_y;
             let row_cx = l.list_x + l.list_w * 0.5;
             let sel_fill = if panel_light {
-                [0, 0, 0, (16.0 * fade) as u8]
+                [0, 0, 0, (14.0 * fade) as u8]
             } else {
-                [255, 255, 255, (28.0 * fade) as u8]
+                [255, 255, 255, (9.0 * fade) as u8]
             };
             let sel_stroke = if panel_light {
-                [0, 0, 0, (44.0 * fade) as u8]
+                [0, 0, 0, (32.0 * fade) as u8]
             } else {
-                [255, 255, 255, (72.0 * fade) as u8]
+                [255, 255, 255, (22.0 * fade) as u8]
             };
 
             let mut buf = std::mem::take(&mut self.overlay_buffer);

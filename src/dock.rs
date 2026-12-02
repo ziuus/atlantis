@@ -1091,7 +1091,7 @@ impl DockWidget {
                 item_ink
             };
 
-            // Modern squircle app tile scaling smoothly with parabolic magnification
+            // Clean crystal squircle border around dock icon (zero ugly filled square background)
             let is_item_hover = scale > 1.08;
             let tile_hw = 17.5 * scale;
             let tile_bg = if item_is_light {
@@ -1100,11 +1100,11 @@ impl DockWidget {
                     0,
                     0,
                     if is_item_hover {
-                        28
+                        14
                     } else if item.is_focused {
-                        22
+                        6
                     } else {
-                        12
+                        0
                     },
                 ]
             } else {
@@ -1113,30 +1113,54 @@ impl DockWidget {
                     255,
                     255,
                     if is_item_hover {
-                        44
+                        9
                     } else if item.is_focused {
-                        34
+                        4
                     } else {
-                        20
+                        0
                     },
                 ]
             };
             let tile_rim = if item_is_light {
-                [0, 0, 0, if is_item_hover { 55 } else { 28 }]
+                [
+                    0,
+                    0,
+                    0,
+                    if is_item_hover {
+                        34
+                    } else if item.is_focused {
+                        26
+                    } else {
+                        18
+                    },
+                ]
             } else {
-                [255, 255, 255, if is_item_hover { 80 } else { 42 }]
+                [
+                    255,
+                    255,
+                    255,
+                    if is_item_hover {
+                        24
+                    } else if item.is_focused {
+                        18
+                    } else {
+                        12
+                    },
+                ]
             };
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                self.width,
-                self.height,
-                item_cx,
-                item_cy,
-                tile_hw,
-                tile_hw,
-                10.5,
-                tile_bg,
-            );
+            if tile_bg[3] > 0 {
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    item_cx,
+                    item_cy,
+                    tile_hw,
+                    tile_hw,
+                    10.5,
+                    tile_bg,
+                );
+            }
             UIFont::draw_rounded_rect_stroke(
                 buf,
                 self.width,
@@ -1146,7 +1170,7 @@ impl DockWidget {
                 tile_hw,
                 tile_hw,
                 10.5,
-                1.0,
+                0.85,
                 tile_rim,
             );
 
@@ -1204,7 +1228,7 @@ impl DockWidget {
                 let name = &self.items[idx].name;
                 let tip_cx = hovered_item_pos[0];
                 let tip_cy = dock_top - 18.0;
-                let text_w = self.font.measure_text(name, 10.5, FontWeight::SemiBold) + 20.0;
+                let text_w = self.font.measure_text(name, 11.0, FontWeight::SemiBold) + 20.0;
 
                 UIFont::draw_rounded_rect_fill(
                     buf,
@@ -1232,9 +1256,9 @@ impl DockWidget {
                     8.0,
                     0.9,
                     if is_light {
-                        [0, 0, 0, 34]
+                        [0, 0, 0, 26]
                     } else {
-                        [255, 255, 255, 48]
+                        [255, 255, 255, 20]
                     },
                 );
 
@@ -1245,7 +1269,7 @@ impl DockWidget {
                     name,
                     tip_cx,
                     tip_cy,
-                    10.5,
+                    11.0,
                     col_ink,
                     [0, 0, 0, 0],
                     FontWeight::SemiBold,
