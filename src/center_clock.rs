@@ -482,9 +482,7 @@ impl CenterHeroClock {
                         patch.extend_from_slice(&crop[row_start..row_end]);
                     }
                 }
-                if !patch.is_empty()
-                    && WallpaperManager::is_buffer_light_hysteresis(&patch, self.is_wallpaper_light)
-                {
+                if !patch.is_empty() && WallpaperManager::is_buffer_light(&patch) {
                     col_ampm = [16, 20, 30, 240];
                     col_ampm_shadow = [255, 255, 255, 145];
                     col_ampm_halo = None;
@@ -541,7 +539,7 @@ impl CenterHeroClock {
             let mut total_day_w = 0.0f32;
             for (i, &ch) in day_chars.iter().enumerate() {
                 let s = ch.to_string();
-                total_day_w += self.font.measure_text(&s, 62.0, FontWeight::SemiBold);
+                total_day_w += self.font.measure_text(&s, 62.0, FontWeight::Bold);
                 if i < day_chars.len() - 1 {
                     total_day_w += day_tracking;
                 }
@@ -550,7 +548,7 @@ impl CenterHeroClock {
             let day_cy = cy - 32.0;
             for (i, &ch) in day_chars.iter().enumerate() {
                 let s = ch.to_string();
-                let ch_w = self.font.measure_text(&s, 62.0, FontWeight::SemiBold);
+                let ch_w = self.font.measure_text(&s, 62.0, FontWeight::Bold);
                 draw_glyph(
                     buf,
                     &self.font,
@@ -563,7 +561,7 @@ impl CenterHeroClock {
                     col_day,
                     col_day_shadow,
                     col_day_halo,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 cur_day_x += ch_w;
                 if i < day_chars.len() - 1 {
@@ -577,7 +575,7 @@ impl CenterHeroClock {
             let date_chars: Vec<char> = date_full.chars().collect();
             for (i, &ch) in date_chars.iter().enumerate() {
                 let s = ch.to_string();
-                total_date_w += self.font.measure_text(&s, 22.0, FontWeight::SemiBold);
+                total_date_w += self.font.measure_text(&s, 22.0, FontWeight::Bold);
                 if i < date_chars.len() - 1 {
                     total_date_w += date_tracking;
                 }
@@ -586,7 +584,7 @@ impl CenterHeroClock {
             let date_cy = cy + 46.0;
             for (i, &ch) in date_chars.iter().enumerate() {
                 let s = ch.to_string();
-                let ch_w = self.font.measure_text(&s, 22.0, FontWeight::SemiBold);
+                let ch_w = self.font.measure_text(&s, 22.0, FontWeight::Bold);
                 draw_glyph(
                     buf,
                     &self.font,
@@ -599,7 +597,7 @@ impl CenterHeroClock {
                     col_date,
                     col_date_shadow,
                     col_date_halo,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 cur_date_x += ch_w;
                 if i < date_chars.len() - 1 {
@@ -613,7 +611,7 @@ impl CenterHeroClock {
             let mut total_day_w = 0.0f32;
             for (i, &ch) in day_chars.iter().enumerate() {
                 let s = ch.to_string();
-                total_day_w += self.font.measure_text(&s, 28.0, FontWeight::SemiBold);
+                total_day_w += self.font.measure_text(&s, 28.0, FontWeight::Bold);
                 if i < day_chars.len() - 1 {
                     total_day_w += day_tracking;
                 }
@@ -622,7 +620,7 @@ impl CenterHeroClock {
             let day_cy = cy - 76.0;
             for (i, &ch) in day_chars.iter().enumerate() {
                 let s = ch.to_string();
-                let ch_w = self.font.measure_text(&s, 28.0, FontWeight::SemiBold);
+                let ch_w = self.font.measure_text(&s, 28.0, FontWeight::Bold);
                 draw_glyph(
                     buf,
                     &self.font,
@@ -635,7 +633,7 @@ impl CenterHeroClock {
                     col_day,
                     col_day_shadow,
                     col_day_halo,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 cur_day_x += ch_w;
                 if i < day_chars.len() - 1 {
@@ -648,7 +646,7 @@ impl CenterHeroClock {
             let date_chars: Vec<char> = date_full.chars().collect();
             for (i, &ch) in date_chars.iter().enumerate() {
                 let s = ch.to_string();
-                total_date_w += self.font.measure_text(&s, 16.0, FontWeight::SemiBold);
+                total_date_w += self.font.measure_text(&s, 16.0, FontWeight::Bold);
                 if i < date_chars.len() - 1 {
                     total_date_w += date_tracking;
                 }
@@ -657,7 +655,7 @@ impl CenterHeroClock {
             let date_cy = cy - 40.0;
             for (i, &ch) in date_chars.iter().enumerate() {
                 let s = ch.to_string();
-                let ch_w = self.font.measure_text(&s, 16.0, FontWeight::SemiBold);
+                let ch_w = self.font.measure_text(&s, 16.0, FontWeight::Bold);
                 draw_glyph(
                     buf,
                     &self.font,
@@ -670,7 +668,7 @@ impl CenterHeroClock {
                     col_date,
                     col_date_shadow,
                     col_date_halo,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 cur_date_x += ch_w;
                 if i < date_chars.len() - 1 {
@@ -731,7 +729,7 @@ impl CenterHeroClock {
                 col_ampm,
                 col_ampm_shadow,
                 col_ampm_halo,
-                FontWeight::SemiBold,
+                FontWeight::Bold,
             );
         }
     }

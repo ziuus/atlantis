@@ -662,25 +662,10 @@ impl DockWidget {
         Self::region_is_light(crop_opt, (w, h), (cx, cy), (18, 18), fallback_is_light)
     }
 
-    /// Adaptive optical contrast shadow for crystal Liquid Glass text legibility on any wallpaper.
+    /// Pure single-ink typography without colliding light/dark duplicate shadows.
     pub fn optical_shadow(is_light: bool, is_liquid: bool, alpha: f32) -> [u8; 4] {
-        let base = if is_liquid {
-            if is_light {
-                110.0
-            } else {
-                175.0
-            }
-        } else if is_light {
-            40.0
-        } else {
-            95.0
-        };
-        let a = (base * alpha.clamp(0.0, 1.0)) as u8;
-        if is_light {
-            [255, 255, 255, a]
-        } else {
-            [0, 0, 0, a]
-        }
+        let _ = (is_light, is_liquid, alpha);
+        [0, 0, 0, 0]
     }
 
     pub fn expand(&mut self) {
@@ -1219,7 +1204,7 @@ impl DockWidget {
                 let name = &self.items[idx].name;
                 let tip_cx = hovered_item_pos[0];
                 let tip_cy = dock_top - 18.0;
-                let text_w = self.font.measure_text(name, 10.5, FontWeight::SemiBold) + 20.0;
+                let text_w = self.font.measure_text(name, 11.5, FontWeight::Bold) + 22.0;
 
                 UIFont::draw_rounded_rect_fill(
                     buf,
@@ -1260,10 +1245,10 @@ impl DockWidget {
                     name,
                     tip_cx,
                     tip_cy,
-                    10.5,
+                    11.5,
                     col_ink,
                     [0, 0, 0, 0],
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
             }
         }

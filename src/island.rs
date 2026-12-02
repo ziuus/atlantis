@@ -1037,15 +1037,18 @@ impl IslandWidget {
         width: f32,
     ) {
         let col_ink = if is_light {
-            [20, 24, 34, 255]
+            if self.pure_bw {
+                [0, 0, 0, 255]
+            } else {
+                [20, 24, 34, 255]
+            }
+        } else if self.pure_bw {
+            [255, 255, 255, 255]
         } else {
             [245, 248, 255, 255]
         };
-        let col_shadow = if is_light {
-            [255, 255, 255, 60]
-        } else {
-            [0, 0, 0, 120]
-        };
+        let is_liquid = self.effective_style_mode() >= 1.5;
+        let col_shadow = crate::dock::DockWidget::optical_shadow(is_light, is_liquid, 1.0);
 
         let icon_x = cx - width * 0.5 + 24.0;
         match hud.kind {
@@ -1080,7 +1083,7 @@ impl IslandWidget {
             Tokens::TYPE_BODY_SM,
             col_ink,
             col_shadow,
-            FontWeight::SemiBold,
+            FontWeight::Bold,
         );
 
         let bar_w = 110.0;
@@ -3345,18 +3348,17 @@ impl IslandWidget {
                     let mut title = self.music.title.clone();
                     if self
                         .font
-                        .measure_text(&title, Tokens::TYPE_BODY_SM, FontWeight::SemiBold)
+                        .measure_text(&title, Tokens::TYPE_BODY_SM, FontWeight::Bold)
                         > max_title_w
                     {
                         let mut chars: Vec<char> = title.chars().collect();
                         while !chars.is_empty() {
                             chars.pop();
                             let cand: String = chars.iter().collect::<String>() + "…";
-                            if self.font.measure_text(
-                                &cand,
-                                Tokens::TYPE_BODY_SM,
-                                FontWeight::SemiBold,
-                            ) <= max_title_w
+                            if self
+                                .font
+                                .measure_text(&cand, Tokens::TYPE_BODY_SM, FontWeight::Bold)
+                                <= max_title_w
                             {
                                 title = cand;
                                 break;
@@ -3373,7 +3375,7 @@ impl IslandWidget {
                         Tokens::TYPE_BODY_SM,
                         col_ink,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
 
                     // Right: Dynamic animated 3-bar equalizer
@@ -3697,7 +3699,7 @@ impl IslandWidget {
                     island_top + 28.0,
                     Tokens::TYPE_BODY,
                     col_ink,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 let subtitle =
@@ -3718,7 +3720,7 @@ impl IslandWidget {
                     island_top + 46.0,
                     Tokens::TYPE_BODY_SM,
                     col_dim,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 // 6-bar Audio Spectrum Visualizer (aligned below page dots, zero overlap)
@@ -3780,10 +3782,10 @@ impl IslandWidget {
                     island_top + 74.0,
                     10.5,
                     time_col,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
-                let rem_w = self.font.measure_text(&rem_str, 10.5, FontWeight::SemiBold);
+                let rem_w = self.font.measure_text(&rem_str, 10.5, FontWeight::Bold);
                 self.font.draw_text(
                     buf,
                     self.width,
@@ -3793,7 +3795,7 @@ impl IslandWidget {
                     island_top + 74.0,
                     10.5,
                     time_col,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 // Inactive rail background (4px tall, > 3.5:1 contrast against backdrop)
@@ -3950,7 +3952,7 @@ impl IslandWidget {
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION - 0.5,
                     col_dim,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
@@ -3995,7 +3997,7 @@ impl IslandWidget {
                     Tokens::TYPE_CAPTION - 1.0,
                     if self.dnd_enabled { col_ink } else { col_dim },
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 if !self.notif_history.is_empty() {
@@ -4027,7 +4029,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION - 1.0,
                         col_dim,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
                 }
 
@@ -4042,7 +4044,7 @@ impl IslandWidget {
                         Tokens::TYPE_BODY_SM,
                         col_dim,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
                 } else {
                     let row_w = island_w - 56.0;
@@ -4091,7 +4093,7 @@ impl IslandWidget {
                             Tokens::TYPE_CAPTION,
                             col_ink,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Bold,
                         );
 
                         // Copy pill + Dismiss × pill on right of row
@@ -4123,7 +4125,7 @@ impl IslandWidget {
                             Tokens::TYPE_CAPTION - 1.5,
                             col_dim,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Bold,
                         );
                         UIFont::draw_rounded_rect_fill(
                             buf,
@@ -4157,7 +4159,7 @@ impl IslandWidget {
                         let age_w = self.font.measure_text(
                             &age,
                             Tokens::TYPE_CAPTION - 1.5,
-                            FontWeight::SemiBold,
+                            FontWeight::Bold,
                         );
                         self.font.draw_text_centered_y(
                             buf,
@@ -4169,7 +4171,7 @@ impl IslandWidget {
                             Tokens::TYPE_CAPTION - 1.5,
                             col_dim,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Bold,
                         );
                     }
                 }
@@ -4218,7 +4220,7 @@ impl IslandWidget {
                         island_top + 20.0,
                         10.5,
                         col_dim,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
 
                     // Summary
@@ -4232,7 +4234,7 @@ impl IslandWidget {
                         island_top + 38.0,
                         14.5,
                         col_ink,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
 
                     // Body
@@ -4246,7 +4248,7 @@ impl IslandWidget {
                         island_top + 56.0,
                         12.5,
                         col_dim,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
 
                     // Right-side actions: "Copy" pill + "✕" dismiss button
@@ -4276,7 +4278,7 @@ impl IslandWidget {
                         10.5,
                         col_dim,
                         [0, 0, 0, 0],
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
 
                     // Close/dismiss button circle (r = 13.0)
@@ -4317,7 +4319,7 @@ impl IslandWidget {
                     island_top + 24.0,
                     11.0,
                     col_dim,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 let app_count = self.quick_access.len().max(1);
@@ -4381,7 +4383,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION,
                         col_ink,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
                 }
             }
@@ -4395,7 +4397,7 @@ impl IslandWidget {
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION - 0.5,
                     col_dim,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
@@ -4449,7 +4451,7 @@ impl IslandWidget {
                     Tokens::TYPE_CAPTION - 1.0,
                     if self.hover_effects { col_ink } else { col_dim },
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 let sp_hover = self.is_hovered
                     && (cur_lx - sp_cx).abs() <= sp_hw
@@ -4476,7 +4478,7 @@ impl IslandWidget {
                     Tokens::TYPE_CAPTION - 1.0,
                     col_ink,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 let eco_hover = self.is_hovered
                     && (cur_lx - eco_cx).abs() <= eco_hw
@@ -4509,7 +4511,7 @@ impl IslandWidget {
                     Tokens::TYPE_CAPTION - 1.0,
                     if self.power_save { col_ink } else { col_dim },
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 let dnd_hover = self.is_hovered
                     && (cur_lx - dnd_cx).abs() <= dnd_hw
@@ -4546,7 +4548,7 @@ impl IslandWidget {
                     Tokens::TYPE_CAPTION - 1.0,
                     if self.dnd_enabled { col_ink } else { col_dim },
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
                 let ab_hover = self.is_hovered
                     && (cur_lx - ab_cx).abs() <= ab_hw
@@ -4587,7 +4589,7 @@ impl IslandWidget {
                         col_dim
                     },
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 let toggles = [
@@ -4677,7 +4679,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION,
                         txt_col,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
                 }
 
@@ -4783,7 +4785,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION,
                         col_dim,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
                 }
             }
@@ -4798,7 +4800,7 @@ impl IslandWidget {
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION,
                     col_dim,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 // Header center: Interactive Workspace Switcher (1..=5)
@@ -4850,7 +4852,7 @@ impl IslandWidget {
                         10.5,
                         lbl_col,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
                 }
 
@@ -4991,7 +4993,7 @@ impl IslandWidget {
                         Tokens::TYPE_BODY,
                         col_ink,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
 
                     // Label (clean caption below)
@@ -5005,7 +5007,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION - 1.0,
                         col_dim,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
 
                     // Minimal hairline progress bar
@@ -5061,7 +5063,7 @@ impl IslandWidget {
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION,
                     col_dim,
-                    FontWeight::SemiBold,
+                    FontWeight::Bold,
                 );
 
                 // 4 Action buttons: Lock, Suspend, Restart, Shut Down (Apple HIG Color System)
@@ -5285,7 +5287,7 @@ impl IslandWidget {
                         Tokens::TYPE_CAPTION,
                         icon_ink,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Bold,
                     );
                 }
             }
