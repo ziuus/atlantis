@@ -675,20 +675,6 @@ impl DockWidget {
         }
     }
 
-    /// Subtle inner contrast micro-scrim (~12-15%) to keep text crisp over split clouds/leaves
-    /// without dulling crystal Liquid Glass transparency.
-    pub fn optical_scrim(is_light: bool, is_liquid: bool, alpha: f32) -> [u8; 4] {
-        if !is_liquid {
-            return [0, 0, 0, 0];
-        }
-        let a = ((if is_light { 42.0 } else { 32.0 }) * alpha.clamp(0.0, 1.0)) as u8;
-        if is_light {
-            [255, 255, 255, a]
-        } else {
-            [0, 0, 0, a]
-        }
-    }
-
     pub fn expand(&mut self) {
         if self.is_compact {
             self.is_compact = false;

@@ -1513,18 +1513,12 @@ impl ClockWidget {
                     crate::dock::DockWidget::optical_shadow(tile_light, is_liquid, eff_exp);
 
                 let is_tile_hover = self.hovered_tile == Some(slot);
-                let base_scrim =
-                    crate::dock::DockWidget::optical_scrim(tile_light, is_liquid, eff_exp);
-                let fill_col = if is_tile_hover {
-                    if tile_light {
-                        [0, 0, 0, (26.0 * exp_alpha) as u8]
+                if is_tile_hover {
+                    let fill_col = if tile_light {
+                        [0, 0, 0, (18.0 * exp_alpha) as u8]
                     } else {
-                        [255, 255, 255, (28.0 * exp_alpha) as u8]
-                    }
-                } else {
-                    base_scrim
-                };
-                if fill_col[3] > 0 {
+                        [255, 255, 255, (20.0 * exp_alpha) as u8]
+                    };
                     UIFont::draw_rounded_rect_fill(
                         buf,
                         self.width,
@@ -2336,17 +2330,6 @@ impl ClockWidget {
             };
             let footer_shadow =
                 crate::dock::DockWidget::optical_shadow(footer_light, is_liquid, exp_alpha);
-            let pill_bg = if is_liquid {
-                if footer_light {
-                    [255, 255, 255, (52.0 * exp_alpha) as u8]
-                } else {
-                    [0, 0, 0, (44.0 * exp_alpha) as u8]
-                }
-            } else if footer_light {
-                [0, 0, 0, (24.0 * exp_alpha) as u8]
-            } else {
-                [255, 255, 255, (24.0 * exp_alpha) as u8]
-            };
             if !self.customizing && self.enabled_box_count() > 4 {
                 let extra = self.enabled_box_count().saturating_sub(4);
                 let more_lbl = if self.show_more {
@@ -2354,17 +2337,6 @@ impl ClockWidget {
                 } else {
                     format!("More ({})", extra)
                 };
-                UIFont::draw_rounded_rect_fill(
-                    buf,
-                    self.width,
-                    self.height,
-                    cx - 58.0,
-                    bar_y,
-                    44.0,
-                    11.0,
-                    11.0,
-                    pill_bg,
-                );
                 self.font.draw_text_centered(
                     buf,
                     self.width,
@@ -2372,7 +2344,7 @@ impl ClockWidget {
                     &more_lbl,
                     cx - 58.0,
                     bar_y,
-                    9.5,
+                    10.5,
                     footer_ink,
                     footer_shadow,
                     FontWeight::SemiBold,
@@ -2383,17 +2355,6 @@ impl ClockWidget {
             } else {
                 "Customize"
             };
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                self.width,
-                self.height,
-                cx + 58.0,
-                bar_y,
-                44.0,
-                11.0,
-                11.0,
-                pill_bg,
-            );
             self.font.draw_text_centered(
                 buf,
                 self.width,
@@ -2401,7 +2362,7 @@ impl ClockWidget {
                 cust_lbl,
                 cx + 58.0,
                 bar_y,
-                9.5,
+                10.5,
                 footer_ink,
                 footer_shadow,
                 FontWeight::SemiBold,

@@ -30,37 +30,29 @@ use wayland_client::protocol::{wl_region, wl_surface};
 use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
-pub const LAUNCHER_W: u32 = 680;
-pub const LAUNCHER_H: u32 = 424;
+pub const LAUNCHER_W: u32 = 620;
+pub const LAUNCHER_H: u32 = 444;
 
-// Two crisp non-overlapping Liquid Glass surfaces: top command capsule + studio deck.
-const SEARCH_X: f32 = 12.0;
+// Two crystal-clear non-overlapping Liquid Glass surfaces: search capsule + deck.
+const SEARCH_X: f32 = 10.0;
 const SEARCH_Y: f32 = 8.0;
-const SEARCH_W: f32 = 656.0;
-const SEARCH_H: f32 = 54.0;
+const SEARCH_W: f32 = 600.0;
+const SEARCH_H: f32 = 60.0;
 
-const PANEL_X: f32 = 12.0;
-const PANEL_Y: f32 = 72.0;
-const PANEL_W: f32 = 656.0;
-const PANEL_H: f32 = 338.0;
-const PANEL_RADIUS: f32 = 24.0;
+const PANEL_X: f32 = 10.0;
+const PANEL_Y: f32 = 80.0;
+const PANEL_W: f32 = 600.0;
+const PANEL_H: f32 = 354.0;
+const PANEL_RADIUS: f32 = 28.0;
 
-const LIST_X: f32 = 22.0;
-const LIST_Y: f32 = 104.0;
-const LIST_W: f32 = 368.0;
-const ROW_H: f32 = 43.0;
-const DIVIDER_X: f32 = 402.0;
-const INSP_CX: f32 = 535.0;
-const FOOTER_LINE_Y: f32 = 368.0;
-const FOOTER_TEXT_Y: f32 = 388.0;
-const ACTION_BTN_CX: f32 = INSP_CX;
-const ACTION_BTN_CY: f32 = 340.0;
-const ACTION_BTN_HW: f32 = 96.0;
-const ACTION_BTN_HH: f32 = 15.0;
+const LIST_X: f32 = 24.0;
+const LIST_Y: f32 = 96.0;
+const LIST_W: f32 = 572.0;
+const ROW_H: f32 = 60.0;
+const FOOTER_TEXT_Y: f32 = 414.0;
 
-const MAX_VISIBLE_ROWS: usize = 6;
-const SMALL_ICON_SZ: u32 = 28;
-const LARGE_ICON_SZ: u32 = 52;
+const MAX_VISIBLE_ROWS: usize = 5;
+const ICON_SZ: u32 = 40;
 
 type LensColors = ([u8; 4], [u8; 4], [u8; 4], [u8; 4], [u8; 4]);
 
@@ -105,8 +97,7 @@ enum SearchResult {
 }
 
 struct CachedIcon {
-    small: Vec<u8>, // 28x28 RGBA
-    large: Vec<u8>, // 52x52 RGBA
+    icon: Vec<u8>, // 40x40 RGBA
 }
 
 pub struct LauncherWidget {
@@ -138,7 +129,6 @@ pub struct LauncherWidget {
     pub wallpaper_crop: Option<Vec<u8>>,
     cached_search_light: bool,
     cached_panel_light: bool,
-    cta_hovered: bool,
 
     pub font: UIFont,
     pub overlay_buffer: Vec<u8>,
@@ -262,7 +252,6 @@ impl LauncherWidget {
             wallpaper_crop: None,
             cached_search_light: false,
             cached_panel_light: false,
-            cta_hovered: false,
             font: UIFont::new(),
             overlay_buffer: Vec::new(),
             cursor_pos: [-1.0, -1.0],
@@ -358,11 +347,7 @@ impl LauncherWidget {
     }
 
     pub fn effective_style_mode(&self) -> f32 {
-        if self.app_backdrop_solid && self.is_window_overlapping {
-            0.0
-        } else {
-            self.style_mode
-        }
+        self.style_mode
     }
 
     pub fn effective_is_light(&self) -> bool {
@@ -383,13 +368,7 @@ impl LauncherWidget {
 
     pub fn open(&mut self) {
         self.is_open = true;
-        self.cta_hovered = false;
-        self.is_window_overlapping = crate::island::IslandWidget::query_hyprland_overlap(
-            self.pos_x,
-            self.pos_y,
-            self.width as i32,
-            self.height as i32,
-        );
+        self.is_window_overlapping = false;
         self.opened_at = Instant::now();
         self.query.clear();
         self.selected_idx = 0;
@@ -447,41 +426,6 @@ impl LauncherWidget {
         } else if self.selected_idx >= self.scroll_offset + MAX_VISIBLE_ROWS {
             self.scroll_offset = self.selected_idx + 1 - MAX_VISIBLE_ROWS;
         }
-    }
-
-    fn wrap_text(
-        &self,
-        text: &str,
-        max_w: f32,
-        size: f32,
-        weight: FontWeight,
-        max_lines: usize,
-    ) -> Vec<String> {
-        let mut lines = Vec::new();
-        let mut cur = String::new();
-        for word in text.split_whitespace() {
-            let cand = if cur.is_empty() {
-                word.to_string()
-            } else {
-                format!("{} {}", cur, word)
-            };
-            if self.font.measure_text(&cand, size, weight) <= max_w || cur.is_empty() {
-                cur = cand;
-            } else {
-                lines.push(cur);
-                if lines.len() >= max_lines {
-                    if let Some(last) = lines.last_mut() {
-                        *last = self.truncate_text(last, max_w, size, weight);
-                    }
-                    return lines;
-                }
-                cur = word.to_string();
-            }
-        }
-        if !cur.is_empty() && lines.len() < max_lines {
-            lines.push(self.truncate_text(&cur, max_w, size, weight));
-        }
-        lines
     }
 
     fn search_light_cached(&self) -> bool {
@@ -856,23 +800,11 @@ impl LauncherWidget {
     fn decode_icon_pair(icon_name: &str) -> Option<CachedIcon> {
         Self::find_icon_png(icon_name).and_then(|path| {
             let img = image::open(path).ok()?;
-            let small = img
-                .resize_exact(
-                    SMALL_ICON_SZ,
-                    SMALL_ICON_SZ,
-                    image::imageops::FilterType::Triangle,
-                )
+            let icon = img
+                .resize_exact(ICON_SZ, ICON_SZ, image::imageops::FilterType::Triangle)
                 .to_rgba8()
                 .into_raw();
-            let large = img
-                .resize_exact(
-                    LARGE_ICON_SZ,
-                    LARGE_ICON_SZ,
-                    image::imageops::FilterType::Triangle,
-                )
-                .to_rgba8()
-                .into_raw();
-            Some(CachedIcon { small, large })
+            Some(CachedIcon { icon })
         })
     }
 
@@ -1255,12 +1187,6 @@ impl LauncherWidget {
         None
     }
 
-    fn hit_test_cta(&self, lx: f32, ly: f32) -> bool {
-        !self.filtered.is_empty()
-            && (lx - ACTION_BTN_CX).abs() <= ACTION_BTN_HW
-            && (ly - ACTION_BTN_CY).abs() <= ACTION_BTN_HH
-    }
-
     pub fn on_pointer_event(&mut self, event: &PointerEvent) -> bool {
         if !self.is_open {
             return false;
@@ -1271,27 +1197,17 @@ impl LauncherWidget {
 
         match event.kind {
             PointerEventKind::Motion { .. } => {
-                let mut changed = false;
                 if let Some(idx) = self.hit_test_row(lx, ly) {
                     if self.selected_idx != idx {
                         self.selected_idx = idx;
-                        changed = true;
+                        return true;
                     }
                 }
-                let cta_now = self.hit_test_cta(lx, ly);
-                if cta_now != self.cta_hovered {
-                    self.cta_hovered = cta_now;
-                    changed = true;
-                }
-                changed
+                false
             }
             PointerEventKind::Press { button: 272, .. } => {
                 if let Some(idx) = self.hit_test_row(lx, ly) {
                     self.selected_idx = idx;
-                    self.activate_selected();
-                    return true;
-                }
-                if self.hit_test_cta(lx, ly) {
                     self.activate_selected();
                     return true;
                 }
@@ -1379,61 +1295,21 @@ impl LauncherWidget {
             self.ensure_icon_cached(&icon);
         }
 
-        let is_liquid = self.effective_style_mode() >= 1.5;
         let search_light = self.search_light_cached();
         let panel_light = self.panel_light_cached();
 
         let (s_ink, s_dim, s_acc, s_shadow, s_rim) = self.lens_palette(search_light, fade);
         let (ink, dim, acc, shadow, rim) = self.lens_palette(panel_light, fade);
-        let s_scrim = crate::dock::DockWidget::optical_scrim(search_light, is_liquid, fade);
-        let p_scrim = crate::dock::DockWidget::optical_scrim(panel_light, is_liquid, fade);
-
-        // Pre-prepare inspector wrapped description before borrowing `self.overlay_buffer`
-        let selected_item = self.filtered.get(self.selected_idx).cloned();
-        let insp_lines = match &selected_item {
-            Some(SearchResult::Calc { expr, .. }) => {
-                vec![
-                    format!("Expression: {}", expr),
-                    "Press Enter to copy value to clipboard".into(),
-                ]
-            }
-            Some(SearchResult::App(app)) => {
-                let desc = if app.comment.is_empty() {
-                    if app.is_action {
-                        "Execute Atlantis system command".to_string()
-                    } else {
-                        "Launch desktop application".to_string()
-                    }
-                } else {
-                    app.comment.clone()
-                };
-                self.wrap_text(&desc, 206.0, 11.0, FontWeight::Medium, 2)
-            }
-            None => Vec::new(),
-        };
 
         let mut buf = std::mem::take(&mut self.overlay_buffer);
 
-        // ── 1. FLOATING SEARCH CAPSULE ──────────────────────────────────────
+        // ── 1. PURE CRYSTAL SEARCH CAPSULE (ZERO SHADE/TINT FILL) ────────────
         let search_cy = SEARCH_Y + SEARCH_H * 0.5 + slide_y;
-        if s_scrim[3] > 0 {
-            UIFont::draw_rounded_rect_fill(
-                &mut buf,
-                self.width,
-                self.height,
-                SEARCH_X + SEARCH_W * 0.5,
-                search_cy,
-                SEARCH_W * 0.5 - 1.0,
-                SEARCH_H * 0.5 - 1.0,
-                SEARCH_H * 0.5 - 1.0,
-                s_scrim,
-            );
-        }
         Self::draw_search_icon(
             &mut buf,
             self.width,
             self.height,
-            SEARCH_X + 28.0,
+            SEARCH_X + 30.0,
             search_cy,
             s_acc,
         );
@@ -1448,26 +1324,22 @@ impl LauncherWidget {
             "Apps"
         };
         let badge_s = format!("{} · {}", mode_label, self.filtered.len());
-        let bw = self.font.measure_text(&badge_s, 11.0, FontWeight::SemiBold);
-        let pill_hw = (bw * 0.5 + 12.0).max(38.0);
-        let pill_cx = SEARCH_X + SEARCH_W - 14.0 - pill_hw;
-        let pill_bg = if search_light {
-            [0, 0, 0, (18.0 * fade) as u8]
-        } else {
-            [255, 255, 255, (24.0 * fade) as u8]
-        };
+        let bw = self.font.measure_text(&badge_s, 12.5, FontWeight::Bold);
+        let pill_hw = (bw * 0.5 + 14.0).max(42.0);
+        let pill_cx = SEARCH_X + SEARCH_W - 16.0 - pill_hw;
 
         let q_weight = if self.query.is_empty() {
             FontWeight::SemiBold
         } else {
             FontWeight::Bold
         };
-        let q_start = SEARCH_X + 52.0;
-        let max_q_w = (pill_cx - pill_hw - 14.0 - q_start).max(160.0);
+        let q_size = if self.query.is_empty() { 18.5 } else { 20.0 };
+        let q_start = SEARCH_X + 56.0;
+        let max_q_w = (pill_cx - pill_hw - 16.0 - q_start).max(160.0);
         let display_q = if self.query.is_empty() {
-            "Search apps, > commands, or math...".to_string()
+            "Search apps, > commands, = math...".to_string()
         } else {
-            self.truncate_text(&self.query, max_q_w, 16.0, q_weight)
+            self.truncate_text(&self.query, max_q_w, q_size, q_weight)
         };
         let q_col = if self.query.is_empty() { s_dim } else { s_ink };
         let q_end = self.font.draw_text_centered_y(
@@ -1477,7 +1349,7 @@ impl LauncherWidget {
             &display_q,
             q_start,
             search_cy,
-            16.0,
+            q_size,
             q_col,
             s_shadow,
             q_weight,
@@ -1487,26 +1359,15 @@ impl LauncherWidget {
                 &mut buf,
                 self.width,
                 self.height,
-                q_end + 3.0,
+                q_end + 4.0,
                 search_cy,
-                1.0,
-                9.5,
-                0.5,
+                1.2,
+                11.0,
+                0.6,
                 s_acc,
             );
         }
 
-        UIFont::draw_rounded_rect_fill(
-            &mut buf,
-            self.width,
-            self.height,
-            pill_cx,
-            search_cy,
-            pill_hw,
-            12.5,
-            12.5,
-            pill_bg,
-        );
         UIFont::draw_rounded_rect_stroke(
             &mut buf,
             self.width,
@@ -1514,9 +1375,9 @@ impl LauncherWidget {
             pill_cx,
             search_cy,
             pill_hw,
-            12.5,
-            12.5,
-            0.8,
+            14.0,
+            14.0,
+            1.0,
             s_rim,
         );
         self.font.draw_text_centered(
@@ -1526,120 +1387,35 @@ impl LauncherWidget {
             &badge_s,
             pill_cx,
             search_cy,
-            11.0,
+            12.5,
             s_ink,
             s_shadow,
-            FontWeight::SemiBold,
-        );
-
-        // ── 2. STUDIO DECK MICRO-SCRIM + SECTION HEADER + DIVIDERS ─────────
-        if p_scrim[3] > 0 {
-            UIFont::draw_rounded_rect_fill(
-                &mut buf,
-                self.width,
-                self.height,
-                PANEL_X + PANEL_W * 0.5,
-                PANEL_Y + PANEL_H * 0.5 + slide_y,
-                PANEL_W * 0.5 - 1.0,
-                PANEL_H * 0.5 - 1.0,
-                PANEL_RADIUS - 1.0,
-                p_scrim,
-            );
-        }
-
-        let section_label = if is_actions_mode {
-            "SYSTEM COMMANDS"
-        } else if is_calc_mode {
-            "CALCULATOR & MATCHES"
-        } else if self.query.trim().is_empty() {
-            "FREQUENT & INSTALLED"
-        } else {
-            "SEARCH RESULTS"
-        };
-        let hdr_y = LIST_Y - 16.0 + slide_y;
-        self.font.draw_text_centered_y(
-            &mut buf,
-            self.width,
-            self.height,
-            section_label,
-            LIST_X + 6.0,
-            hdr_y,
-            9.5,
-            dim,
-            shadow,
             FontWeight::Bold,
         );
-        if !self.filtered.is_empty() {
-            let start = self.scroll_offset + 1;
-            let end = (self.scroll_offset + MAX_VISIBLE_ROWS).min(self.filtered.len());
-            let range_s = format!("{}-{} / {}", start, end, self.filtered.len());
-            let rw = self.font.measure_text(&range_s, 9.5, FontWeight::SemiBold);
-            self.font.draw_text_centered_y(
-                &mut buf,
-                self.width,
-                self.height,
-                &range_s,
-                LIST_X + LIST_W - 6.0 - rw,
-                hdr_y,
-                9.5,
-                dim,
-                shadow,
-                FontWeight::SemiBold,
-            );
-        }
 
-        // Hairline vertical split & bottom footer divider
-        UIFont::draw_rounded_rect_fill(
-            &mut buf,
-            self.width,
-            self.height,
-            DIVIDER_X,
-            224.0 + slide_y,
-            0.5,
-            136.0,
-            0.5,
-            rim,
-        );
-        UIFont::draw_rounded_rect_fill(
-            &mut buf,
-            self.width,
-            self.height,
-            PANEL_X + PANEL_W * 0.5,
-            FOOTER_LINE_Y + slide_y,
-            PANEL_W * 0.5 - 16.0,
-            0.5,
-            0.5,
-            rim,
-        );
-
-        // ── 3. LEFT COLUMN: RANKED COMMAND LIST (6 ROWS) ───────────────────
+        // ── 2. CLEAN MINIMAL CRYSTAL APP ROWS (5 SPACIOUS ROWS, NO CLUTTER) ──
         if self.filtered.is_empty() {
             self.font.draw_text_centered(
                 &mut buf,
                 self.width,
                 self.height,
-                "No matching results",
-                LIST_X + LIST_W * 0.5,
-                LIST_Y + 116.0 + slide_y,
-                14.0,
+                "No matching apps",
+                PANEL_X + PANEL_W * 0.5,
+                PANEL_Y + PANEL_H * 0.45 + slide_y,
+                18.0,
                 ink,
                 shadow,
-                FontWeight::SemiBold,
-            );
-            self.font.draw_text_centered(
-                &mut buf,
-                self.width,
-                self.height,
-                "Try another app name or > for actions",
-                LIST_X + LIST_W * 0.5,
-                LIST_Y + 138.0 + slide_y,
-                11.0,
-                dim,
-                shadow,
-                FontWeight::Medium,
+                FontWeight::Bold,
             );
         } else {
             let row_cx = LIST_X + LIST_W * 0.5;
+            let sel_stroke = if panel_light {
+                [0, 0, 0, (140.0 * fade) as u8]
+            } else {
+                [255, 255, 255, (195.0 * fade) as u8]
+            };
+            let _ = rim;
+
             for slot in 0..MAX_VISIBLE_ROWS {
                 let idx = self.scroll_offset + slot;
                 let Some(item) = self.filtered.get(idx) else {
@@ -1649,65 +1425,32 @@ impl LauncherWidget {
                 let is_sel = idx == self.selected_idx;
 
                 if is_sel {
-                    let sel_bg = if panel_light {
-                        [255, 255, 255, (128.0 * fade) as u8]
-                    } else {
-                        [255, 255, 255, (34.0 * fade) as u8]
-                    };
-                    UIFont::draw_rounded_rect_fill(
-                        &mut buf,
-                        self.width,
-                        self.height,
-                        row_cx,
-                        ry,
-                        LIST_W * 0.5,
-                        ROW_H * 0.5 - 1.5,
-                        12.0,
-                        sel_bg,
-                    );
                     UIFont::draw_rounded_rect_stroke(
                         &mut buf,
                         self.width,
                         self.height,
                         row_cx,
                         ry,
-                        LIST_W * 0.5 - 0.5,
-                        ROW_H * 0.5 - 2.0,
-                        12.0,
-                        0.9,
-                        rim,
+                        LIST_W * 0.5 - 1.0,
+                        ROW_H * 0.5 - 3.0,
+                        16.0,
+                        1.4,
+                        sel_stroke,
                     );
                     UIFont::draw_rounded_rect_fill(
                         &mut buf,
                         self.width,
                         self.height,
-                        LIST_X + 5.0,
+                        LIST_X + 7.0,
                         ry,
-                        1.5,
-                        11.0,
-                        1.5,
+                        1.8,
+                        13.0,
+                        1.8,
                         acc,
                     );
                 }
 
-                let icon_cx = LIST_X + 28.0;
-                let well_bg = if panel_light {
-                    [0, 0, 0, (14.0 * fade) as u8]
-                } else {
-                    [255, 255, 255, (22.0 * fade) as u8]
-                };
-                UIFont::draw_rounded_rect_fill(
-                    &mut buf,
-                    self.width,
-                    self.height,
-                    icon_cx,
-                    ry,
-                    16.0,
-                    16.0,
-                    9.0,
-                    well_bg,
-                );
-
+                let icon_cx = LIST_X + 38.0;
                 match item {
                     SearchResult::Calc { expr, value } => {
                         self.font.draw_text_centered(
@@ -1717,46 +1460,40 @@ impl LauncherWidget {
                             "=",
                             icon_cx,
                             ry,
-                            15.0,
+                            24.0,
                             acc,
                             shadow,
                             FontWeight::Bold,
                         );
-                        let title = self.truncate_text(
-                            &format!("= {}", value),
-                            252.0,
-                            13.0,
-                            FontWeight::SemiBold,
-                        );
-                        let sub = self.truncate_text(
-                            &format!("{} · Enter to copy", expr),
-                            252.0,
-                            10.2,
-                            FontWeight::Medium,
-                        );
+                        let res_s = format!("= {}", value);
+                        let title = self.truncate_text(&res_s, 320.0, 22.0, FontWeight::Bold);
                         self.font.draw_text_centered_y(
                             &mut buf,
                             self.width,
                             self.height,
                             &title,
-                            LIST_X + 54.0,
-                            ry - 7.5,
-                            13.0,
+                            LIST_X + 74.0,
+                            ry,
+                            22.0,
                             ink,
                             shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Bold,
                         );
+                        let copy_hint = format!("{}  ·  Copy  ↵", expr);
+                        let cw = self
+                            .font
+                            .measure_text(&copy_hint, 13.0, FontWeight::SemiBold);
                         self.font.draw_text_centered_y(
                             &mut buf,
                             self.width,
                             self.height,
-                            &sub,
-                            LIST_X + 54.0,
-                            ry + 8.5,
-                            10.2,
+                            &copy_hint,
+                            LIST_X + LIST_W - 18.0 - cw,
+                            ry,
+                            13.0,
                             dim,
                             shadow,
-                            FontWeight::Medium,
+                            FontWeight::SemiBold,
                         );
                     }
                     SearchResult::App(app) => {
@@ -1764,10 +1501,10 @@ impl LauncherWidget {
                             Self::blit_rgba_rounded(
                                 &mut buf,
                                 (self.width, self.height),
-                                &cached.small,
-                                (SMALL_ICON_SZ, SMALL_ICON_SZ),
+                                &cached.icon,
+                                (ICON_SZ, ICON_SZ),
                                 (icon_cx, ry),
-                                7.0,
+                                10.0,
                                 fade,
                             );
                         } else {
@@ -1778,319 +1515,81 @@ impl LauncherWidget {
                                 app,
                                 (icon_cx, ry),
                                 ink,
-                                false,
+                                true,
                             );
                         }
-                        let name_w = if is_sel {
-                            FontWeight::Bold
+
+                        let (name_size, name_w) = if is_sel {
+                            (18.0, FontWeight::Bold)
                         } else {
-                            FontWeight::SemiBold
+                            (17.0, FontWeight::SemiBold)
                         };
-                        let title = self.truncate_text(&app.name, 252.0, 13.0, name_w);
-                        let sub_src = if app.comment.is_empty() {
-                            &app.exec
-                        } else {
-                            &app.comment
-                        };
-                        let sub = self.truncate_text(sub_src, 252.0, 10.2, FontWeight::Medium);
-                        self.font.draw_text_centered_y(
-                            &mut buf,
-                            self.width,
-                            self.height,
-                            &title,
-                            LIST_X + 54.0,
-                            ry - 7.5,
-                            13.0,
-                            ink,
-                            shadow,
+                        let right_reserve = if is_sel { 96.0 } else { 24.0 };
+                        let title = self.truncate_text(
+                            &app.name,
+                            LIST_W - 76.0 - right_reserve,
+                            name_size,
                             name_w,
                         );
                         self.font.draw_text_centered_y(
                             &mut buf,
                             self.width,
                             self.height,
-                            &sub,
-                            LIST_X + 54.0,
-                            ry + 8.5,
-                            10.2,
-                            dim,
-                            shadow,
-                            FontWeight::Medium,
-                        );
-                    }
-                }
-
-                if is_sel {
-                    let rw = self.font.measure_text("↵", 12.0, FontWeight::Bold);
-                    self.font.draw_text_centered_y(
-                        &mut buf,
-                        self.width,
-                        self.height,
-                        "↵",
-                        LIST_X + LIST_W - 12.0 - rw,
-                        ry,
-                        12.0,
-                        acc,
-                        shadow,
-                        FontWeight::Bold,
-                    );
-                }
-            }
-        }
-
-        // ── 4. RIGHT COLUMN: LIVE INSPECTOR ─────────────────────────────────
-        if let Some(item) = &selected_item {
-            let pedestal_cy = 138.0 + slide_y;
-            let ped_bg = if panel_light {
-                [255, 255, 255, (72.0 * fade) as u8]
-            } else {
-                [255, 255, 255, (22.0 * fade) as u8]
-            };
-            UIFont::draw_rounded_rect_fill(
-                &mut buf,
-                self.width,
-                self.height,
-                INSP_CX,
-                pedestal_cy,
-                34.0,
-                34.0,
-                18.0,
-                ped_bg,
-            );
-            UIFont::draw_rounded_rect_stroke(
-                &mut buf,
-                self.width,
-                self.height,
-                INSP_CX,
-                pedestal_cy,
-                34.0,
-                34.0,
-                18.0,
-                0.9,
-                rim,
-            );
-
-            let (insp_title, kind_label, meta_foot, cta_label) = match item {
-                SearchResult::Calc { value, .. } => {
-                    self.font.draw_text_centered(
-                        &mut buf,
-                        self.width,
-                        self.height,
-                        "=",
-                        INSP_CX,
-                        pedestal_cy,
-                        32.0,
-                        acc,
-                        shadow,
-                        FontWeight::Bold,
-                    );
-                    (
-                        self.truncate_text(&format!("= {}", value), 224.0, 18.0, FontWeight::Bold),
-                        "Calculator".to_string(),
-                        "Instant math evaluation".to_string(),
-                        "Copy Result  ↵",
-                    )
-                }
-                SearchResult::App(app) => {
-                    if let Some(Some(cached)) = self.icon_cache.get(&app.icon) {
-                        Self::blit_rgba_rounded(
-                            &mut buf,
-                            (self.width, self.height),
-                            &cached.large,
-                            (LARGE_ICON_SZ, LARGE_ICON_SZ),
-                            (INSP_CX, pedestal_cy),
-                            13.0,
-                            fade,
-                        );
-                    } else {
-                        Self::draw_fallback_icon(
-                            &self.font,
-                            &mut buf,
-                            (self.width, self.height),
-                            app,
-                            (INSP_CX, pedestal_cy),
+                            &title,
+                            LIST_X + 74.0,
+                            ry,
+                            name_size,
                             ink,
-                            true,
+                            shadow,
+                            name_w,
                         );
+
+                        if is_sel {
+                            let cta = if app.is_action {
+                                "Run  ↵"
+                            } else {
+                                "Open  ↵"
+                            };
+                            let cw = self.font.measure_text(cta, 13.5, FontWeight::Bold);
+                            self.font.draw_text_centered_y(
+                                &mut buf,
+                                self.width,
+                                self.height,
+                                cta,
+                                LIST_X + LIST_W - 18.0 - cw,
+                                ry,
+                                13.5,
+                                acc,
+                                shadow,
+                                FontWeight::Bold,
+                            );
+                        }
                     }
-                    let launches = self.freq.get(&app.name).copied().unwrap_or(0);
-                    let bin = app.exec.split_whitespace().next().unwrap_or(&app.exec);
-                    let foot = if launches > 0 {
-                        format!("{}  ·  {}× launched", bin, launches)
-                    } else {
-                        format!("{}  ·  Ready", bin)
-                    };
-                    (
-                        self.truncate_text(&app.name, 224.0, 15.5, FontWeight::Bold),
-                        if app.is_action {
-                            "System Action".to_string()
-                        } else {
-                            "Application".to_string()
-                        },
-                        self.truncate_text(&foot, 210.0, 10.0, FontWeight::Medium),
-                        if app.is_action {
-                            "Run Command  ↵"
-                        } else {
-                            "Launch App  ↵"
-                        },
-                    )
                 }
-            };
-
-            self.font.draw_text_centered(
-                &mut buf,
-                self.width,
-                self.height,
-                &insp_title,
-                INSP_CX,
-                192.0 + slide_y,
-                15.5,
-                ink,
-                shadow,
-                FontWeight::Bold,
-            );
-
-            let kw = self
-                .font
-                .measure_text(&kind_label, 10.0, FontWeight::SemiBold);
-            UIFont::draw_rounded_rect_fill(
-                &mut buf,
-                self.width,
-                self.height,
-                INSP_CX,
-                215.0 + slide_y,
-                kw * 0.5 + 10.0,
-                9.5,
-                9.5,
-                pill_bg,
-            );
-            self.font.draw_text_centered(
-                &mut buf,
-                self.width,
-                self.height,
-                &kind_label,
-                INSP_CX,
-                215.0 + slide_y,
-                10.0,
-                dim,
-                shadow,
-                FontWeight::SemiBold,
-            );
-
-            // Soft metadata box
-            let meta_cy = 274.0 + slide_y;
-            let meta_bg = if panel_light {
-                [255, 255, 255, (52.0 * fade) as u8]
-            } else {
-                [255, 255, 255, (14.0 * fade) as u8]
-            };
-            UIFont::draw_rounded_rect_fill(
-                &mut buf,
-                self.width,
-                self.height,
-                INSP_CX,
-                meta_cy,
-                114.0,
-                37.0,
-                12.0,
-                meta_bg,
-            );
-            UIFont::draw_rounded_rect_stroke(
-                &mut buf,
-                self.width,
-                self.height,
-                INSP_CX,
-                meta_cy,
-                114.0,
-                37.0,
-                12.0,
-                0.7,
-                rim,
-            );
-
-            for (li, line) in insp_lines.iter().enumerate() {
-                let ly = meta_cy - 17.0 + (li as f32) * 15.0;
-                self.font.draw_text_centered(
-                    &mut buf,
-                    self.width,
-                    self.height,
-                    line,
-                    INSP_CX,
-                    ly,
-                    11.0,
-                    ink,
-                    shadow,
-                    FontWeight::SemiBold,
-                );
             }
-            self.font.draw_text_centered(
-                &mut buf,
-                self.width,
-                self.height,
-                &meta_foot,
-                INSP_CX,
-                meta_cy + 19.0,
-                10.0,
-                dim,
-                shadow,
-                FontWeight::SemiBold,
-            );
-
-            // Primary Action CTA
-            let cta_cy = ACTION_BTN_CY + slide_y;
-            let cta_bg = if self.cta_hovered {
-                [acc[0], acc[1], acc[2], (72.0 * fade) as u8]
-            } else if panel_light {
-                [255, 255, 255, (115.0 * fade) as u8]
-            } else {
-                [255, 255, 255, (30.0 * fade) as u8]
-            };
-            UIFont::draw_rounded_rect_fill(
-                &mut buf,
-                self.width,
-                self.height,
-                ACTION_BTN_CX,
-                cta_cy,
-                ACTION_BTN_HW,
-                ACTION_BTN_HH,
-                ACTION_BTN_HH,
-                cta_bg,
-            );
-            UIFont::draw_rounded_rect_stroke(
-                &mut buf,
-                self.width,
-                self.height,
-                ACTION_BTN_CX,
-                cta_cy,
-                ACTION_BTN_HW,
-                ACTION_BTN_HH,
-                ACTION_BTN_HH,
-                1.0,
-                acc,
-            );
-            self.font.draw_text_centered(
-                &mut buf,
-                self.width,
-                self.height,
-                cta_label,
-                ACTION_BTN_CX,
-                cta_cy,
-                11.5,
-                ink,
-                shadow,
-                FontWeight::Bold,
-            );
         }
 
-        // ── 5. STUDIO FOOTER KEYHINTS ───────────────────────────────────────
+        // ── 3. QUIET FOOTER BAR ──────────────────────────────────────────────
+        let foot = if self.filtered.len() > MAX_VISIBLE_ROWS {
+            let start = self.scroll_offset + 1;
+            let end = (self.scroll_offset + MAX_VISIBLE_ROWS).min(self.filtered.len());
+            format!(
+                "↑↓ Navigate  ·  ↵ Open  ·  > Commands  ·  {}-{} / {}",
+                start,
+                end,
+                self.filtered.len()
+            )
+        } else {
+            "↑↓ Navigate  ·  ↵ Open  ·  > Commands  ·  Esc Close".to_string()
+        };
         self.font.draw_text_centered(
             &mut buf,
             self.width,
             self.height,
-            "↑↓ Navigate  ·  PgUp/Dn Page  ·  ↵ Open  ·  > Actions  ·  2+2 Math  ·  Esc Close",
+            &foot,
             PANEL_X + PANEL_W * 0.5,
             FOOTER_TEXT_Y + slide_y,
-            10.2,
+            12.0,
             dim,
             shadow,
             FontWeight::SemiBold,
