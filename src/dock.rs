@@ -219,6 +219,7 @@ pub struct DockWidget {
     pub needs_input_region_update: bool,
 
     pub items: Vec<DockItem>,
+    pub item_scales: Vec<f32>,
     pub last_client_poll: Instant,
     pub pressed_item: Option<usize>,
 
@@ -348,6 +349,7 @@ impl DockWidget {
             needs_input_region_update: true,
 
             items: DockItem::defaults(),
+            item_scales: vec![1.0; DockItem::defaults().len()],
             last_client_poll: Instant::now(),
             pressed_item: None,
 
@@ -944,6 +946,43 @@ impl DockWidget {
         self.current_h = self.compact_h + (DOCK_EXPANDED_H - self.compact_h) * t;
         self.current_y = DOCK_COMPACT_Y + (target_y - DOCK_COMPACT_Y) * t;
 
+        // Smooth per-icon zoom animation toward parabolic hover targets
+        if self.item_scales.len() != self.items.len() {
+            self.item_scales.resize(self.items.len(), 1.0);
+        }
+        let mut icons_animating = false;
+        let item_count = self.items.len();
+        if item_count > 0 {
+            let cx = (self.width as f32) * 0.5;
+            let dock_left = cx - self.current_w * 0.5;
+            let total_avail = self.current_w - 32.0;
+            let slot_w = total_avail / (item_count as f32);
+            let start_x = dock_left + 16.0 + slot_w * 0.5;
+            let cur_lx = self.cursor_pos[0] * (self.width as f32);
+            let cur_ly = self.cursor_pos[1] * (self.height as f32);
+            let hover_band = !self.is_compact
+                && self.is_hovered
+                && (cur_ly >= self.current_y - 4.0 && cur_ly <= self.current_y + self.current_h);
+            let alpha = 1.0 - (-eff_dt * 18.0).exp();
+            let sigma = 42.0f32;
+            for (idx, cur) in self.item_scales.iter_mut().enumerate().take(item_count) {
+                let target_scale = if hover_band {
+                    let base_cx = start_x + (idx as f32) * slot_w;
+                    let dist = (base_cx - cur_lx).abs();
+                    let bell = (-(dist * dist) / (2.0 * sigma * sigma)).exp();
+                    1.0 + 0.28 * bell
+                } else {
+                    1.0
+                };
+                *cur += (target_scale - *cur) * alpha;
+                if (target_scale - *cur).abs() <= 0.002 {
+                    *cur = target_scale;
+                } else {
+                    icons_animating = true;
+                }
+            }
+        }
+
         // Auto-collapse after inactivity (2.5s unhovered) ONLY when an app window is overlapping!
         // On an empty desktop, the dock stays permanently open and showing!
         if self.is_window_overlapping
@@ -954,7 +993,7 @@ impl DockWidget {
             self.collapse();
         }
 
-        !self.size_spring.is_at_rest()
+        !self.size_spring.is_at_rest() || icons_animating
     }
 
     fn render_ui_overlay(&mut self) {
@@ -1013,22 +1052,19 @@ impl DockWidget {
             let base_cx = start_x + (idx as f32) * slot_w;
             let base_cy = dock_cy - 2.0;
 
-            // Smooth parabolic magnification + neighbor push under cursor
-            let mut scale = 1.0f32;
-            let mut lift = 0.0f32;
+            // Animated parabolic magnification + neighbor push
+            let scale = self.item_scales.get(idx).copied().unwrap_or(1.0);
+            let zoom_t = ((scale - 1.0) / 0.28).clamp(0.0, 1.0);
+            let lift = -7.0 * zoom_t;
             let mut push_x = 0.0f32;
 
-            if self.is_hovered && (cur_ly >= dock_top && cur_ly <= dock_top + dock_h) {
+            if self.is_hovered && (cur_ly >= dock_top - 4.0 && cur_ly <= dock_top + dock_h) {
                 let delta = base_cx - cur_lx;
                 let dist = delta.abs();
-                let sigma = 42.0f32;
-                let bell = (-(dist * dist) / (2.0 * sigma * sigma)).exp();
-                scale = 1.0 + 0.24 * bell;
-                lift = -6.5 * bell;
                 if dist > 4.0 {
-                    push_x = delta.signum() * bell * (1.0 - bell) * 14.0;
+                    push_x = delta.signum() * zoom_t * (1.0 - zoom_t) * 14.0;
                 }
-                if dist < slot_w * 0.48 && scale > 1.08 {
+                if dist < slot_w * 0.48 && scale > 1.06 {
                     hovered_item_idx = Some(idx);
                     hovered_item_scale = scale;
                     hovered_item_pos = [base_cx + push_x, base_cy + lift];
@@ -1139,75 +1175,16 @@ impl DockWidget {
                 tile_rim,
             );
 
-            match item.icon.as_str() {
-                "terminal" => UIFont::draw_terminal_icon(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    icon_col,
-                ),
-                "browser" => UIFont::draw_browser_icon(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    icon_col,
-                ),
-                "editor" => UIFont::draw_editor_icon(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    icon_col,
-                ),
-                "folder" => UIFont::draw_folder_icon(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    icon_col,
-                ),
-                "music" => UIFont::draw_music_icon(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    icon_col,
-                ),
-                "check" => UIFont::draw_check_icon(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    icon_col,
-                ),
-                "settings" => UIFont::draw_settings_icon(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    icon_col,
-                ),
-                "sync" => {
-                    UIFont::draw_sync_icon(buf, self.width, self.height, item_cx, item_cy, icon_col)
-                }
-                _ => UIFont::draw_terminal_icon(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    icon_col,
-                ),
-            }
+            UIFont::draw_dock_icon_scaled(
+                buf,
+                self.width,
+                self.height,
+                item_cx,
+                item_cy,
+                scale,
+                icon_col,
+                item.icon.as_str(),
+            );
 
             // Running status dot / pill
             let dot_y = dock_top + dock_h - 7.0;
@@ -1332,6 +1309,9 @@ impl DockWidget {
             }
         }
         hover_idx.hash(&mut h);
+        for s in &self.item_scales {
+            ((s * 200.0) as i32).hash(&mut h);
+        }
         if t >= 0.15 && self.is_hovered {
             ((cur_lx / 3.0) as i32).hash(&mut h);
         }
