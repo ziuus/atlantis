@@ -2837,9 +2837,11 @@ impl ClockWidget {
         if dirty {
             overlay_vec.fill(0);
             self.render_ui_overlay(&mut overlay_vec);
-            self.last_rendered_poll = self.sys_stats.last_poll;
-            self.last_rendered_minute = cur_min;
-            self.overlay_dirty = false;
+            if self.renderer.is_some() {
+                self.last_rendered_poll = self.sys_stats.last_poll;
+                self.last_rendered_minute = cur_min;
+                self.overlay_dirty = false;
+            }
         }
 
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };

@@ -2540,8 +2540,6 @@ impl TodoWidget {
         }
         if needs_overlay_upload {
             self.overlay_buffer = overlay_buf;
-            self.overlay_dirty = false;
-            self.last_overlay_key = overlay_key;
         }
 
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
@@ -2550,6 +2548,8 @@ impl TodoWidget {
         if let Some(renderer) = &mut self.renderer {
             if needs_overlay_upload {
                 renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = false;
+                self.last_overlay_key = overlay_key;
             }
 
             let (px, py) = if self.hover_effects && self.is_hovered {

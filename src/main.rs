@@ -665,6 +665,7 @@ impl ShellApp {
                     .unwrap_or(false);
                 self.launcher.set_descriptions(ldesc, false);
                 self.clock.overlay_dirty = true;
+                self.todo.overlay_dirty = true;
                 self.launcher.overlay_dirty = true;
                 // color_theme: "bw" (default pure #000/#fff), "slate"/"glass", or named accent ("ocean", "purple", "emerald", "crimson", "amber")
                 if let Some(ct) = val.get("color_theme").and_then(|v| v.as_str()) {
