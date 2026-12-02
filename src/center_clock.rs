@@ -413,6 +413,7 @@ impl CenterHeroClock {
         false
     }
 
+    #[allow(dead_code)]
     pub fn zone_text_styling(
         &self,
         zone: Option<&ZoneMetrics>,
@@ -450,45 +451,27 @@ impl CenterHeroClock {
             return;
         }
 
-        let (col_day, col_day_shadow, col_day_halo) = self.zone_text_styling(
-            self.zone_profile.as_ref().map(|p| &p.day_zone),
-            COL_DAY_BASE_LIGHT,
-            COL_DAY_BASE_DARK,
-        );
-        let (col_date, col_date_shadow, col_date_halo) = self.zone_text_styling(
-            self.zone_profile.as_ref().map(|p| &p.date_zone),
-            COL_DATE_BASE_LIGHT,
-            COL_DATE_BASE_DARK,
-        );
-        let (mut col_ampm, mut col_ampm_shadow, mut col_ampm_halo) = self.zone_text_styling(
-            self.zone_profile.as_ref().map(|p| &p.numeral_zone),
-            COL_AMPM_BASE_LIGHT,
-            COL_AMPM_BASE_DARK,
-        );
-        if matches!(self.clock_theme, ClockTheme::Auto)
-            && self.theme_mode == 0
-            && self.width >= 48
-            && self.height >= 40
-        {
-            if let Some(crop) = &self.wallpaper_crop {
-                let cx0 = ((self.width as i32) / 2 + 165).clamp(22, self.width as i32 - 22);
-                let cy0 = ((self.height as i32) / 2 + 50).clamp(16, self.height as i32 - 16);
-                let w = self.width as usize;
-                let mut patch = Vec::with_capacity(44 * 32 * 4);
-                for y in (cy0 - 16) as usize..(cy0 + 16) as usize {
-                    let row_start = (y * w + (cx0 - 22) as usize) * 4;
-                    let row_end = row_start + 44 * 4;
-                    if row_end <= crop.len() {
-                        patch.extend_from_slice(&crop[row_start..row_end]);
-                    }
-                }
-                if !patch.is_empty() && WallpaperManager::is_buffer_light(&patch) {
-                    col_ampm = [16, 20, 30, 240];
-                    col_ampm_shadow = [255, 255, 255, 145];
-                    col_ampm_halo = None;
-                }
-            }
-        }
+        let effective_light = match &self.clock_theme {
+            ClockTheme::White | ClockTheme::LiquidGlass => false,
+            ClockTheme::Black => true,
+            ClockTheme::Auto => self.effective_is_light(),
+        };
+        let (col_day, col_day_shadow, col_day_halo) = if effective_light {
+            ([0, 0, 0, 255], [0, 0, 0, 0], None)
+        } else {
+            ([255, 255, 255, 255], [0, 0, 0, 0], None)
+        };
+        let (col_date, col_date_shadow, col_date_halo) = if effective_light {
+            ([0, 0, 0, 240], [0, 0, 0, 0], None)
+        } else {
+            ([255, 255, 255, 250], [0, 0, 0, 0], None)
+        };
+        let (col_ampm, col_ampm_shadow, col_ampm_halo) = if effective_light {
+            ([0, 0, 0, 240], [0, 0, 0, 0], None)
+        } else {
+            ([255, 255, 255, 245], [0, 0, 0, 0], None)
+        };
+        let _ = &self.zone_profile;
 
         let now = Local::now();
         let wday_full = now.format("%A").to_string().to_uppercase();
@@ -642,20 +625,21 @@ impl CenterHeroClock {
             }
 
             let date_tracking = 4.5f32;
+            let date_size = 16.5f32;
             let mut total_date_w = 0.0f32;
             let date_chars: Vec<char> = date_full.chars().collect();
             for (i, &ch) in date_chars.iter().enumerate() {
                 let s = ch.to_string();
-                total_date_w += self.font.measure_text(&s, 16.0, FontWeight::SemiBold);
+                total_date_w += self.font.measure_text(&s, date_size, FontWeight::SemiBold);
                 if i < date_chars.len() - 1 {
                     total_date_w += date_tracking;
                 }
             }
             let mut cur_date_x = cx - total_date_w * 0.5;
-            let date_cy = cy - 40.0;
+            let date_cy = cy - 42.0;
             for (i, &ch) in date_chars.iter().enumerate() {
                 let s = ch.to_string();
-                let ch_w = self.font.measure_text(&s, 16.0, FontWeight::SemiBold);
+                let ch_w = self.font.measure_text(&s, date_size, FontWeight::SemiBold);
                 draw_glyph(
                     buf,
                     &self.font,
@@ -664,7 +648,7 @@ impl CenterHeroClock {
                     &s,
                     cur_date_x,
                     date_cy,
-                    16.0,
+                    date_size,
                     col_date,
                     col_date_shadow,
                     col_date_halo,

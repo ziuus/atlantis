@@ -1657,12 +1657,12 @@ impl ClockWidget {
                 };
                 let col_bsub = if tile_light {
                     if self.pure_bw {
-                        [0, 0, 0, (230.0 * eff_exp) as u8]
+                        [0, 0, 0, (240.0 * eff_exp) as u8]
                     } else {
                         [50, 65, 85, (230.0 * eff_exp) as u8]
                     }
                 } else if self.pure_bw {
-                    [255, 255, 255, (230.0 * eff_exp) as u8]
+                    [255, 255, 255, (240.0 * eff_exp) as u8]
                 } else {
                     [215, 228, 245, (230.0 * eff_exp) as u8]
                 };
