@@ -4642,9 +4642,9 @@ impl IslandWidget {
                     let txt_col = if *is_on {
                         col_ink
                     } else if is_light {
-                        [18, 24, 34, 155]
+                        [18, 24, 34, 195]
                     } else {
-                        [235, 240, 252, 155]
+                        [240, 245, 255, 215]
                     };
                     self.font.draw_text_centered(
                         buf,
