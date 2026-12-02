@@ -2851,7 +2851,18 @@ impl IslandWidget {
         let check_y = 0i32;
         let check_h = 50i32;
 
-        let overlapping = Self::query_hyprland_overlap(check_x, check_y, check_w, check_h);
+        let compact_overlapping = Self::query_hyprland_overlap(check_x, check_y, check_w, check_h);
+        let expanded_overlapping =
+            if self.mode != IslandMode::CompactPill && self.mode != IslandMode::Hidden {
+                let exp_w = (self.current_w as i32).max(check_w);
+                let exp_x = self.pos_x + (self.width as i32 - exp_w) / 2;
+                let exp_y = self.pos_y + (self.current_y as i32).max(0);
+                let exp_h = (self.current_h as i32).max(check_h);
+                Self::query_hyprland_overlap(exp_x, exp_y, exp_w, exp_h)
+            } else {
+                false
+            };
+        let overlapping = compact_overlapping || expanded_overlapping;
         if overlapping != self.is_window_overlapping {
             self.is_window_overlapping = overlapping;
             self.animating = true;
@@ -2879,7 +2890,7 @@ impl IslandWidget {
             return;
         }
 
-        if !overlapping {
+        if !compact_overlapping {
             // Always show on desktop when no window is overlapping
             self.hot_edge_dwell_start = None;
             if self.mode == IslandMode::Hidden {
@@ -5368,7 +5379,10 @@ impl IslandWidget {
         self.is_pressed.hash(&mut h);
         self.hovered_zone_key().hash(&mut h);
         self.effective_is_light().hash(&mut h);
-        (self.effective_style_mode() >= 1.5).hash(&mut h);
+        (self.effective_style_mode() * 10.0)
+            .round()
+            .to_bits()
+            .hash(&mut h);
         self.pure_bw.hash(&mut h);
         self.accent_color.hash(&mut h);
         (self.dock_mode as u32).hash(&mut h);

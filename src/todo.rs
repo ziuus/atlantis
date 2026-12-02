@@ -395,7 +395,7 @@ impl TodoWidget {
     }
 
     pub fn check_window_overlap(&mut self) {
-        if self.last_window_check.elapsed() < Duration::from_millis(1500) {
+        if self.last_window_check.elapsed() < Duration::from_millis(150) {
             return;
         }
         self.last_window_check = Instant::now();
@@ -410,8 +410,15 @@ impl TodoWidget {
         let check_y = 0i32;
         let check_h = 50i32;
 
-        let overlapping =
+        let compact_overlapping =
             crate::island::IslandWidget::query_hyprland_overlap(check_x, check_y, check_w, check_h);
+        let expanded_overlapping = if !self.is_compact || self.size_spring.value > 0.1 {
+            let exp_h = (self.current_h as i32).max(check_h);
+            crate::island::IslandWidget::query_hyprland_overlap(check_x, check_y, check_w, exp_h)
+        } else {
+            false
+        };
+        let overlapping = compact_overlapping || expanded_overlapping;
         if overlapping != self.is_window_overlapping {
             self.is_window_overlapping = overlapping;
             self.needs_input_region_update = true;
@@ -419,7 +426,7 @@ impl TodoWidget {
         }
 
         let was_hidden = self.is_hidden_by_window;
-        if !overlapping {
+        if !compact_overlapping {
             // Empty desktop: always show tasks pill on wallpaper
             self.is_hidden_by_window = false;
         } else {

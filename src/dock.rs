@@ -28,7 +28,7 @@ pub const DOCK_EXPANDED_W: f32 = 520.0;
 pub const DOCK_EXPANDED_H: f32 = 68.0;
 pub const DOCK_COMPACT_W: f32 = 96.0;
 pub const DOCK_COMPACT_H: f32 = 4.0;
-pub const DOCK_EXPANDED_Y: f32 = 38.0;
+pub const DOCK_EXPANDED_Y: f32 = 42.0;
 pub const DOCK_COMPACT_Y: f32 = 113.0;
 
 pub struct WaylandWindow {
@@ -137,8 +137,10 @@ impl BottomDockMode {
 
     pub fn expanded_y(&self) -> f32 {
         match self {
-            BottomDockMode::Floating => 18.0,
-            BottomDockMode::AttachedStraight | BottomDockMode::AttachedCurved => 32.0,
+            BottomDockMode::Floating => DOCK_EXPANDED_Y,
+            BottomDockMode::AttachedStraight | BottomDockMode::AttachedCurved => {
+                (DOCK_WIN_H as f32) - DOCK_EXPANDED_H
+            }
         }
     }
 
@@ -317,7 +319,7 @@ impl DockWidget {
             width,
             height,
             pos_x: 640,
-            pos_y: 980,
+            pos_y: 1080 - DOCK_WIN_H as i32,
 
             cursor_pos: [-10.0, -10.0],
             is_hovered: false,
@@ -380,15 +382,16 @@ impl DockWidget {
     }
 
     pub fn check_window_overlap(&mut self) {
-        if self.last_window_check.elapsed() < Duration::from_millis(1500) {
+        if self.last_window_check.elapsed() < Duration::from_millis(150) {
             return;
         }
         self.last_window_check = Instant::now();
 
         let check_w = DOCK_EXPANDED_W as i32;
         let check_x = 960 - check_w / 2;
-        let check_y = 1080 - 110;
-        let check_h = 110;
+        let dock_top_mon = self.pos_y + (self.dock_mode.expanded_y() as i32);
+        let check_y = (dock_top_mon - 12).min(1080 - 92);
+        let check_h = 1080 - check_y;
 
         let overlapping =
             crate::island::IslandWidget::query_hyprland_overlap(check_x, check_y, check_w, check_h);
@@ -421,8 +424,9 @@ impl DockWidget {
                 // Precision hot edge trigger: within 3px of screen bottom AND centered in dock zone
                 let is_at_bottom_edge =
                     (dock_left - 10..=dock_right + 10).contains(&cx) && cy >= (mon_h - 3);
+                let dock_active_top = self.pos_y + (self.dock_mode.expanded_y() as i32) - 8;
                 let is_inside_dock_area =
-                    (dock_left..=dock_right).contains(&cx) && cy >= (mon_h - 60);
+                    (dock_left..=dock_right).contains(&cx) && cy >= dock_active_top;
 
                 if self.is_hovered || (is_inside_dock_area && !self.is_compact) {
                     self.last_hover_time = Instant::now();
@@ -705,7 +709,7 @@ impl DockWidget {
                 && py <= (self.height as f32)
         } else {
             let half_w = DOCK_EXPANDED_W * 0.5;
-            let top = DOCK_EXPANDED_Y.max(0.0);
+            let top = self.dock_mode.expanded_y().max(0.0);
             let bottom = self.height as f32;
             px >= (cx - half_w) && px <= (cx + half_w) && py >= top && py <= bottom
         }
@@ -735,9 +739,10 @@ impl DockWidget {
             region.add(pill_x, pill_y, pill_w, pill_h);
         } else {
             let card_w = DOCK_EXPANDED_W as i32;
-            let card_h = (self.height as i32 - DOCK_EXPANDED_Y as i32).max(10);
+            let exp_y = self.dock_mode.expanded_y() as i32;
+            let card_h = (self.height as i32 - exp_y).max(10);
             let card_x = cx - card_w / 2;
-            let card_y = DOCK_EXPANDED_Y as i32;
+            let card_y = exp_y;
             region.add(card_x, card_y, card_w, card_h);
         }
         self.surface.set_input_region(Some(&region));
@@ -853,9 +858,10 @@ impl DockWidget {
                     let slot_w = total_avail / (item_count as f32);
                     let start_x = dock_left + 16.0 + slot_w * 0.5;
 
+                    let exp_y = self.dock_mode.expanded_y();
                     for idx in 0..item_count {
                         let item_cx = start_x + (idx as f32) * slot_w;
-                        let item_cy = DOCK_EXPANDED_Y + DOCK_EXPANDED_H * 0.5;
+                        let item_cy = exp_y + DOCK_EXPANDED_H * 0.5;
                         if (px - item_cx).abs() <= slot_w * 0.5
                             && (py - item_cy).abs() <= (DOCK_EXPANDED_H * 0.5 + 16.0)
                         {
@@ -873,6 +879,9 @@ impl DockWidget {
                 // Right click on dock toggles dock mode between Floating, Straight, and Curved!
                 if button == 273 {
                     self.dock_mode = self.dock_mode.next();
+                    self.needs_input_region_update = true;
+                    self.overlay_dirty = true;
+                    self.needs_redraw = true;
                     self.save_config();
                     return true;
                 }
@@ -885,7 +894,7 @@ impl DockWidget {
                         let total_avail = DOCK_EXPANDED_W - 32.0;
                         let slot_w = total_avail / (item_count as f32);
                         let item_cx = dock_left + 16.0 + slot_w * 0.5 + (idx as f32) * slot_w;
-                        let item_cy = DOCK_EXPANDED_Y + DOCK_EXPANDED_H * 0.5;
+                        let item_cy = self.dock_mode.expanded_y() + DOCK_EXPANDED_H * 0.5;
 
                         if (px - item_cx).abs() <= slot_w * 0.5
                             && (py - item_cy).abs() <= (DOCK_EXPANDED_H * 0.5 + 20.0)

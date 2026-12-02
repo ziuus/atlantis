@@ -547,6 +547,23 @@ impl LauncherWidget {
         LIST_Y + ROW_H * 0.5 + (slot as f32) * ROW_H
     }
 
+    pub fn check_window_overlap(&mut self) {
+        if !self.is_open {
+            return;
+        }
+        let overlapping = crate::island::IslandWidget::query_hyprland_overlap(
+            self.pos_x,
+            self.pos_y,
+            self.width as i32,
+            self.height as i32,
+        );
+        if overlapping != self.is_window_overlapping {
+            self.is_window_overlapping = overlapping;
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
+        }
+    }
+
     pub fn open(&mut self) {
         self.is_open = true;
         self.is_window_overlapping = crate::island::IslandWidget::query_hyprland_overlap(
