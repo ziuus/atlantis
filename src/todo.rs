@@ -1499,6 +1499,8 @@ impl TodoWidget {
         let tasks_label = format!("Tasks ({})", tasks_count);
         let tab1_col = if tab_t < 0.5 {
             selected_ink
+        } else if self.pure_bw {
+            col_primary
         } else if is_light {
             [18, 24, 34, 255]
         } else {
@@ -1520,6 +1522,8 @@ impl TodoWidget {
         let agenda_label = "Agenda";
         let tab2_col = if tab_t >= 0.5 {
             selected_ink
+        } else if self.pure_bw {
+            col_primary
         } else if is_light {
             [18, 24, 34, 255]
         } else {
@@ -1581,7 +1585,9 @@ impl TodoWidget {
             );
 
             // Filter Bar Labels: "All" (cx = 84.0), "Active" (cx = 156.0), "Done" (cx = 228.0), cy = 79.5
-            let filter_unselected = if is_light {
+            let filter_unselected = if self.pure_bw {
+                col_dimmed
+            } else if is_light {
                 [35, 45, 60, 245]
             } else {
                 [205, 215, 230, 230]
@@ -1693,7 +1699,9 @@ impl TodoWidget {
                     [10, 14, 22, 160]
                 };
 
-                let (row_primary, row_dimmed) = if row_is_light {
+                let (row_primary, row_dimmed) = if self.pure_bw {
+                    (col_primary, col_dimmed)
+                } else if row_is_light {
                     ([12, 16, 24, 255], [100, 110, 125, 230])
                 } else {
                     ([255, 255, 255, 255], [180, 190, 205, 230])
@@ -1905,7 +1913,9 @@ impl TodoWidget {
             }
 
             // 4. Bottom Add Task Bar (hug-content dynamic cy)
-            let (add_primary, add_dimmed, add_secondary) = if is_light {
+            let (add_primary, add_dimmed, add_secondary) = if self.pure_bw {
+                (col_primary, col_dimmed, col_secondary)
+            } else if is_light {
                 (
                     [12, 16, 24, 255],
                     [35, 45, 60, 245], // Ink at ~75% equivalent (> 5.5:1 contrast against light background)
@@ -2471,7 +2481,11 @@ impl TodoWidget {
             let is_light = self.effective_is_light();
             let is_liquid = self.effective_style_mode() >= 1.5;
             let ink_col = if is_light {
-                [10, 14, 22, (255.0 * comp_alpha) as u8]
+                if self.pure_bw {
+                    [0, 0, 0, (255.0 * comp_alpha) as u8]
+                } else {
+                    [10, 14, 22, (255.0 * comp_alpha) as u8]
+                }
             } else {
                 [255, 255, 255, (255.0 * comp_alpha) as u8]
             };

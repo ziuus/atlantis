@@ -3279,12 +3279,12 @@ impl IslandWidget {
         };
         let col_dim = if is_light {
             if self.pure_bw {
-                [0, 0, 0, 230]
+                [0, 0, 0, 255]
             } else {
                 [18, 24, 34, 230]
             }
         } else if self.pure_bw {
-            [255, 255, 255, 235]
+            [255, 255, 255, 255]
         } else {
             [245, 248, 255, 235]
         };
@@ -3411,12 +3411,12 @@ impl IslandWidget {
                     // ── Sleek Compact Dynamic Island (164px: Media Icon • Workspace Dots • Bell) ──
                     let col_dim_icon = if is_light {
                         if self.pure_bw {
-                            [0, 0, 0, 235]
+                            [0, 0, 0, 255]
                         } else {
                             [8, 12, 20, 180]
                         }
                     } else if self.pure_bw {
-                        [255, 255, 255, 235]
+                        [255, 255, 255, 255]
                     } else {
                         [245, 247, 250, 180]
                     };
@@ -3780,7 +3780,11 @@ impl IslandWidget {
                     ("0:00".to_string(), "-0:00".to_string())
                 };
 
-                let time_col = [col_dim[0], col_dim[1], col_dim[2], 210];
+                let time_col = if self.pure_bw {
+                    col_dim
+                } else {
+                    [col_dim[0], col_dim[1], col_dim[2], 210]
+                };
                 self.font.draw_text(
                     buf,
                     self.width,
@@ -3876,7 +3880,11 @@ impl IslandWidget {
                 } else {
                     [col_ink[0], col_ink[1], col_ink[2], 120]
                 };
-                let sec_col = [col_dim[0], col_dim[1], col_dim[2], 200];
+                let sec_col = if self.pure_bw {
+                    col_dim
+                } else {
+                    [col_dim[0], col_dim[1], col_dim[2], 200]
+                };
 
                 // Replay / Loop (secondary action left)
                 UIFont::draw_replay_icon(
@@ -4672,6 +4680,8 @@ impl IslandWidget {
                     }
                     let txt_col = if *is_on {
                         col_ink
+                    } else if self.pure_bw {
+                        col_dim
                     } else if is_light {
                         [18, 24, 34, 195]
                     } else {

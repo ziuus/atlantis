@@ -462,14 +462,14 @@ impl CenterHeroClock {
             ([255, 255, 255, 255], [0, 0, 0, 0], None)
         };
         let (col_date, col_date_shadow, col_date_halo) = if effective_light {
-            ([0, 0, 0, 240], [0, 0, 0, 0], None)
+            ([0, 0, 0, 255], [0, 0, 0, 0], None)
         } else {
-            ([255, 255, 255, 250], [0, 0, 0, 0], None)
+            ([255, 255, 255, 255], [0, 0, 0, 0], None)
         };
         let (col_ampm, col_ampm_shadow, col_ampm_halo) = if effective_light {
-            ([0, 0, 0, 240], [0, 0, 0, 0], None)
+            ([0, 0, 0, 255], [0, 0, 0, 0], None)
         } else {
-            ([255, 255, 255, 245], [0, 0, 0, 0], None)
+            ([255, 255, 255, 255], [0, 0, 0, 0], None)
         };
         let _ = &self.zone_profile;
 

@@ -1082,13 +1082,13 @@ impl DockWidget {
             };
             let item_dim = if item_is_light {
                 if self.pure_bw {
-                    [0, 0, 0, 230]
+                    [0, 0, 0, 255]
                 } else {
                     [45, 55, 75, 230]
                 }
             } else {
                 if self.pure_bw {
-                    [255, 255, 255, 230]
+                    [255, 255, 255, 255]
                 } else {
                     [200, 215, 235, 230]
                 }
@@ -1213,7 +1213,13 @@ impl DockWidget {
             } else if item.is_running {
                 // Running app: high-contrast sleek dot
                 let run_col = if item_is_light {
-                    [16, 22, 32, 255]
+                    if self.pure_bw {
+                        [0, 0, 0, 255]
+                    } else {
+                        [16, 22, 32, 255]
+                    }
+                } else if self.pure_bw {
+                    [255, 255, 255, 255]
                 } else {
                     [255, 255, 255, 240]
                 };
