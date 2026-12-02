@@ -1204,7 +1204,7 @@ impl DockWidget {
                 let name = &self.items[idx].name;
                 let tip_cx = hovered_item_pos[0];
                 let tip_cy = dock_top - 18.0;
-                let text_w = self.font.measure_text(name, 11.5, FontWeight::Bold) + 22.0;
+                let text_w = self.font.measure_text(name, 10.5, FontWeight::SemiBold) + 20.0;
 
                 UIFont::draw_rounded_rect_fill(
                     buf,
@@ -1245,10 +1245,10 @@ impl DockWidget {
                     name,
                     tip_cx,
                     tip_cy,
-                    11.5,
+                    10.5,
                     col_ink,
                     [0, 0, 0, 0],
-                    FontWeight::Bold,
+                    FontWeight::SemiBold,
                 );
             }
         }
