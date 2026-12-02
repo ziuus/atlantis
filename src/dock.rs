@@ -23,13 +23,13 @@ use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
 pub const DOCK_WIN_W: u32 = 640;
-pub const DOCK_WIN_H: u32 = 100;
+pub const DOCK_WIN_H: u32 = 120;
 pub const DOCK_EXPANDED_W: f32 = 520.0;
 pub const DOCK_EXPANDED_H: f32 = 68.0;
 pub const DOCK_COMPACT_W: f32 = 96.0;
 pub const DOCK_COMPACT_H: f32 = 4.0;
-pub const DOCK_EXPANDED_Y: f32 = 18.0;
-pub const DOCK_COMPACT_Y: f32 = 93.0;
+pub const DOCK_EXPANDED_Y: f32 = 38.0;
+pub const DOCK_COMPACT_Y: f32 = 113.0;
 
 pub struct WaylandWindow {
     pub surface: wl_surface::WlSurface,
@@ -982,11 +982,6 @@ impl DockWidget {
         } else {
             [255, 255, 255, 255]
         };
-        let col_hover_tile = if is_light {
-            [0, 0, 0, 24]
-        } else {
-            [255, 255, 255, 34]
-        };
 
         let cx = (self.width as f32) * 0.5;
         let eff_style = self.effective_style_mode();
@@ -1018,41 +1013,30 @@ impl DockWidget {
             let base_cx = start_x + (idx as f32) * slot_w;
             let base_cy = dock_cy - 2.0;
 
-            // Parabolic magnification under cursor
+            // Smooth parabolic magnification + neighbor push under cursor
             let mut scale = 1.0f32;
             let mut lift = 0.0f32;
+            let mut push_x = 0.0f32;
 
             if self.is_hovered && (cur_ly >= dock_top && cur_ly <= dock_top + dock_h) {
-                let dist = (cur_lx - base_cx).abs();
-                let sigma = 34.0f32;
+                let delta = base_cx - cur_lx;
+                let dist = delta.abs();
+                let sigma = 42.0f32;
                 let bell = (-(dist * dist) / (2.0 * sigma * sigma)).exp();
-                scale = 1.0 + 0.20 * bell;
-                lift = -5.5 * (scale - 1.0) / 0.20;
-                if dist < slot_w * 0.45 && scale > 1.10 {
+                scale = 1.0 + 0.24 * bell;
+                lift = -6.5 * bell;
+                if dist > 4.0 {
+                    push_x = delta.signum() * bell * (1.0 - bell) * 14.0;
+                }
+                if dist < slot_w * 0.48 && scale > 1.08 {
                     hovered_item_idx = Some(idx);
                     hovered_item_scale = scale;
-                    hovered_item_pos = [base_cx, base_cy + lift];
+                    hovered_item_pos = [base_cx + push_x, base_cy + lift];
                 }
             }
 
-            let item_cx = base_cx;
+            let item_cx = base_cx + push_x;
             let item_cy = base_cy + lift;
-
-            // Tile backing on hover
-            let tile_r = 18.0 * scale;
-            if scale > 1.05 {
-                UIFont::draw_rounded_rect_fill(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    tile_r,
-                    tile_r,
-                    12.0,
-                    col_hover_tile,
-                );
-            }
 
             // Draw Icon with per-icon adaptive luminance (or uniform contrast on solid app backdrop)
             let item_is_light = if eff_style < 0.5 {
@@ -1096,9 +1080,9 @@ impl DockWidget {
                 item_ink
             };
 
-            // Modern 36x36 squircle app tile + 4x4 Lucide monochrome B&W vector icon
-            let is_item_hover = scale > 1.05;
-            let tile_hw = if is_item_hover { 19.0 } else { 17.5 };
+            // Modern squircle app tile scaling smoothly with parabolic magnification
+            let is_item_hover = scale > 1.08;
+            let tile_hw = 17.5 * scale;
             let tile_bg = if item_is_light {
                 [
                     0,
@@ -1264,13 +1248,12 @@ impl DockWidget {
 
         // Draw Floating Tooltip Badge for the primary hovered item
         if let Some(idx) = hovered_item_idx {
-            if idx < self.items.len() && hovered_item_scale > 1.15 {
+            if idx < self.items.len() && hovered_item_scale > 1.08 {
                 let name = &self.items[idx].name;
                 let tip_cx = hovered_item_pos[0];
-                let tip_cy = dock_top - 14.0;
-                let text_w = (name.len() as f32) * 6.5 + 16.0;
+                let tip_cy = dock_top - 18.0;
+                let text_w = self.font.measure_text(name, 10.5, FontWeight::SemiBold) + 20.0;
 
-                // Tooltip glass backing
                 UIFont::draw_rounded_rect_fill(
                     buf,
                     self.width,
@@ -1278,12 +1261,28 @@ impl DockWidget {
                     tip_cx,
                     tip_cy,
                     text_w * 0.5,
-                    9.0,
-                    6.0,
+                    10.5,
+                    8.0,
                     if is_light {
-                        [245, 248, 255, 230]
+                        [248, 250, 255, 235]
                     } else {
-                        [20, 24, 32, 230]
+                        [18, 22, 30, 235]
+                    },
+                );
+                UIFont::draw_rounded_rect_stroke(
+                    buf,
+                    self.width,
+                    self.height,
+                    tip_cx,
+                    tip_cy,
+                    text_w * 0.5,
+                    10.5,
+                    8.0,
+                    0.9,
+                    if is_light {
+                        [0, 0, 0, 34]
+                    } else {
+                        [255, 255, 255, 48]
                     },
                 );
 
@@ -1293,7 +1292,7 @@ impl DockWidget {
                     self.height,
                     name,
                     tip_cx,
-                    tip_cy - 4.5,
+                    tip_cy,
                     10.5,
                     col_ink,
                     [0, 0, 0, 0],
@@ -1333,6 +1332,9 @@ impl DockWidget {
             }
         }
         hover_idx.hash(&mut h);
+        if t >= 0.15 && self.is_hovered {
+            ((cur_lx / 3.0) as i32).hash(&mut h);
+        }
         for item in &self.items {
             item.name.hash(&mut h);
             item.is_focused.hash(&mut h);

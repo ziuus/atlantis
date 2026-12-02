@@ -266,8 +266,8 @@ impl LauncherWidget {
             open_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 200.0,
-                    damping: 28.0,
+                    stiffness: 165.0,
+                    damping: 25.7,
                     mass: 1.0,
                     initial_velocity: 0.0,
                     epsilon: 0.002,
@@ -276,8 +276,8 @@ impl LauncherWidget {
             panel_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 200.0,
-                    damping: 28.0,
+                    stiffness: 165.0,
+                    damping: 25.7,
                     mass: 1.0,
                     initial_velocity: 0.0,
                     epsilon: 0.002,
@@ -1718,7 +1718,10 @@ impl LauncherWidget {
     }
 
     fn open_motion(&self) -> (f32, f32) {
-        (self.open_spring.value.clamp(0.0, 1.0), 0.0)
+        let t = self.open_spring.value.clamp(0.0, 1.0);
+        let ease = t * t * (3.0 - 2.0 * t);
+        let slide_y = (1.0 - ease) * 18.0;
+        (ease, slide_y)
     }
 
     fn static_state_key(&self) -> u64 {
@@ -1766,12 +1769,13 @@ impl LauncherWidget {
         }
         self.static_overlay.fill(0);
 
-        let (fade_now, slide_y) = self.open_motion();
+        let (fade_now, _) = self.open_motion();
         if !self.is_open && fade_now <= 0.005 {
             return;
         }
-        // Render CPU overlay at full alpha; GPU shader applies smooth premultiplied fade via tint.z
+        // Render CPU overlay at full alpha and unshifted y=0; render_ui_overlay() blits with slide_y and GPU applies fade via tint.z
         let fade = 1.0f32;
+        let slide_y = 0.0f32;
 
         self.drain_icon_channel();
         for slot in 0..MAX_VISIBLE_ROWS {
@@ -2330,7 +2334,23 @@ impl LauncherWidget {
         if self.overlay_buffer.len() != req_len {
             self.overlay_buffer.resize(req_len, 0);
         }
-        self.overlay_buffer.copy_from_slice(&self.static_overlay);
+        let dy = slide_y.round() as isize;
+        let row_bytes = (self.width as usize) * 4;
+        let h_rows = self.height as isize;
+        if dy == 0 {
+            self.overlay_buffer.copy_from_slice(&self.static_overlay);
+        } else {
+            self.overlay_buffer.fill(0);
+            for y in 0..h_rows {
+                let dst_y = y + dy;
+                if dst_y >= 0 && dst_y < h_rows {
+                    let src_off = (y as usize) * row_bytes;
+                    let dst_off = (dst_y as usize) * row_bytes;
+                    self.overlay_buffer[dst_off..dst_off + row_bytes]
+                        .copy_from_slice(&self.static_overlay[src_off..src_off + row_bytes]);
+                }
+            }
+        }
 
         if !self.filtered.is_empty()
             && self.selected_idx >= self.scroll_offset
@@ -2433,8 +2453,10 @@ impl LauncherWidget {
             return false;
         }
 
+        let motion_sliding = !self.open_spring.is_at_rest();
         let dirty = self.overlay_dirty
             || self.static_dirty
+            || motion_sliding
             || self.static_state_key() != self.last_static_key;
         if dirty {
             self.render_ui_overlay();
