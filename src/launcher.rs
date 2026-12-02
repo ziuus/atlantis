@@ -1385,7 +1385,7 @@ impl LauncherWidget {
                 })
                 .collect();
             scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
-            for (_, app) in scored.into_iter().take(32) {
+            for (_, app) in scored.into_iter() {
                 self.filtered.push(SearchResult::App(app.clone()));
             }
         }

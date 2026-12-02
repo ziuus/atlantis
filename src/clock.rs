@@ -200,6 +200,8 @@ pub struct ClockWidget {
     pub is_window_overlapping: bool,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
+    pub sys_power_save: bool,
+    pub link_system_power_save: bool,
     pub hover_effects: bool,
     pub overlay_dirty: bool,
     last_rendered_poll: Instant,
@@ -414,6 +416,13 @@ impl ClockWidget {
             is_window_overlapping: false,
             app_backdrop_solid: true,
             power_save: false,
+            sys_power_save: Command::new("powerprofilesctl")
+                .arg("get")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "power-saver")
+                .unwrap_or(false),
+            link_system_power_save: true,
             hover_effects: true,
             overlay_dirty: true,
             last_rendered_poll: Instant::now() - Duration::from_secs(60),
@@ -506,6 +515,9 @@ impl ClockWidget {
             };
         if let Ok(content) = std::fs::read_to_string(&conf_path) {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
+                if let Some(link) = val.get("link_system_power_save").and_then(|v| v.as_bool()) {
+                    self.link_system_power_save = link;
+                }
                 let obj = val.get("control_hub").or_else(|| val.get("clock"));
                 if let Some(c) = obj {
                     if let Some(edge) = c
@@ -1065,8 +1077,8 @@ impl ClockWidget {
                                 return true;
                             }
                             ClockBoxKind::Battery => {
-                                self.power_save = !self.power_save;
-                                let profile = if self.power_save {
+                                self.sys_power_save = !self.sys_power_save;
+                                let profile = if self.sys_power_save {
                                     "power-saver"
                                 } else {
                                     "balanced"
@@ -1080,7 +1092,25 @@ impl ClockWidget {
                                         ),
                                     ])
                                     .spawn();
-                                self.save_config();
+                                if self.link_system_power_save {
+                                    self.power_save = self.sys_power_save;
+                                    let ps_val = self.power_save;
+                                    let home = std::env::var("HOME").unwrap_or_default();
+                                    let cp = format!("{}/.config/liquid-glass/config.json", home);
+                                    let mut root = std::fs::read_to_string(&cp)
+                                        .ok()
+                                        .and_then(|c| {
+                                            serde_json::from_str::<serde_json::Value>(&c).ok()
+                                        })
+                                        .unwrap_or_else(|| serde_json::json!({}));
+                                    root["power_save"] = serde_json::json!(ps_val);
+                                    root["link_system_power_save"] =
+                                        serde_json::json!(self.link_system_power_save);
+                                    if let Ok(s) = serde_json::to_string_pretty(&root) {
+                                        let _ = std::fs::write(&cp, s);
+                                    }
+                                    let _ = std::fs::write("/tmp/atlantis.fifo", b"reload\n");
+                                }
                                 self.needs_redraw = true;
                                 return true;
                             }
@@ -2006,14 +2036,14 @@ impl ClockWidget {
                             self.sys_stats.bat_charging,
                             col_bp,
                         );
-                        let bat_sub = if self.power_save {
-                            "Power Save: ON"
+                        let bat_sub = if self.sys_power_save {
+                            "Sys Power Save: ON"
                         } else if self.sys_stats.bat_charging {
                             "AC · Power Save OFF"
                         } else {
-                            "Balanced · Tap Eco"
+                            "Balanced · Tap Saver"
                         };
-                        let eco_bg = if self.power_save {
+                        let eco_bg = if self.sys_power_save {
                             [52, 199, 89, (72.0 * eff_exp) as u8]
                         } else {
                             [

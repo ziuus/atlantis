@@ -2927,9 +2927,7 @@ impl IslandWidget {
             });
             let sock_path = format!("{}/hypr/{}/.socket.sock", xdg, his);
             let sent = UnixStream::connect(&sock_path)
-                .and_then(|mut s| {
-                    s.write_all(format!("dispatch workspace {}\n", ws_str).as_bytes())
-                })
+                .and_then(|mut s| s.write_all(format!("dispatch workspace {}", ws_str).as_bytes()))
                 .is_ok();
             if !sent {
                 let _ = Command::new("hyprctl")

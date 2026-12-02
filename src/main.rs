@@ -635,6 +635,9 @@ impl ShellApp {
                         r.set_power_save(ps);
                     }
                 }
+                if let Some(link) = val.get("link_system_power_save").and_then(|v| v.as_bool()) {
+                    self.clock.link_system_power_save = link;
+                }
                 if let Some(ab) = val.get("app_backdrop_solid").and_then(|v| v.as_bool()) {
                     self.clock.app_backdrop_solid = ab;
                     self.island.app_backdrop_solid = ab;
