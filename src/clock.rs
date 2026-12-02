@@ -268,12 +268,8 @@ impl ClockWidget {
             let pill_h = 40.min(self.height) as usize;
             let row_bytes = (self.width * 4) as usize;
             let sub_len = (pill_h * row_bytes).min(crop.len());
-            self.is_wallpaper_light = WallpaperManager::is_buffer_light_hysteresis(
-                &crop[..sub_len],
-                self.is_wallpaper_light,
-            );
-            self.cached_expanded_light =
-                WallpaperManager::is_buffer_light_hysteresis(crop, self.cached_expanded_light);
+            self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop[..sub_len]);
+            self.cached_expanded_light = WallpaperManager::is_buffer_light(crop);
         }
         let fallback = self.cached_expanded_light;
         let vis = self.visible_boxes();
@@ -1649,15 +1645,7 @@ impl ClockWidget {
                 let eff_exp = exp_alpha * box_alpha;
                 let eff_u8 = (255.0 * eff_exp) as u8;
 
-                // Per-tile cached local luminance (O(1) per frame, refreshed on wallpaper/layout changes).
-                let tile_light = if self.theme_mode == 0 {
-                    self.cached_tile_lights
-                        .get(slot)
-                        .copied()
-                        .unwrap_or(is_light)
-                } else {
-                    is_light
-                };
+                let tile_light = is_light;
                 let col_bp = if tile_light {
                     if self.pure_bw {
                         [0, 0, 0, eff_u8]
@@ -2956,19 +2944,8 @@ impl ClockWidget {
                         let tw_norm = cur_w / sw;
                         let th_norm = cur_h / sh;
 
-                        let tile_light_f32 = if theme_override == 0 {
-                            if cached_tile_lights
-                                .get(slot)
-                                .copied()
-                                .unwrap_or(is_light_f32 > 0.5)
-                            {
-                                1.0
-                            } else {
-                                0.0
-                            }
-                        } else {
-                            is_light_f32
-                        };
+                        let _ = (cached_tile_lights, theme_override);
+                        let tile_light_f32 = is_light_f32;
 
                         Some(
                             GlassSurface::new()

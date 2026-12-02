@@ -388,8 +388,7 @@ impl CenterHeroClock {
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
         let profile = WallpaperManager::sample_widget_zones(&crop, self.width, self.height);
-        self.is_wallpaper_light =
-            WallpaperManager::is_buffer_light_hysteresis(&crop, self.is_wallpaper_light);
+        self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop);
         self.zone_profile = Some(profile);
         if let Some(renderer) = &mut self.renderer {
             renderer.update_background(self.width, self.height, &crop);

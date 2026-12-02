@@ -474,8 +474,7 @@ impl TodoWidget {
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
-        self.is_wallpaper_light =
-            WallpaperManager::is_buffer_light_hysteresis(&crop, self.is_wallpaper_light);
+        self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop);
         if let Some(renderer) = &mut self.renderer {
             renderer.update_background(self.width, self.height, &crop);
         }

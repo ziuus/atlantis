@@ -366,13 +366,13 @@ impl LauncherWidget {
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
-        self.is_wallpaper_light =
-            WallpaperManager::is_buffer_light_hysteresis(&crop, self.is_wallpaper_light);
+        self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop);
         if let Some(r) = &mut self.renderer {
             r.update_background(self.width, self.height, &crop);
         }
         self.wallpaper_crop = Some(crop);
         self.refresh_light_cache();
+        self.last_static_key = 0;
         self.static_dirty = true;
         self.overlay_dirty = true;
         if self.is_open {
@@ -647,27 +647,18 @@ impl LauncherWidget {
     }
 
     fn search_light_cached(&self) -> bool {
-        if self.theme_mode == 0 {
-            self.cached_search_light
-        } else {
-            self.effective_is_light()
-        }
+        let _ = self.cached_search_light;
+        self.effective_is_light()
     }
 
     fn panel_light_cached(&self) -> bool {
-        if self.theme_mode == 0 {
-            self.cached_panel_light
-        } else {
-            self.effective_is_light()
-        }
+        let _ = self.cached_panel_light;
+        self.effective_is_light()
     }
 
     fn detail_light_cached(&self) -> bool {
-        if self.theme_mode == 0 {
-            self.cached_detail_light
-        } else {
-            self.effective_is_light()
-        }
+        let _ = self.cached_detail_light;
+        self.effective_is_light()
     }
 
     fn lens_palette(&self, lens_light: bool, alpha: f32) -> LensColors {

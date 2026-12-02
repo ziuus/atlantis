@@ -570,8 +570,7 @@ impl DockWidget {
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
-        self.is_wallpaper_light =
-            WallpaperManager::is_buffer_light_hysteresis(&crop, self.is_wallpaper_light);
+        self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop);
         if let Some(renderer) = &mut self.renderer {
             renderer.update_background(self.width, self.height, &crop);
         }
@@ -642,7 +641,7 @@ impl DockWidget {
             }
             if count > 0 {
                 let avg = (total_lum / count as f64) as f32;
-                return avg > 0.48;
+                return avg > 0.35;
             }
         }
         fallback_is_light
@@ -651,6 +650,7 @@ impl DockWidget {
     /// Sample wallpaper luminance locally around a given surface coordinate (e.g. icon center).
     /// Prevents icons over bright orange stripes from failing WCAG contrast when the average
     /// wallpaper brightness across the wide dock is dark.
+    #[allow(dead_code)]
     pub fn local_is_light(
         crop_opt: Option<&[u8]>,
         w: usize,
@@ -666,12 +666,12 @@ impl DockWidget {
     pub fn optical_shadow(is_light: bool, is_liquid: bool, alpha: f32) -> [u8; 4] {
         let base = if is_liquid {
             if is_light {
-                165.0
+                110.0
             } else {
-                210.0
+                175.0
             }
         } else if is_light {
-            48.0
+            40.0
         } else {
             95.0
         };
@@ -1074,19 +1074,9 @@ impl DockWidget {
             let item_cx = base_cx + push_x;
             let item_cy = base_cy + lift;
 
-            // Draw Icon with per-icon adaptive luminance (or uniform contrast on solid app backdrop)
-            let item_is_light = if eff_style < 0.5 {
-                is_light
-            } else {
-                Self::local_is_light(
-                    self.wallpaper_crop.as_deref(),
-                    self.width as usize,
-                    self.height as usize,
-                    item_cx,
-                    item_cy,
-                    is_light,
-                )
-            };
+            // Use unified dock contrast so all dock icons switch cleanly together
+            let _ = eff_style;
+            let item_is_light = is_light;
             let item_ink = if item_is_light {
                 if self.pure_bw {
                     [0, 0, 0, 255]
