@@ -2177,7 +2177,7 @@ fn main() {
             let target_frame_ms = if music_only_compact {
                 33u64 // 30fps for idle compact music wave
             } else {
-                16u64 // ~60fps smooth animation pacing
+                8u64 // ~120fps smooth animation pacing
             };
             if elapsed < Duration::from_millis(target_frame_ms) {
                 (target_frame_ms - elapsed.as_millis() as u64).max(1) as i32

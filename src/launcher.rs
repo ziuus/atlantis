@@ -266,9 +266,9 @@ impl LauncherWidget {
             open_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 420.0,
-                    damping: 35.0,
-                    mass: 0.72,
+                    stiffness: 200.0,
+                    damping: 28.0,
+                    mass: 1.0,
                     initial_velocity: 0.0,
                     epsilon: 0.002,
                 },
@@ -276,9 +276,9 @@ impl LauncherWidget {
             panel_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 420.0,
-                    damping: 35.0,
-                    mass: 0.72,
+                    stiffness: 200.0,
+                    damping: 28.0,
+                    mass: 1.0,
                     initial_velocity: 0.0,
                     epsilon: 0.002,
                 },

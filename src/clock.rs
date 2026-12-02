@@ -1140,28 +1140,48 @@ impl ClockWidget {
                             }
                             ClockBoxKind::Connectivity => {
                                 if (py - (tcy - 4.0)).abs() <= 16.0 {
-                                    let target = if self.sys_stats.wifi_enabled {
-                                        "off"
+                                    if px >= tcx + 22.0 {
+                                        let _ = Command::new("sh")
+                                            .args([
+                                                "-c",
+                                                "command -v nm-connection-editor >/dev/null && nm-connection-editor || foot -e nmtui",
+                                            ])
+                                            .spawn();
+                                        self.collapse();
                                     } else {
-                                        "on"
-                                    };
-                                    let _ = Command::new("nmcli")
-                                        .args(["radio", "wifi", target])
-                                        .spawn();
-                                    self.sys_stats.wifi_enabled = !self.sys_stats.wifi_enabled;
-                                    self.needs_redraw = true;
+                                        let target = if self.sys_stats.wifi_enabled {
+                                            "off"
+                                        } else {
+                                            "on"
+                                        };
+                                        let _ = Command::new("nmcli")
+                                            .args(["radio", "wifi", target])
+                                            .spawn();
+                                        self.sys_stats.wifi_enabled = !self.sys_stats.wifi_enabled;
+                                        self.needs_redraw = true;
+                                    }
                                     return true;
                                 } else if (py - (tcy + 32.0)).abs() <= 16.0 {
-                                    let target = if self.sys_stats.bt_enabled {
-                                        "off"
+                                    if px >= tcx + 22.0 {
+                                        let _ = Command::new("sh")
+                                            .args([
+                                                "-c",
+                                                "command -v blueman-manager >/dev/null && blueman-manager || foot -e bluetoothctl",
+                                            ])
+                                            .spawn();
+                                        self.collapse();
                                     } else {
-                                        "on"
-                                    };
-                                    let _ = Command::new("bluetoothctl")
-                                        .args(["power", target])
-                                        .spawn();
-                                    self.sys_stats.bt_enabled = !self.sys_stats.bt_enabled;
-                                    self.needs_redraw = true;
+                                        let target = if self.sys_stats.bt_enabled {
+                                            "off"
+                                        } else {
+                                            "on"
+                                        };
+                                        let _ = Command::new("bluetoothctl")
+                                            .args(["power", target])
+                                            .spawn();
+                                        self.sys_stats.bt_enabled = !self.sys_stats.bt_enabled;
+                                        self.needs_redraw = true;
+                                    }
                                     return true;
                                 }
                             }
@@ -1987,11 +2007,11 @@ impl ClockWidget {
                             col_bp,
                         );
                         let bat_sub = if self.power_save {
-                            "Eco Saver · On"
+                            "Power Save: ON"
                         } else if self.sys_stats.bat_charging {
-                            "AC Power · Eco Off"
+                            "AC · Power Save OFF"
                         } else {
-                            "Perf Mode · Tap Eco"
+                            "Balanced · Tap Eco"
                         };
                         let eco_bg = if self.power_save {
                             [52, 199, 89, (72.0 * eff_exp) as u8]
@@ -2461,7 +2481,7 @@ impl ClockWidget {
                             col_shadow,
                             FontWeight::SemiBold,
                         );
-                        for (py_c, lbl, on) in [
+                        for (py_c, lbl, act_lbl, on) in [
                             (
                                 tcy - 4.0,
                                 if self.sys_stats.wifi_enabled {
@@ -2469,15 +2489,17 @@ impl ClockWidget {
                                 } else {
                                     "Wi-Fi: Off"
                                 },
+                                "Net",
                                 self.sys_stats.wifi_enabled,
                             ),
                             (
                                 tcy + 32.0,
                                 if self.sys_stats.bt_enabled {
-                                    "Bluetooth: On"
+                                    "BT: On"
                                 } else {
-                                    "Bluetooth: Off"
+                                    "BT: Off"
                                 },
+                                "Pair",
                                 self.sys_stats.bt_enabled,
                             ),
                         ] {
@@ -2486,9 +2508,9 @@ impl ClockWidget {
                                 buf,
                                 self.width,
                                 self.height,
-                                tcx,
+                                tcx - 21.0,
                                 py_c,
-                                64.0,
+                                41.0,
                                 14.0,
                                 10.0,
                                 [
@@ -2503,10 +2525,33 @@ impl ClockWidget {
                                 self.width,
                                 self.height,
                                 lbl,
-                                tcx,
+                                tcx - 21.0,
                                 py_c,
-                                10.5,
+                                10.0,
                                 if on { col_bp } else { col_bsub },
+                                col_shadow,
+                                FontWeight::SemiBold,
+                            );
+                            UIFont::draw_rounded_rect_fill(
+                                buf,
+                                self.width,
+                                self.height,
+                                tcx + 43.0,
+                                py_c,
+                                20.0,
+                                14.0,
+                                10.0,
+                                [86, 178, 255, (44.0 * eff_exp) as u8],
+                            );
+                            self.font.draw_text_centered(
+                                buf,
+                                self.width,
+                                self.height,
+                                act_lbl,
+                                tcx + 43.0,
+                                py_c,
+                                9.5,
+                                col_bp,
                                 col_shadow,
                                 FontWeight::SemiBold,
                             );
