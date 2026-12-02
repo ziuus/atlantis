@@ -2917,7 +2917,7 @@ impl IslandWidget {
     }
 
     pub fn switch_workspace(ws: usize) {
-        use std::io::Write;
+        use std::io::{Read, Write};
         use std::os::unix::net::UnixStream;
         let ws_str = ws.to_string();
         if let Ok(his) = std::env::var("HYPRLAND_INSTANCE_SIGNATURE") {
@@ -2926,10 +2926,35 @@ impl IslandWidget {
                 format!("/run/user/{}", uid)
             });
             let sock_path = format!("{}/hypr/{}/.socket.sock", xdg, his);
-            let sent = UnixStream::connect(&sock_path)
-                .and_then(|mut s| s.write_all(format!("dispatch workspace {}", ws_str).as_bytes()))
-                .is_ok();
-            if !sent {
+            let is_hyprlua = std::env::var("HYPRLAND_CONFIG")
+                .map(|c| c.ends_with(".lua"))
+                .unwrap_or(false);
+            let primary = if is_hyprlua {
+                format!("dispatch hl.dsp.focus({{ workspace = {} }})", ws_str)
+            } else {
+                format!("dispatch workspace {}", ws_str)
+            };
+            let fallback = if is_hyprlua {
+                format!("dispatch workspace {}", ws_str)
+            } else {
+                format!("dispatch hl.dsp.focus({{ workspace = {} }})", ws_str)
+            };
+            let send_cmd = |cmd: &str| -> Option<String> {
+                let mut s = UnixStream::connect(&sock_path).ok()?;
+                let _ = s.set_read_timeout(Some(Duration::from_millis(120)));
+                s.write_all(cmd.as_bytes()).ok()?;
+                let mut buf = [0u8; 256];
+                let n = s.read(&mut buf).unwrap_or(0);
+                Some(String::from_utf8_lossy(&buf[..n]).to_string())
+            };
+            let ok = match send_cmd(&primary) {
+                Some(resp) if !resp.starts_with("error:") && !resp.starts_with("unknown") => true,
+                _ => matches!(
+                    send_cmd(&fallback),
+                    Some(resp) if !resp.starts_with("error:") && !resp.starts_with("unknown")
+                ),
+            };
+            if !ok {
                 let _ = Command::new("hyprctl")
                     .args(["dispatch", "workspace", &ws_str])
                     .spawn();
