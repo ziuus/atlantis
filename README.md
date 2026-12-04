@@ -13,6 +13,10 @@
 
 <br />
 
+<img src="assets/showcase-video.gif" alt="Atlantis Interactive Desktop Showcase" width="100%" />
+
+<br />
+
 | 2-Card Liquid Glass Launcher | Adaptive Solid Backdrop Above Apps |
 | :---: | :---: |
 | <img src="assets/launcher-glass.png" alt="Atlantis 2-Card Liquid Glass Launcher" width="460" /> | <img src="assets/launcher-solid.png" alt="Atlantis Adaptive Solid Backdrop" width="460" /> |
@@ -20,10 +24,6 @@
 <br />
 
 <img src="assets/desktop-showcase.png" alt="Atlantis Liquid Glass Desktop Showcase" width="100%" />
-
-<br />
-
-<img src="assets/showcase-video.gif" alt="Atlantis Interactive Desktop Showcase" width="100%" />
 
 <br />
 
