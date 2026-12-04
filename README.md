@@ -23,6 +23,10 @@
 
 <br />
 
+<img src="assets/showcase-video.gif" alt="Atlantis Interactive Desktop Showcase" width="100%" />
+
+<br />
+
 *Complete physical optical glass desktop suite with Snell refraction, Cauchy chromatic dispersion, tactile spring kinetics, and dynamic ambient lighting.*
 
 <br />
