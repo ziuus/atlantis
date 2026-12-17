@@ -624,7 +624,7 @@ impl CenterHeroClock {
                 self.height,
                 &date,
                 cx - width * 0.5,
-                cy - 77.0,
+                cy - 66.0,
                 size,
                 col_date,
                 col_date_shadow,
@@ -637,7 +637,7 @@ impl CenterHeroClock {
                 [self.width, self.height],
                 [cx, cy + 30.0],
                 &clock,
-                158.0,
+                128.0,
             );
             draw_glyph(
                 buf,
@@ -646,7 +646,7 @@ impl CenterHeroClock {
                 self.height,
                 ampm,
                 clock_right + 10.0,
-                cy + 99.0,
+                cy + 84.0,
                 13.0,
                 col_date,
                 col_date_shadow,
