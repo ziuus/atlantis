@@ -43,6 +43,12 @@ impl HasDisplayHandle for WaylandWindow {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct RippleWave {
+    pub started_at: Instant,
+    pub origin: [f32; 2],
+}
+
 /// Full-screen, click-through underwater optical ripple surface (`Layer::Overlay`).
 /// Stays completely transparent and zero-cost at idle (`render(&[])`).
 pub struct RippleOverlay {
@@ -54,8 +60,7 @@ pub struct RippleOverlay {
     pub width: u32,
     pub height: u32,
     pub active: bool,
-    pub started_at: Instant,
-    pub origin: [f32; 2],
+    pub waves: Vec<RippleWave>,
     pub needs_redraw: bool,
 }
 
@@ -100,8 +105,7 @@ impl RippleOverlay {
             width: 1920,
             height: 1080,
             active: false,
-            started_at: Instant::now(),
-            origin: [0.5, 0.5],
+            waves: Vec::new(),
             needs_redraw: false,
         }
     }
@@ -132,6 +136,7 @@ impl RippleOverlay {
         // Resizing discards the GPU snapshot. Clear any in-flight wave.
         self.needs_redraw |= self.active;
         self.active = false;
+        self.waves.clear();
         self.width = w;
         self.height = h;
         if let Some(renderer) = &mut self.renderer {
@@ -154,7 +159,7 @@ impl RippleOverlay {
         fallback_bg: Option<&[u8]>,
         fb_size: (u32, u32),
     ) {
-        self.origin = origin_norm.unwrap_or_else(|| {
+        let origin = origin_norm.unwrap_or_else(|| {
             if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
                 [
                     (cx as f32 / self.width.max(1) as f32).clamp(0.05, 0.95),
@@ -180,8 +185,16 @@ impl RippleOverlay {
             renderer.update_background(self.width, self.height, &bg);
         }
 
+        self.waves
+            .retain(|w| w.started_at.elapsed().as_secs_f32() < RIPPLE_DURATION_SECS);
+        if self.waves.len() >= 6 {
+            self.waves.remove(0);
+        }
+        self.waves.push(RippleWave {
+            started_at: Instant::now(),
+            origin,
+        });
         self.active = true;
-        self.started_at = Instant::now();
         self.needs_redraw = true;
     }
 
@@ -189,7 +202,9 @@ impl RippleOverlay {
         if !self.active {
             return false;
         }
-        if self.started_at.elapsed().as_secs_f32() >= RIPPLE_DURATION_SECS {
+        self.waves
+            .retain(|w| w.started_at.elapsed().as_secs_f32() < RIPPLE_DURATION_SECS);
+        if self.waves.is_empty() {
             self.active = false;
             self.needs_redraw = true;
             return true;
@@ -202,38 +217,40 @@ impl RippleOverlay {
             return false;
         };
 
-        if !self.active {
-            let _ = renderer.render(&[]);
-            self.needs_redraw = false;
-            return false;
-        }
-
-        let age = self.started_at.elapsed().as_secs_f32();
-        if age >= RIPPLE_DURATION_SECS {
+        self.waves
+            .retain(|w| w.started_at.elapsed().as_secs_f32() < RIPPLE_DURATION_SECS);
+        if !self.active || self.waves.is_empty() {
             self.active = false;
-            self.needs_redraw = false;
             let _ = renderer.render(&[]);
+            self.needs_redraw = false;
             return false;
         }
 
-        let fade = 1.0 - ((age - 1.05).max(0.0) / 0.50).clamp(0.0, 1.0);
-        let wave = GlassSurface::new()
-            .material(Material::LiquidGlass)
-            .shape(Shape::RoundedRectangle { radius: 0.0 })
-            .bounds(0.0, 0.0, 1.0, 1.0)
-            .curvature(0.0)
-            .bevel(12.0)
-            .refraction(32.5)
-            .dispersion(0.145)
-            .blur(0.0)
-            .specular(1.30)
-            .fresnel(0.65)
-            .style_mode(2.0)
-            .tint(age, fade, 1.0, 0.0)
-            .element_type(29.0)
-            .pointer_pos(self.origin[0], self.origin[1]);
+        let surfaces: Vec<GlassSurface> = self
+            .waves
+            .iter()
+            .map(|w| {
+                let age = w.started_at.elapsed().as_secs_f32();
+                let fade = 1.0 - ((age - 1.05).max(0.0) / 0.50).clamp(0.0, 1.0);
+                GlassSurface::new()
+                    .material(Material::LiquidGlass)
+                    .shape(Shape::RoundedRectangle { radius: 0.0 })
+                    .bounds(0.0, 0.0, 1.0, 1.0)
+                    .curvature(0.0)
+                    .bevel(12.0)
+                    .refraction(32.5)
+                    .dispersion(0.145)
+                    .blur(0.0)
+                    .specular(1.30)
+                    .fresnel(0.65)
+                    .style_mode(2.0)
+                    .tint(age, fade, 1.0, 0.0)
+                    .element_type(29.0)
+                    .pointer_pos(w.origin[0], w.origin[1])
+            })
+            .collect();
 
-        let _ = renderer.render(&[wave]);
+        let _ = renderer.render(&surfaces);
         self.needs_redraw = false;
         true
     }
