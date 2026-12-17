@@ -1451,7 +1451,7 @@ impl LauncherWidget {
         let det_hw = (dw * 0.5 + 11.0).max(32.0);
         let det_cx = mode_cx - mode_hw - 6.0 - det_hw;
 
-        let desc_lbl = "Subtitles";
+        let desc_lbl = "Desc";
         let dsw = self.font.measure_text(desc_lbl, 10.5, FontWeight::Medium);
         let desc_hw = (dsw * 0.5 + 10.0).max(25.0);
         let desc_cx = det_cx - det_hw - 6.0 - desc_hw;
@@ -2080,13 +2080,13 @@ impl LauncherWidget {
             let start = self.scroll_offset + 1;
             let end = (self.scroll_offset + MAX_VISIBLE_ROWS).min(self.filtered.len());
             format!(
-                "Enter Open  ·  Ctrl+D Details  ·  Ctrl+E Subtitles  ·  {}-{} / {}",
+                "Enter Open  ·  Ctrl+D Details  ·  Ctrl+E Desc  ·  {}-{} / {}",
                 start,
                 end,
                 self.filtered.len()
             )
         } else {
-            "Enter Open  ·  Ctrl+D Details  ·  Ctrl+E Subtitles  ·  Esc Close".to_string()
+            "Enter Open  ·  Ctrl+D Details  ·  Ctrl+E Desc  ·  Esc Close".to_string()
         };
         self.font.draw_text_centered(
             &mut buf,
