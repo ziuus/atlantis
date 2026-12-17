@@ -1536,7 +1536,7 @@ impl TodoWidget {
             14.5,
             tab1_col,
             [0, 0, 0, 0],
-            FontWeight::SemiBold,
+            FontWeight::Medium,
         );
 
         let agenda_label = "Agenda";
@@ -1559,7 +1559,7 @@ impl TodoWidget {
             14.5,
             tab2_col,
             [0, 0, 0, 0],
-            FontWeight::SemiBold,
+            FontWeight::Medium,
         );
 
         if tasks_offset_x > -(content_w as f32) + 2.0 {
@@ -1639,7 +1639,7 @@ impl TodoWidget {
                 14.0,
                 f0_col,
                 [0, 0, 0, 0],
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
             self.font.draw_text_centered(
                 buf,
@@ -1651,7 +1651,7 @@ impl TodoWidget {
                 14.0,
                 f1_col,
                 [0, 0, 0, 0],
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
             self.font.draw_text_centered(
                 buf,
@@ -1663,7 +1663,7 @@ impl TodoWidget {
                 14.0,
                 f2_col,
                 [0, 0, 0, 0],
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
 
             // 3. Task Rows (cy = 122.5 + row_idx * 44.0)
@@ -1684,7 +1684,7 @@ impl TodoWidget {
                     14.5,
                     col_dimmed,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
             }
             for (row_idx, &actual_idx) in visible_indices.iter().enumerate().take(6) {
@@ -1695,7 +1695,7 @@ impl TodoWidget {
                 // Regional luminance adaptation: sample the actual text's bounding box width
                 let text_w = (self
                     .font
-                    .measure_text(&task.text, 15.5, FontWeight::SemiBold)
+                    .measure_text(&task.text, 15.5, FontWeight::Regular)
                     as u32)
                     .clamp(40, 240);
                 let (_mean_lum, _spread, _) = if let Some(crop) = &self.wallpaper_crop {
@@ -1731,9 +1731,9 @@ impl TodoWidget {
                 };
 
                 let (text_col, weight) = if task.done {
-                    (row_dimmed, FontWeight::SemiBold)
+                    (row_dimmed, FontWeight::Regular)
                 } else {
-                    (row_primary, FontWeight::SemiBold)
+                    (row_primary, FontWeight::Regular)
                 };
 
                 // Slide-to-Delete: Pure optical translucent liquid glass
@@ -1781,7 +1781,7 @@ impl TodoWidget {
                         11.5,
                         [255, 235, 240, 220],
                         [0, 0, 0, 0],
-                        FontWeight::SemiBold,
+                        FontWeight::Medium,
                     );
 
                     // Top: Translucent sliding liquid glass row
@@ -2033,7 +2033,7 @@ impl TodoWidget {
                     14.5,
                     input_col,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
 
                 // Blinking cursor
@@ -2067,7 +2067,7 @@ impl TodoWidget {
                     12.0,
                     add_dimmed,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
             } else {
                 self.font.draw_text_centered_y(
@@ -2080,7 +2080,7 @@ impl TodoWidget {
                     14.5,
                     add_secondary,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
 
                 // Dedicated '+' action button pill on right sharing input bar's ink
@@ -2109,7 +2109,7 @@ impl TodoWidget {
                     16.0,
                     add_primary,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
             }
         }
@@ -2129,7 +2129,7 @@ impl TodoWidget {
                     14.5,
                     col_dimmed,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
                 self.font.draw_text_centered(
                     buf,
@@ -2141,7 +2141,7 @@ impl TodoWidget {
                     11.5,
                     col_secondary,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
             } else {
                 for (idx, item) in self.events.iter().enumerate().take(6) {
@@ -2179,7 +2179,7 @@ impl TodoWidget {
                         11.0,
                         col_secondary,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Medium,
                     );
 
                     // Title (starts at x = 108.0)
@@ -2199,7 +2199,7 @@ impl TodoWidget {
                         13.5,
                         col_primary,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Medium,
                     );
 
                     // Tag (cx = 304.0)
@@ -2214,7 +2214,7 @@ impl TodoWidget {
                         10.0,
                         col_dimmed,
                         col_shadow,
-                        FontWeight::SemiBold,
+                        FontWeight::Medium,
                     );
                 }
             }
@@ -2242,7 +2242,7 @@ impl TodoWidget {
                     12.0,
                     input_col,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
 
                 let elapsed_ms = self.cal_edit_start_time.elapsed().as_millis();
@@ -2274,7 +2274,7 @@ impl TodoWidget {
                     11.5,
                     col_primary,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
             } else {
                 let btn_bg = if is_light {
@@ -2313,7 +2313,7 @@ impl TodoWidget {
                     11.5,
                     col_primary,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
 
                 // 2. Events status count (cx = 175.0)
@@ -2328,7 +2328,7 @@ impl TodoWidget {
                     12.0,
                     col_secondary,
                     col_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
 
                 // 3. Settings button pill with Lucide Settings gear icon (cx = 308.0)
@@ -2541,15 +2541,13 @@ impl TodoWidget {
                 14.0,
                 ink_col,
                 shadow_col,
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
 
             // Count pending tasks
             let pending = self.todos.tasks.iter().filter(|tk| !tk.done).count();
             let badge_str = format!("{}", pending);
-            let badge_w = self
-                .font
-                .measure_text(&badge_str, 12.5, FontWeight::SemiBold);
+            let badge_w = self.font.measure_text(&badge_str, 12.5, FontWeight::Medium);
             let badge_cx = cx + 32.0;
             let badge_bg = if is_light {
                 [0, 0, 0, (18.0 * comp_alpha) as u8]
@@ -2570,7 +2568,7 @@ impl TodoWidget {
             let badge_text_x = badge_cx - badge_w * 0.5;
             let badge_baseline =
                 self.font
-                    .vertical_center_baseline(pill_cy, 12.5, FontWeight::SemiBold);
+                    .vertical_center_baseline(pill_cy, 12.5, FontWeight::Medium);
             self.font.draw_text_with_shadow(
                 &mut overlay_buf,
                 self.width,
@@ -2581,7 +2579,7 @@ impl TodoWidget {
                 12.5,
                 ink_col,
                 shadow_col,
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
         }
         if needs_overlay_upload {

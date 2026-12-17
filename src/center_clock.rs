@@ -466,11 +466,6 @@ impl CenterHeroClock {
         } else {
             ([255, 255, 255, 255], [0, 0, 0, 0], None)
         };
-        let (col_ampm, col_ampm_shadow, col_ampm_halo) = if effective_light {
-            ([0, 0, 0, 255], [0, 0, 0, 0], None)
-        } else {
-            ([255, 255, 255, 255], [0, 0, 0, 0], None)
-        };
         let _ = &self.zone_profile;
 
         let now = Local::now();
@@ -588,9 +583,9 @@ impl CenterHeroClock {
                 }
             }
         } else {
-            let date = now.format("%a, %b %-d").to_string();
-            let size = 22.0;
-            let width = self.font.measure_text(&date, size, FontWeight::SemiBold);
+            let date = format!("{}  ·  {}", now.format("%a, %b %-d"), ampm);
+            let size = 18.0;
+            let width = self.font.measure_text(&date, size, FontWeight::Medium);
             draw_glyph(
                 buf,
                 &self.font,
@@ -598,37 +593,20 @@ impl CenterHeroClock {
                 self.height,
                 &date,
                 cx - width * 0.5,
-                cy - 52.0,
+                cy - 77.0,
                 size,
                 col_date,
                 col_date_shadow,
                 col_date_halo,
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
-
             let clock = format!("{}:{:02}", hour_12, now.minute());
-            let right = self.font.draw_lens_text(
+            self.font.draw_lens_text(
                 buf,
                 [self.width, self.height],
-                [cx, cy + 50.0],
+                [cx, cy + 30.0],
                 &clock,
-                132.0,
-            );
-            let ampm_x = right + 5.0;
-            let ampm_cy = cy + 107.0;
-            draw_glyph(
-                buf,
-                &self.font,
-                self.width,
-                self.height,
-                ampm,
-                ampm_x,
-                ampm_cy,
-                14.0,
-                col_ampm,
-                col_ampm_shadow,
-                col_ampm_halo,
-                FontWeight::SemiBold,
+                158.0,
             );
         }
     }

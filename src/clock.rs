@@ -1508,7 +1508,7 @@ impl ClockWidget {
             let ram_size = 11.0f32;
             let ram_w = self
                 .font
-                .measure_text(&ram_str, ram_size, FontWeight::SemiBold);
+                .measure_text(&ram_str, ram_size, FontWeight::Medium);
             let r_icon_w = 11.0f32;
             let r_gap = 4.0f32;
             let col0_w = r_icon_w + r_gap + ram_w;
@@ -1531,7 +1531,7 @@ impl ClockWidget {
                 ram_size,
                 ink_col,
                 col_shadow,
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
 
             // ── Col 1: CPU % (Micro Icon + Value on same baseline) ──
@@ -1539,7 +1539,7 @@ impl ClockWidget {
             let cpu_size = 11.0f32;
             let cpu_w = self
                 .font
-                .measure_text(&cpu_str, cpu_size, FontWeight::SemiBold);
+                .measure_text(&cpu_str, cpu_size, FontWeight::Medium);
             let icon_w = 11.0f32;
             let gap = 4.0f32;
             let col1_w = icon_w + gap + cpu_w;
@@ -1558,7 +1558,7 @@ impl ClockWidget {
                 cpu_size,
                 ink_col,
                 col_shadow,
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
 
             // ── Col 2: Battery (Micro Icon + Value on same baseline) ──
@@ -1567,7 +1567,7 @@ impl ClockWidget {
             let bat_size = 11.0f32;
             let bat_w = self
                 .font
-                .measure_text(&bat_str, bat_size, FontWeight::SemiBold);
+                .measure_text(&bat_str, bat_size, FontWeight::Medium);
             let bat_icon_w = 13.0f32;
             let col2_w = bat_icon_w + gap + bat_w;
             let col2_start_x = (cx + 62.0) - col2_w * 0.5;
@@ -1594,7 +1594,7 @@ impl ClockWidget {
                 bat_size,
                 ink_col,
                 col_shadow,
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
         }
 
@@ -1734,7 +1734,7 @@ impl ClockWidget {
                             9.5,
                             col_bsub,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let up_s = format!(
                             "{}h{}m",
@@ -1750,7 +1750,7 @@ impl ClockWidget {
                             9.0,
                             col_bsub,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let day_num = now.format("%d").to_string();
                         self.font.draw_text_centered_y(
@@ -1763,7 +1763,7 @@ impl ClockWidget {
                             32.0,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let chip_alpha = if tile_light { 20.0 } else { 9.0 };
                         UIFont::draw_rounded_rect_fill(
@@ -1792,7 +1792,7 @@ impl ClockWidget {
                             9.5,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         // Interactive Workspace Switcher (1..=5)
                         let active_ws = crate::island::IslandWidget::query_active_workspace()
@@ -1841,7 +1841,7 @@ impl ClockWidget {
                                 10.0,
                                 ws_fg,
                                 ws_sh,
-                                FontWeight::SemiBold,
+                                FontWeight::Medium,
                             );
                         }
                     }
@@ -1856,7 +1856,7 @@ impl ClockWidget {
                             9.5,
                             col_bsub,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         UIFont::draw_rounded_rect_fill(
                             buf,
@@ -1884,7 +1884,7 @@ impl ClockWidget {
                             8.5,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let cpu_val = format!("{}%", self.sys_stats.cpu_pct);
                         self.font.draw_text_centered_y(
@@ -1897,7 +1897,7 @@ impl ClockWidget {
                             30.0,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         UIFont::draw_rounded_rect_fill(
                             buf,
@@ -1937,7 +1937,7 @@ impl ClockWidget {
                             10.0,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let rail_y = tcy + 38.0;
                         let rail_w = 128.0;
@@ -1988,7 +1988,7 @@ impl ClockWidget {
                             10.0,
                             col_bsub,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let bat_val = format!("{}%", self.sys_stats.bat_pct);
                         self.font.draw_text_centered_y(
@@ -2001,7 +2001,7 @@ impl ClockWidget {
                             30.0,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         UIFont::draw_rounded_rect_fill(
                             buf,
@@ -2067,7 +2067,7 @@ impl ClockWidget {
                             9.0,
                             if self.power_save { col_bp } else { col_bsub },
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let streak_y_lbl = tcy + 30.0;
                         let streak_y_dot = tcy + 44.0;
@@ -2076,7 +2076,7 @@ impl ClockWidget {
                         let dot_start_x = tcx - 54.0;
                         for (di, lbl) in day_labels.iter().enumerate() {
                             let dx = dot_start_x + (di as f32) * 18.0;
-                            let lw = self.font.measure_text(lbl, 8.5, FontWeight::SemiBold);
+                            let lw = self.font.measure_text(lbl, 8.5, FontWeight::Medium);
                             self.font.draw_text_centered_y(
                                 buf,
                                 self.width,
@@ -2087,7 +2087,7 @@ impl ClockWidget {
                                 8.5,
                                 if di == today_idx { col_bp } else { col_bsub },
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Medium,
                             );
                             if di < today_idx {
                                 UIFont::draw_rounded_rect_fill(
@@ -2165,7 +2165,7 @@ impl ClockWidget {
                             10.0,
                             col_bsub,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let action_btns = [
                             (tcx - 38.0, tcy - 26.0, 0),
@@ -2327,7 +2327,7 @@ impl ClockWidget {
                                 9.5,
                                 [255, 110, 100, eff_u8],
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Medium,
                             );
                         }
                     }
@@ -2342,7 +2342,7 @@ impl ClockWidget {
                             10.0,
                             col_bsub,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let vol_s = if self.sys_stats.vol_muted {
                             "Muted".to_string()
@@ -2359,7 +2359,7 @@ impl ClockWidget {
                             28.0,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let pills = [
                             (tcx - 42.0, "-5%"),
@@ -2401,7 +2401,7 @@ impl ClockWidget {
                                 9.5,
                                 col_bp,
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Medium,
                             );
                         }
                     }
@@ -2416,7 +2416,7 @@ impl ClockWidget {
                             10.0,
                             col_bsub,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let br_s = format!("{}%", self.sys_stats.brightness_pct);
                         self.font.draw_text_centered_y(
@@ -2429,7 +2429,7 @@ impl ClockWidget {
                             28.0,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let disk_s = format!("Disk {}%", self.sys_stats.disk_pct);
                         UIFont::draw_rounded_rect_fill(
@@ -2458,7 +2458,7 @@ impl ClockWidget {
                             9.5,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         for (px_c, lbl) in [(tcx - 36.0, "Dim -10%"), (tcx + 36.0, "Bright +10%")] {
                             UIFont::draw_rounded_rect_fill(
@@ -2487,7 +2487,7 @@ impl ClockWidget {
                                 9.0,
                                 col_bp,
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Medium,
                             );
                         }
                     }
@@ -2502,7 +2502,7 @@ impl ClockWidget {
                             10.0,
                             col_bsub,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         for (py_c, lbl, act_lbl, on) in [
                             (
@@ -2553,7 +2553,7 @@ impl ClockWidget {
                                 10.0,
                                 if on { col_bp } else { col_bsub },
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Medium,
                             );
                             UIFont::draw_rounded_rect_fill(
                                 buf,
@@ -2576,7 +2576,7 @@ impl ClockWidget {
                                 9.5,
                                 col_bp,
                                 col_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Medium,
                             );
                         }
                     }
@@ -2591,7 +2591,7 @@ impl ClockWidget {
                             9.5,
                             col_bsub,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         UIFont::draw_rounded_rect_fill(
                             buf,
@@ -2614,7 +2614,7 @@ impl ClockWidget {
                             8.5,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         for (idx, (bx, by, lbl)) in [
                             (tcx - 34.0, tcy - 4.0, "Shot"),
@@ -2686,7 +2686,7 @@ impl ClockWidget {
                                     9.5,
                                     [255, 255, 255, eff_u8],
                                     col_shadow,
-                                    FontWeight::SemiBold,
+                                    FontWeight::Medium,
                                 );
                             } else {
                                 UIFont::draw_rounded_rect_fill(
@@ -2715,7 +2715,7 @@ impl ClockWidget {
                                     10.0,
                                     col_bp,
                                     col_shadow,
-                                    FontWeight::SemiBold,
+                                    FontWeight::Medium,
                                 );
                             }
                         }
@@ -2755,7 +2755,7 @@ impl ClockWidget {
                             9.0,
                             col_bp,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                     }
                 }
@@ -2796,7 +2796,7 @@ impl ClockWidget {
                     10.5,
                     footer_ink,
                     footer_shadow,
-                    FontWeight::SemiBold,
+                    FontWeight::Medium,
                 );
             }
             let cust_lbl = if self.customizing {
@@ -2814,7 +2814,7 @@ impl ClockWidget {
                 10.5,
                 footer_ink,
                 footer_shadow,
-                FontWeight::SemiBold,
+                FontWeight::Medium,
             );
         }
     }
