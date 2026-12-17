@@ -1828,11 +1828,11 @@ impl LauncherWidget {
         let p = self.search_pills(&l);
 
         let q_weight = FontWeight::SemiBold;
-        let q_size = if self.query.is_empty() { 14.5 } else { 15.0 };
+        let q_size = 16.0;
         let q_start = l.search_x + 52.0;
         let max_q_w = (p.desc_cx - p.desc_hw - 12.0 - q_start).max(120.0);
         let display_q = if self.query.is_empty() {
-            "Search apps, > commands, = math...".to_string()
+            "Search apps, > commands, = math".to_string()
         } else {
             self.truncate_text(&self.query, max_q_w, q_size, q_weight)
         };
@@ -1863,7 +1863,7 @@ impl LauncherWidget {
             );
         }
 
-        UIFont::draw_rounded_rect_stroke(
+        UIFont::draw_rounded_rect_fill(
             &mut buf,
             self.width,
             self.height,
@@ -1872,8 +1872,11 @@ impl LauncherWidget {
             p.desc_hw,
             13.0,
             13.0,
-            if self.show_descriptions { 1.4 } else { 1.0 },
-            if self.show_descriptions { s_acc } else { s_rim },
+            if self.show_descriptions {
+                [s_ink[0], s_ink[1], s_ink[2], (s_ink[3] as f32 * 0.12) as u8]
+            } else {
+                s_rim
+            },
         );
         self.font.draw_text_centered(
             &mut buf,
@@ -1888,7 +1891,7 @@ impl LauncherWidget {
             FontWeight::SemiBold,
         );
 
-        UIFont::draw_rounded_rect_stroke(
+        UIFont::draw_rounded_rect_fill(
             &mut buf,
             self.width,
             self.height,
@@ -1897,8 +1900,11 @@ impl LauncherWidget {
             p.det_hw,
             13.0,
             13.0,
-            if self.show_details { 1.4 } else { 1.0 },
-            if self.show_details { s_acc } else { s_rim },
+            if self.show_details {
+                [s_ink[0], s_ink[1], s_ink[2], (s_ink[3] as f32 * 0.12) as u8]
+            } else {
+                s_rim
+            },
         );
         self.font.draw_text_centered(
             &mut buf,
@@ -2017,15 +2023,15 @@ impl LauncherWidget {
                         let avail_w = (l.list_w - 76.0 - right_reserve).max(120.0);
                         if self.show_descriptions && !app.comment.is_empty() {
                             let title =
-                                self.truncate_text(&app.name, avail_w, 13.5, FontWeight::SemiBold);
+                                self.truncate_text(&app.name, avail_w, 15.0, FontWeight::SemiBold);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
                                 self.height,
                                 &title,
                                 l.list_x + 74.0,
-                                ry - 8.0,
-                                13.5,
+                                ry - 9.0,
+                                15.0,
                                 ink,
                                 shadow,
                                 FontWeight::SemiBold,
@@ -2033,7 +2039,7 @@ impl LauncherWidget {
                             let desc = self.truncate_text(
                                 &app.comment,
                                 avail_w,
-                                10.5,
+                                12.0,
                                 FontWeight::SemiBold,
                             );
                             self.font.draw_text_centered_y(
@@ -2042,8 +2048,8 @@ impl LauncherWidget {
                                 self.height,
                                 &desc,
                                 l.list_x + 74.0,
-                                ry + 9.0,
-                                10.5,
+                                ry + 10.0,
+                                12.0,
                                 dim,
                                 shadow,
                                 FontWeight::SemiBold,
@@ -2074,13 +2080,13 @@ impl LauncherWidget {
             let start = self.scroll_offset + 1;
             let end = (self.scroll_offset + MAX_VISIBLE_ROWS).min(self.filtered.len());
             format!(
-                "↑↓ Move  ·  ↵ Open  ·  Ctrl+D Details  ·  Ctrl+E Desc  ·  {}-{} / {}",
+                "Enter Open  ·  Ctrl+D Details  ·  Ctrl+E Desc  ·  {}-{} / {}",
                 start,
                 end,
                 self.filtered.len()
             )
         } else {
-            "↑↓ Move  ·  ↵ Open  ·  Ctrl+D Details  ·  Ctrl+E Desc  ·  Esc Close".to_string()
+            "Enter Open  ·  Ctrl+D Details  ·  Ctrl+E Desc  ·  Esc Close".to_string()
         };
         self.font.draw_text_centered(
             &mut buf,
@@ -2173,7 +2179,7 @@ impl LauncherWidget {
                             &mut buf,
                             self.width,
                             self.height,
-                            "Copy  ↵",
+                            "Copy",
                             d_cx,
                             l.detail_y + 306.0 + slide_y,
                             14.0,
@@ -2300,11 +2306,7 @@ impl LauncherWidget {
                             1.3,
                             d_rim,
                         );
-                        let cta = if app.is_action {
-                            "Run  ↵"
-                        } else {
-                            "Open  ↵"
-                        };
+                        let cta = if app.is_action { "Run" } else { "Open" };
                         self.font.draw_text_centered(
                             &mut buf,
                             self.width,
@@ -2427,12 +2429,12 @@ impl LauncherWidget {
             if !self.show_details {
                 if let Some(item) = self.filtered.get(self.selected_idx) {
                     let cta = match item {
-                        SearchResult::Calc { .. } => "Copy  ↵",
+                        SearchResult::Calc { .. } => "Copy",
                         SearchResult::App(app) => {
                             if app.is_action {
-                                "Run  ↵"
+                                "Run"
                             } else {
-                                "Open  ↵"
+                                "Open"
                             }
                         }
                     };

@@ -588,89 +588,34 @@ impl CenterHeroClock {
                 }
             }
         } else {
-            // Day & Date with Liquid Glass Time Numerals underneath
-            let day_tracking = 3.0f32;
-            let day_size = 28.0f32;
-            let day_chars: Vec<char> = wday_full.chars().collect();
-            let mut total_day_w = 0.0f32;
-            for (i, &ch) in day_chars.iter().enumerate() {
-                let s = ch.to_string();
-                total_day_w += self.font.measure_text(&s, day_size, FontWeight::SemiBold);
-                if i < day_chars.len() - 1 {
-                    total_day_w += day_tracking;
-                }
-            }
-            let mut cur_day_x = cx - total_day_w * 0.5;
-            let day_cy = cy - 78.0;
-            for (i, &ch) in day_chars.iter().enumerate() {
-                let s = ch.to_string();
-                let ch_w = self.font.measure_text(&s, day_size, FontWeight::SemiBold);
-                draw_glyph(
-                    buf,
-                    &self.font,
-                    self.width,
-                    self.height,
-                    &s,
-                    cur_day_x,
-                    day_cy,
-                    day_size,
-                    col_day,
-                    col_day_shadow,
-                    col_day_halo,
-                    FontWeight::SemiBold,
-                );
-                cur_day_x += ch_w;
-                if i < day_chars.len() - 1 {
-                    cur_day_x += day_tracking;
-                }
-            }
-
-            let date_tracking = 2.0f32;
-            let date_size = 16.0f32;
-            let mut total_date_w = 0.0f32;
-            let date_chars: Vec<char> = date_full.chars().collect();
-            for (i, &ch) in date_chars.iter().enumerate() {
-                let s = ch.to_string();
-                total_date_w += self.font.measure_text(&s, date_size, FontWeight::SemiBold);
-                if i < date_chars.len() - 1 {
-                    total_date_w += date_tracking;
-                }
-            }
-            let mut cur_date_x = cx - total_date_w * 0.5;
-            let date_cy = cy - 47.0;
-            for (i, &ch) in date_chars.iter().enumerate() {
-                let s = ch.to_string();
-                let ch_w = self.font.measure_text(&s, date_size, FontWeight::SemiBold);
-                draw_glyph(
-                    buf,
-                    &self.font,
-                    self.width,
-                    self.height,
-                    &s,
-                    cur_date_x,
-                    date_cy,
-                    date_size,
-                    col_date,
-                    col_date_shadow,
-                    col_date_halo,
-                    FontWeight::SemiBold,
-                );
-                cur_date_x += ch_w;
-                if i < date_chars.len() - 1 {
-                    cur_date_x += date_tracking;
-                }
-            }
+            let date = now.format("%a, %b %-d").to_string();
+            let size = 24.0;
+            let width = self.font.measure_text(&date, size, FontWeight::SemiBold);
+            draw_glyph(
+                buf,
+                &self.font,
+                self.width,
+                self.height,
+                &date,
+                cx - width * 0.5,
+                cy - 52.0,
+                size,
+                col_date,
+                col_date_shadow,
+                col_date_halo,
+                FontWeight::SemiBold,
+            );
 
             // AM/PM Crystalline Badge snuggly aligned with proportional optical digits
             let get_dig_bounds = |d: u32| -> (f32, f32) {
                 if d == 1 {
                     (-1.3, 1.3)
                 } else {
-                    (-2.4, 2.4)
+                    (-2.5, 2.5)
                 }
             };
             let scale = 12.0f32;
-            let cyl_r = 11.0f32;
+            let cyl_r = 8.5f32; // CLOCK_STROKE_RADIUS in glass.wgsl
             let gap = 10.0f32;
             let gap_col = 14.0f32;
             let col_r = 8.0f32;
