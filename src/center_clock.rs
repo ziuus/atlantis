@@ -583,7 +583,7 @@ impl CenterHeroClock {
                 }
             }
         } else {
-            let date = format!("{}  ·  {}", now.format("%a, %b %-d"), ampm);
+            let date = now.format("%a, %b %-d").to_string();
             let size = 18.0;
             let width = self.font.measure_text(&date, size, FontWeight::Medium);
             draw_glyph(
@@ -601,12 +601,26 @@ impl CenterHeroClock {
                 FontWeight::Medium,
             );
             let clock = format!("{}:{:02}", hour_12, now.minute());
-            self.font.draw_lens_text(
+            let clock_right = self.font.draw_lens_text(
                 buf,
                 [self.width, self.height],
                 [cx, cy + 30.0],
                 &clock,
                 158.0,
+            );
+            draw_glyph(
+                buf,
+                &self.font,
+                self.width,
+                self.height,
+                ampm,
+                clock_right + 10.0,
+                cy + 99.0,
+                13.0,
+                col_date,
+                col_date_shadow,
+                col_date_halo,
+                FontWeight::Medium,
             );
         }
     }
