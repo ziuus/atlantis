@@ -2086,11 +2086,12 @@ fn main() {
         {
             33
         } else {
-            16
+            8
         };
         let frame_interval = Duration::from_millis(frame_ms);
         let draw_start = Instant::now();
-        let can_draw = minute_changed || draw_start.duration_since(last_draw) >= frame_interval;
+        let can_draw =
+            minute_changed || any_active || draw_start.duration_since(last_draw) >= frame_interval;
         if !can_draw {
             // Keep the final frame pending even if physics settles before it is drawn.
             app.island.needs_redraw |= island_active;

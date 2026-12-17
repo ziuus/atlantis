@@ -1350,9 +1350,6 @@ impl ClockWidget {
             }
             return false;
         }
-        // The overlay uses clamped progress. Spring overshoot changes no pixels.
-        let overlay_step = |value: f32| (value.clamp(0.0, 1.0) * 40.0).round() as i32;
-        let previous_size = overlay_step(self.size_spring.value);
         let was_moving = !self.size_spring.is_at_rest()
             || !self.page_spring.is_at_rest()
             || !self.more_spring.is_at_rest()
@@ -1423,12 +1420,7 @@ impl ClockWidget {
             || self.power_held.is_some()
             || self.power_hold_progress > 0.001;
         if was_moving || still_active {
-            self.overlay_dirty |= previous_size != overlay_step(self.size_spring.value)
-                || !self.page_spring.is_at_rest()
-                || !self.more_spring.is_at_rest()
-                || self.power_held.is_some()
-                || self.power_hold_progress > 0.001
-                || !still_active;
+            self.overlay_dirty = true;
             self.needs_redraw |= !still_active;
         }
         still_active
