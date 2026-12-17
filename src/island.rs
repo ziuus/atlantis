@@ -3062,7 +3062,7 @@ impl IslandWidget {
 
         if let Ok(mut lock) = CURSOR_CACHE.lock() {
             if let Some(ref c) = *lock {
-                if c.last_check.elapsed() < Duration::from_millis(80) {
+                if c.last_check.elapsed() < Duration::from_millis(16) {
                     return c.pos;
                 }
             }

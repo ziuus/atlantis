@@ -9,7 +9,7 @@ use raw_window_handle::{
     RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle, WindowHandle,
 };
 use smithay_client_toolkit::compositor::{CompositorState, SurfaceData};
-use smithay_client_toolkit::seat::pointer::PointerEvent;
+use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind};
 use smithay_client_toolkit::shell::wlr_layer::{
     Anchor, KeyboardInteractivity, Layer, LayerShell, LayerSurface, LayerSurfaceConfigure,
     LayerSurfaceData,
@@ -79,6 +79,7 @@ pub struct CenterHeroClock {
     pub height: u32,
     pub pos_x: i32,
     pub pos_y: i32,
+    pub cursor_pos: [f32; 2],
 
     pub font: UIFont,
     pub overlay_buffer: Vec<u8>,
@@ -185,6 +186,7 @@ impl CenterHeroClock {
             height,
             pos_x,
             pos_y,
+            cursor_pos: [-10.0, -10.0],
 
             font: UIFont::new(),
             overlay_buffer: Vec::new(),
@@ -408,9 +410,38 @@ impl CenterHeroClock {
         self.surface.commit();
     }
 
-    pub fn on_pointer_event(&mut self, _event: &PointerEvent) -> bool {
-        // Clicks pass through
-        false
+    pub fn on_pointer_event(&mut self, event: &PointerEvent) -> bool {
+        match event.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                self.cursor_pos = [
+                    event.position.0 as f32 / self.width.max(1) as f32,
+                    event.position.1 as f32 / self.height.max(1) as f32,
+                ];
+                true
+            }
+            PointerEventKind::Leave { .. } => {
+                self.cursor_pos = [-10.0, -10.0];
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn update_global_pointer(&mut self, screen_x: f32, screen_y: f32) -> bool {
+        let local = [
+            (screen_x - self.pos_x as f32) / self.width.max(1) as f32,
+            (screen_y - self.pos_y as f32) / self.height.max(1) as f32,
+        ];
+        let next = if (-0.5..=1.5).contains(&local[0]) && (-0.5..=1.5).contains(&local[1]) {
+            local
+        } else {
+            [-10.0, -10.0]
+        };
+        if self.cursor_pos == next {
+            return false;
+        }
+        self.cursor_pos = next;
+        true
     }
 
     #[allow(dead_code)]
@@ -719,6 +750,7 @@ impl CenterHeroClock {
                         numeral_is_light_f32,
                     )
                     .element_type(40.25)
+                    .pointer_pos(self.cursor_pos[0], self.cursor_pos[1])
                     .deformation(0.0);
 
                 if self.show_glass_card {

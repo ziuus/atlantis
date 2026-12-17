@@ -1717,6 +1717,31 @@ fn main() {
         .and_then(|m| m.modified())
         .ok();
 
+    let (cursor_tx, cursor_rx) = std::sync::mpsc::channel();
+    let cursor_wakeup_fd = wakeup_write_fd;
+    let cursor_thread = std::thread::spawn(move || {
+        let mut last_cursor = None;
+        loop {
+            if let Some(position) = IslandWidget::query_hyprland_cursor() {
+                if last_cursor != Some(position) {
+                    if cursor_tx.send(position).is_err() {
+                        break;
+                    }
+                    last_cursor = Some(position);
+                    let byte = 1u8;
+                    unsafe {
+                        libc::write(
+                            cursor_wakeup_fd,
+                            &byte as *const u8 as *const libc::c_void,
+                            1,
+                        );
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(16));
+        }
+    });
+
     let config_inotify_fd = unsafe {
         let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
         if fd >= 0 {
@@ -1748,6 +1773,15 @@ fn main() {
     while !app.exit {
         let _ = event_queue.dispatch_pending(&mut app);
         let _ = conn.flush();
+
+        while let Ok((cursor_x, cursor_y)) = cursor_rx.try_recv() {
+            if app
+                .center_hero
+                .update_global_pointer(cursor_x as f32, cursor_y as f32)
+            {
+                app.center_hero.needs_redraw = true;
+            }
+        }
 
         let now = Instant::now();
         let raw_dt = (now - last_frame).as_secs_f32();
@@ -2339,6 +2373,9 @@ fn main() {
 
         let _ = event_queue.dispatch_pending(&mut app);
     }
+
+    drop(cursor_rx);
+    let _ = cursor_thread.join();
 
     unsafe {
         libc::close(wakeup_read_fd);
