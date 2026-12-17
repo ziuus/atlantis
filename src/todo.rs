@@ -104,6 +104,7 @@ pub struct TodoWidget {
 
     pub wallpaper_crop: Option<Vec<u8>>,
     pub overlay_buffer: Vec<u8>,
+    pub content_buffer: Vec<u8>,
     pub overlay_dirty: bool,
     pub last_overlay_key: u64,
     pub is_wallpaper_light: bool,
@@ -272,6 +273,7 @@ impl TodoWidget {
 
             wallpaper_crop: None,
             overlay_buffer: Vec::new(),
+            content_buffer: Vec::new(),
             overlay_dirty: true,
             last_overlay_key: 0,
             is_wallpaper_light: false,
@@ -2463,7 +2465,13 @@ impl TodoWidget {
         if needs_overlay_upload && t > 0.05 {
             let content_w = CARD_W as usize;
             let content_h = CARD_H as usize;
-            let mut content_buf = vec![0u8; content_w * content_h * 4];
+            let req_content = content_w * content_h * 4;
+            if self.content_buffer.len() != req_content {
+                self.content_buffer.resize(req_content, 0);
+            } else {
+                self.content_buffer.fill(0);
+            }
+            let mut content_buf = std::mem::take(&mut self.content_buffer);
             self.render_ui_overlay(&mut content_buf);
 
             let alpha_factor = ((t - 0.1) / 0.9).clamp(0.0, 1.0);
@@ -2494,6 +2502,7 @@ impl TodoWidget {
                     }
                 }
             }
+            self.content_buffer = content_buf;
         }
 
         // 2. Render compact tab overview if t < 0.35

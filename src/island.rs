@@ -768,22 +768,15 @@ impl IslandWidget {
             let tw = self.target_w.max(Tokens::ISLAND_COMPACT_W);
             let th = self.target_h.max(Tokens::ISLAND_COMPACT_H);
             let ty = self.target_y.max(8.0);
-            let cx = ((self.width as f32 * 0.5) - tw * 0.5).max(0.0) as u32;
-            let cy = ty as u32;
-            let cw = (tw as u32).min(self.width.saturating_sub(cx));
-            let ch = (th as u32).min(self.height.saturating_sub(cy));
-            if cw > 0 && ch > 0 {
-                let mut sub = Vec::with_capacity((cw * ch * 4) as usize);
-                for dy in 0..ch {
-                    let sy = (cy + dy).min(self.height.saturating_sub(1));
-                    let src_idx = ((sy * self.width + cx) * 4) as usize;
-                    let end_idx = src_idx + (cw * 4) as usize;
-                    if end_idx <= crop.len() {
-                        sub.extend_from_slice(&crop[src_idx..end_idx]);
-                    }
-                }
-                return is_buffer_light(&sub);
-            }
+            let cx = self.width as f32 * 0.5;
+            let cy = ty + th * 0.5;
+            return crate::dock::DockWidget::region_is_light(
+                Some(crop.as_slice()),
+                (self.width as usize, self.height as usize),
+                (cx, cy),
+                ((tw * 0.45) as i32, (th * 0.42) as i32),
+                self.is_wallpaper_light,
+            );
         }
         self.is_wallpaper_light
     }

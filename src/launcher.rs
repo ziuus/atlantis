@@ -136,6 +136,7 @@ pub struct LauncherWidget {
 
     pub is_open: bool,
     pub is_window_overlapping: bool,
+    pub last_window_check: std::time::Instant,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
     pub hover_effects: bool,
@@ -254,6 +255,7 @@ impl LauncherWidget {
             pos_y,
             is_open: false,
             is_window_overlapping: false,
+            last_window_check: Instant::now() - std::time::Duration::from_secs(10),
             app_backdrop_solid: true,
             power_save: false,
             hover_effects: true,
@@ -548,9 +550,11 @@ impl LauncherWidget {
     }
 
     pub fn check_window_overlap(&mut self) {
-        if !self.is_open {
+        if !self.is_open || self.last_window_check.elapsed() < std::time::Duration::from_millis(250)
+        {
             return;
         }
+        self.last_window_check = Instant::now();
         let overlapping = crate::island::IslandWidget::query_hyprland_overlap(
             self.pos_x,
             self.pos_y,
@@ -566,6 +570,7 @@ impl LauncherWidget {
 
     pub fn open(&mut self) {
         self.is_open = true;
+        self.last_window_check = Instant::now();
         self.is_window_overlapping = crate::island::IslandWidget::query_hyprland_overlap(
             self.pos_x,
             self.pos_y,

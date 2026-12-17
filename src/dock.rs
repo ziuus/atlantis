@@ -763,7 +763,7 @@ impl DockWidget {
 
     pub fn poll_hyprland_clients(&mut self) {
         let interval = if self.is_hovered {
-            Duration::from_millis(2000)
+            Duration::from_millis(4000)
         } else {
             Duration::from_secs(30)
         };
@@ -829,12 +829,15 @@ impl DockWidget {
                 self.cursor_pos = [nx, ny];
                 self.last_hover_time = Instant::now();
 
+                let prev_hovered = self.is_hovered;
                 let inside = self.is_inside(px, py);
                 self.is_hovered = inside;
+                let mut changed = prev_hovered != inside;
                 if inside && self.is_compact && self.hover_to_expand {
                     self.expand();
+                    changed = true;
                 }
-                true
+                changed || self.hover_effects
             }
             PointerEventKind::Press { button, .. } => {
                 let px = event.position.0 as f32;
@@ -1336,9 +1339,6 @@ impl DockWidget {
         hover_idx.hash(&mut h);
         for s in &self.item_scales {
             ((s * 200.0) as i32).hash(&mut h);
-        }
-        if t >= 0.15 && self.is_hovered {
-            ((cur_lx / 3.0) as i32).hash(&mut h);
         }
         for item in &self.items {
             item.name.hash(&mut h);
