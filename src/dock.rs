@@ -1114,88 +1114,28 @@ impl DockWidget {
                 item_ink
             };
 
-            // Clean crystal squircle border around dock icon (zero ugly filled square background)
-            let is_item_hover = scale > 1.08;
-            let tile_hw = 17.5 * scale;
-            let tile_bg = if item_is_light {
-                [
-                    0,
-                    0,
-                    0,
-                    if is_item_hover {
-                        14
-                    } else if item.is_focused {
-                        6
-                    } else {
-                        0
-                    },
-                ]
-            } else {
-                [
-                    255,
-                    255,
-                    255,
-                    if is_item_hover {
-                        9
-                    } else if item.is_focused {
-                        4
-                    } else {
-                        0
-                    },
-                ]
-            };
-            let tile_rim = if item_is_light {
-                [
-                    0,
-                    0,
-                    0,
-                    if is_item_hover {
-                        34
-                    } else if item.is_focused {
-                        26
-                    } else {
-                        18
-                    },
-                ]
-            } else {
-                [
-                    255,
-                    255,
-                    255,
-                    if is_item_hover {
-                        24
-                    } else if item.is_focused {
-                        18
-                    } else {
-                        12
-                    },
-                ]
-            };
-            if tile_bg[3] > 0 {
+            // Keep idle icons directly on the lens. Ease in a single
+            // highlight with the same spring that magnifies the icon.
+            let hover = ((scale - 1.0) / 0.25).clamp(0.0, 1.0);
+            let emphasis = hover.max(if item.is_focused { 0.35 } else { 0.0 });
+            if emphasis > 0.0 {
+                let fill = if item_is_light {
+                    [0, 0, 0, (22.0 * emphasis) as u8]
+                } else {
+                    [255, 255, 255, (34.0 * emphasis) as u8]
+                };
                 UIFont::draw_rounded_rect_fill(
                     buf,
                     self.width,
                     self.height,
                     item_cx,
                     item_cy,
-                    tile_hw,
-                    tile_hw,
-                    10.5,
-                    tile_bg,
+                    18.0 * scale,
+                    18.0 * scale,
+                    12.0 * scale,
+                    fill,
                 );
             }
-            UIFont::draw_rounded_rect_stroke(
-                buf,
-                self.width,
-                self.height,
-                item_cx,
-                item_cy,
-                tile_hw,
-                tile_hw,
-                10.5,
-                0.85,
-                tile_rim,
-            );
 
             UIFont::draw_dock_icon_scaled(
                 buf,
@@ -1203,7 +1143,7 @@ impl DockWidget {
                 self.height,
                 item_cx,
                 item_cy,
-                scale,
+                scale * 1.15,
                 icon_col,
                 item.icon.as_str(),
             );
@@ -1243,9 +1183,9 @@ impl DockWidget {
                     self.height,
                     item_cx,
                     dot_y,
-                    2.4,
-                    2.4,
-                    2.4,
+                    1.8,
+                    1.8,
+                    1.8,
                     run_col,
                 );
             }
@@ -1389,21 +1329,20 @@ impl DockWidget {
             let w_norm = self.current_w / (self.width as f32);
             let h_norm = self.current_h / (self.height as f32);
 
-            let shape = if t < 0.15 {
-                Shape::Capsule
-            } else {
-                Shape::RoundedRectangle {
-                    radius: Tokens::RADIUS_OUTER * t + 2.0 * (1.0 - t),
-                }
+            // Ease from a capsule to the expanded dock without a radius jump.
+            let expansion = t * t * (3.0 - 2.0 * t);
+            let cap = self.current_h * 0.5;
+            let shape = Shape::RoundedRectangle {
+                radius: cap + (Tokens::RADIUS_OUTER.min(cap) - cap) * expansion,
             };
 
             let dock_card = GlassSurface::new()
                 .material(Material::LiquidGlass)
                 .shape(shape)
                 .bounds(x_norm, y_norm, w_norm, h_norm)
-                .curvature(if t < 0.15 { 2.0 } else { 24.0 })
-                .bevel(if t < 0.15 { 1.5 } else { 16.0 })
-                .refraction(if t < 0.15 { 6.0 } else { 18.0 })
+                .curvature(2.0 + 22.0 * expansion)
+                .bevel(1.5 + 12.5 * expansion)
+                .refraction(3.0 + 11.0 * expansion)
                 .dispersion(0.12)
                 .blur(self.blur_radius)
                 .specular(1.10)

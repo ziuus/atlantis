@@ -589,8 +589,8 @@ impl CenterHeroClock {
             }
         } else {
             // Day & Date with Liquid Glass Time Numerals underneath
-            let day_tracking = 8.0f32;
-            let day_size = 30.0f32;
+            let day_tracking = 3.0f32;
+            let day_size = 28.0f32;
             let day_chars: Vec<char> = wday_full.chars().collect();
             let mut total_day_w = 0.0f32;
             for (i, &ch) in day_chars.iter().enumerate() {
@@ -625,8 +625,8 @@ impl CenterHeroClock {
                 }
             }
 
-            let date_tracking = 4.5f32;
-            let date_size = 17.5f32;
+            let date_tracking = 2.0f32;
+            let date_size = 16.0f32;
             let mut total_date_w = 0.0f32;
             let date_chars: Vec<char> = date_full.chars().collect();
             for (i, &ch) in date_chars.iter().enumerate() {
@@ -637,7 +637,7 @@ impl CenterHeroClock {
                 }
             }
             let mut cur_date_x = cx - total_date_w * 0.5;
-            let date_cy = cy - 42.0;
+            let date_cy = cy - 47.0;
             for (i, &ch) in date_chars.iter().enumerate() {
                 let s = ch.to_string();
                 let ch_w = self.font.measure_text(&s, date_size, FontWeight::SemiBold);
@@ -701,7 +701,7 @@ impl CenterHeroClock {
             let shifted_right = m1_right - x_shift;
 
             let ampm_x = cx + shifted_right + 20.0;
-            let ampm_cy = cy + 50.0;
+            let ampm_cy = cy + 103.0;
             draw_glyph(
                 buf,
                 &self.font,
