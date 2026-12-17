@@ -584,7 +584,7 @@ impl CenterHeroClock {
             }
         } else {
             let date = now.format("%a, %b %-d").to_string();
-            let size = 18.0;
+            let size = 24.0;
             let width = self.font.measure_text(&date, size, FontWeight::SemiBold);
             draw_glyph(
                 buf,
