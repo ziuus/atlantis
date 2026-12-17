@@ -2379,42 +2379,21 @@ impl LauncherWidget {
                 LIST_Y + ROW_H * 0.5,
                 LIST_Y + ROW_H * (MAX_VISIBLE_ROWS as f32 - 0.5),
             ) + slide_y;
-            let row_cx = l.list_x + l.list_w * 0.5;
-            let sel_fill = if panel_light {
-                [0, 0, 0, (14.0 * fade) as u8]
-            } else {
-                [255, 255, 255, (9.0 * fade) as u8]
-            };
-            let sel_stroke = if panel_light {
-                [0, 0, 0, (32.0 * fade) as u8]
-            } else {
-                [255, 255, 255, (22.0 * fade) as u8]
-            };
-
             let mut buf = std::mem::take(&mut self.overlay_buffer);
-            UIFont::draw_rounded_rect_fill(
-                &mut buf,
-                self.width,
-                self.height,
-                row_cx,
-                sel_y,
-                l.list_w * 0.5 - 1.0,
-                ROW_H * 0.5 - 3.0,
-                16.0,
-                sel_fill,
-            );
-            UIFont::draw_rounded_rect_stroke(
-                &mut buf,
-                self.width,
-                self.height,
-                row_cx,
-                sel_y,
-                l.list_w * 0.5 - 1.0,
-                ROW_H * 0.5 - 3.0,
-                16.0,
-                0.9,
-                sel_stroke,
-            );
+            if self.effective_style_mode() < 1.5 || self.power_save {
+                let tone = if panel_light { 0 } else { 255 };
+                UIFont::draw_rounded_rect_fill(
+                    &mut buf,
+                    self.width,
+                    self.height,
+                    l.list_x + l.list_w * 0.5,
+                    sel_y,
+                    l.list_w * 0.5 - 1.0,
+                    ROW_H * 0.5 - 3.0,
+                    16.0,
+                    [tone, tone, tone, (30.0 * fade) as u8],
+                );
+            }
             UIFont::draw_rounded_rect_fill(
                 &mut buf,
                 self.width,
@@ -2492,6 +2471,19 @@ impl LauncherWidget {
             (-10.0, -10.0)
         };
 
+        // Pack the moving lens center relative to the panel so the open
+        // animation moves both together. Empty lists have no lens.
+        let selection_y = self.sel_y_spring.value.clamp(
+            LIST_Y + ROW_H * 0.5,
+            LIST_Y + ROW_H * (MAX_VISIBLE_ROWS as f32 - 0.5),
+        ) - l.panel_y
+            - l.panel_h * 0.5;
+        let list_type = if self.filtered.is_empty() {
+            27.0
+        } else {
+            27.25
+        };
+
         let mut surfaces = vec![
             GlassSurface::new()
                 .material(Material::LiquidGlass)
@@ -2524,7 +2516,7 @@ impl LauncherWidget {
                     l.panel_w / w_total,
                     l.panel_h / h_total,
                 )
-                .curvature(24.0)
+                .curvature(ROW_H * 0.5 - 3.0)
                 .bevel(15.0)
                 .refraction(18.0)
                 .dispersion(0.12)
@@ -2532,8 +2524,8 @@ impl LauncherWidget {
                 .specular(1.20)
                 .fresnel(0.60)
                 .style_mode(eff_style)
-                .tint(0.0, 0.0, fade, panel_light)
-                .element_type(27.0)
+                .tint(selection_y, l.list_w * 0.5 - 1.0, fade, panel_light)
+                .element_type(list_type)
                 .pointer_pos(px, py),
         ];
 
