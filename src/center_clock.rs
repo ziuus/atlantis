@@ -589,7 +589,7 @@ impl CenterHeroClock {
             }
         } else {
             let date = now.format("%a, %b %-d").to_string();
-            let size = 24.0;
+            let size = 22.0;
             let width = self.font.measure_text(&date, size, FontWeight::SemiBold);
             draw_glyph(
                 buf,
@@ -606,47 +606,16 @@ impl CenterHeroClock {
                 FontWeight::SemiBold,
             );
 
-            // AM/PM Crystalline Badge snuggly aligned with proportional optical digits
-            let get_dig_bounds = |d: u32| -> (f32, f32) {
-                if d == 1 {
-                    (-1.3, 1.3)
-                } else {
-                    (-2.5, 2.5)
-                }
-            };
-            let scale = 12.0f32;
-            let cyl_r = 8.5f32; // CLOCK_STROKE_RADIUS in glass.wgsl
-            let gap = 10.0f32;
-            let gap_col = 14.0f32;
-            let col_r = 8.0f32;
-
-            let h_tens = hour_12 / 10;
-            let h_ones = hour_12 % 10;
-            let m_tens = now.minute() / 10;
-            let m_ones = now.minute() % 10;
-
-            let b_m0 = get_dig_bounds(m_tens);
-            let m0_x = col_r + gap_col + cyl_r - (b_m0.0 * scale);
-            let m0_right = m0_x + b_m0.1 * scale + cyl_r;
-
-            let b_m1 = get_dig_bounds(m_ones);
-            let m1_x = m0_right + gap + cyl_r - (b_m1.0 * scale);
-            let m1_right = m1_x + b_m1.1 * scale + cyl_r;
-
-            let b_h1 = get_dig_bounds(h_ones);
-            let h1_x = -col_r - gap_col - cyl_r - (b_h1.1 * scale);
-            let h1_left = h1_x + b_h1.0 * scale - cyl_r;
-
-            let b_h0 = get_dig_bounds(h_tens);
-            let h0_x = h1_left - gap - cyl_r - (b_h0.1 * scale);
-            let h0_left = h0_x + b_h0.0 * scale - cyl_r;
-
-            let h_left = if h_tens > 0 { h0_left } else { h1_left };
-            let x_shift = (m1_right + h_left) * 0.5;
-            let shifted_right = m1_right - x_shift;
-
-            let ampm_x = cx + shifted_right + 20.0;
-            let ampm_cy = cy + 103.0;
+            let clock = format!("{}:{:02}", hour_12, now.minute());
+            let right = self.font.draw_lens_text(
+                buf,
+                [self.width, self.height],
+                [cx, cy + 50.0],
+                &clock,
+                132.0,
+            );
+            let ampm_x = right + 5.0;
+            let ampm_cy = cy + 107.0;
             draw_glyph(
                 buf,
                 &self.font,
@@ -757,7 +726,7 @@ impl CenterHeroClock {
                         now.second() as f32,
                         numeral_is_light_f32,
                     )
-                    .element_type(40.0)
+                    .element_type(40.25)
                     .deformation(0.0);
 
                 if self.show_glass_card {
