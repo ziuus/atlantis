@@ -699,14 +699,14 @@ impl LauncherWidget {
         };
         let dim = if lens_light {
             if self.pure_bw {
-                [0, 0, 0, (224.0 * alpha) as u8]
+                [0, 0, 0, (248.0 * alpha) as u8]
             } else {
-                [36, 48, 66, (225.0 * alpha) as u8]
+                [22, 28, 40, (245.0 * alpha) as u8]
             }
         } else if self.pure_bw {
-            [255, 255, 255, (192.0 * alpha) as u8]
+            [255, 255, 255, (224.0 * alpha) as u8]
         } else {
-            [225, 234, 248, (230.0 * alpha) as u8]
+            [240, 243, 250, (238.0 * alpha) as u8]
         };
         let accent = if self.pure_bw {
             if lens_light {
