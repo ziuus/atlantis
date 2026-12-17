@@ -584,7 +584,7 @@ impl CenterHeroClock {
             }
         } else {
             let date = now.format("%a, %b %-d").to_string();
-            let size = 18.0;
+            let size = 22.0;
             let width = self.font.measure_text(&date, size, FontWeight::Medium);
             draw_glyph(
                 buf,
@@ -593,7 +593,7 @@ impl CenterHeroClock {
                 self.height,
                 &date,
                 cx - width * 0.5,
-                cy - 77.0,
+                cy - 82.0,
                 size,
                 col_date,
                 col_date_shadow,
@@ -604,9 +604,9 @@ impl CenterHeroClock {
             let clock_right = self.font.draw_lens_text(
                 buf,
                 [self.width, self.height],
-                [cx, cy + 30.0],
+                [cx, cy + 35.0],
                 &clock,
-                158.0,
+                188.0,
             );
             draw_glyph(
                 buf,
@@ -615,8 +615,8 @@ impl CenterHeroClock {
                 self.height,
                 ampm,
                 clock_right + 10.0,
-                cy + 99.0,
-                13.0,
+                cy + 123.0,
+                15.0,
                 col_date,
                 col_date_shadow,
                 col_date_halo,
