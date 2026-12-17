@@ -574,7 +574,18 @@ impl DockWidget {
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
-        self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop);
+        let fallback = WallpaperManager::is_buffer_light(&crop);
+        let target_y = self.dock_mode.expanded_y();
+        self.is_wallpaper_light = Self::region_is_light(
+            Some(&crop),
+            (self.width as usize, self.height as usize),
+            (self.width as f32 * 0.5, target_y + DOCK_EXPANDED_H * 0.5),
+            (
+                (DOCK_EXPANDED_W * 0.45) as i32,
+                (DOCK_EXPANDED_H * 0.42) as i32,
+            ),
+            fallback,
+        );
         if let Some(renderer) = &mut self.renderer {
             renderer.update_background(self.width, self.height, &crop);
         }
@@ -645,7 +656,7 @@ impl DockWidget {
             }
             if count > 0 {
                 let avg = (total_lum / count as f64) as f32;
-                return avg > 0.35;
+                return avg > 0.22;
             }
         }
         fallback_is_light

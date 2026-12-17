@@ -265,11 +265,17 @@ impl ClockWidget {
 
     pub fn refresh_light_cache(&mut self) {
         if let Some(crop) = &self.wallpaper_crop {
-            let pill_h = 40.min(self.height) as usize;
-            let row_bytes = (self.width * 4) as usize;
-            let sub_len = (pill_h * row_bytes).min(crop.len());
-            self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop[..sub_len]);
-            self.cached_expanded_light = WallpaperManager::is_buffer_light(crop);
+            let full_light = WallpaperManager::is_buffer_light(crop);
+            let pill_cy = self.dock_mode.dock_y() + COMPACT_H * 0.5;
+            let pill_cx = 24.0 + COMPACT_W * 0.5;
+            self.is_wallpaper_light = crate::dock::DockWidget::region_is_light(
+                Some(crop.as_slice()),
+                (self.width as usize, self.height as usize),
+                (pill_cx, pill_cy),
+                ((COMPACT_W * 0.45) as i32, (COMPACT_H * 0.45) as i32),
+                full_light,
+            );
+            self.cached_expanded_light = full_light;
         }
         let fallback = self.cached_expanded_light;
         let vis = self.visible_boxes();
@@ -1344,6 +1350,9 @@ impl ClockWidget {
             }
             return false;
         }
+        // The overlay uses clamped progress. Spring overshoot changes no pixels.
+        let overlay_step = |value: f32| (value.clamp(0.0, 1.0) * 40.0).round() as i32;
+        let previous_size = overlay_step(self.size_spring.value);
         let was_moving = !self.size_spring.is_at_rest()
             || !self.page_spring.is_at_rest()
             || !self.more_spring.is_at_rest()
@@ -1414,7 +1423,13 @@ impl ClockWidget {
             || self.power_held.is_some()
             || self.power_hold_progress > 0.001;
         if was_moving || still_active {
-            self.overlay_dirty = true;
+            self.overlay_dirty |= previous_size != overlay_step(self.size_spring.value)
+                || !self.page_spring.is_at_rest()
+                || !self.more_spring.is_at_rest()
+                || self.power_held.is_some()
+                || self.power_hold_progress > 0.001
+                || !still_active;
+            self.needs_redraw |= !still_active;
         }
         still_active
     }
@@ -2814,10 +2829,9 @@ impl ClockWidget {
 
     pub fn draw(&mut self) -> bool {
         if !self.enabled || (self.is_hidden_by_window && self.is_compact) {
-            self.overlay_dirty = false;
+            self.overlay_dirty = true;
             if let Some(renderer) = &mut self.renderer {
-                self.overlay_buffer.fill(0);
-                renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                // An empty pass clears the surface without sampling the overlay.
                 let _ = renderer.render(&[]);
             }
             return false;

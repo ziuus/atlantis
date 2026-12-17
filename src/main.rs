@@ -535,19 +535,14 @@ impl ShellApp {
     }
 
     fn trigger_ripple(&mut self, origin: Option<[f32; 2]>) {
-        let crop = self.wallpaper_mgr.cached_buffer().map(|cache| {
-            WallpaperManager::get_wallpaper_crop(cache, 0, 0, self.ripple.width, self.ripple.height)
-        });
-        let fb = crop
-            .as_deref()
-            .or(self.center_hero.wallpaper_crop.as_deref());
-        let fb_sz = if crop.is_some() {
-            (self.ripple.width, self.ripple.height)
-        } else {
-            (self.center_hero.width, self.center_hero.height)
-        };
-        self.ripple.trigger(origin, fb, fb_sz);
-        self.ripple.draw();
+        self.ripple.trigger(
+            origin,
+            self.wallpaper_mgr
+                .cached_buffer()
+                .map(|cache| cache.as_slice()),
+            self.center_hero.wallpaper_crop.as_deref(),
+            (self.center_hero.width, self.center_hero.height),
+        );
     }
 
     fn dispatch_key_input(&mut self, event: &KeyEvent) {
@@ -2078,11 +2073,33 @@ fn main() {
             || dock_active
             || launcher_active
             || ripple_active;
-        let any_dwelling = app.island.hover_dwell_start.is_some()
+        let any_dwelling = (!app.island.power_save && app.island.hover_dwell_start.is_some())
             || app.island.hot_edge_dwell_start.is_some()
             || app.dock.hot_edge_dwell_start.is_some();
-        let can_draw =
-            minute_changed || any_active || last_draw.elapsed() >= Duration::from_millis(8);
+        // Input can wake poll before its timeout. Pace from the previous draw
+        // start so frequent pointer events cannot force extra animation frames.
+        let other_motion = todo_active || clock_active || dock_active || launcher_active;
+        let frame_ms = if !other_motion
+            && !ripple_active
+            && app.island.music.is_playing
+            && app.island.mode == island::IslandMode::CompactPill
+        {
+            33
+        } else {
+            16
+        };
+        let frame_interval = Duration::from_millis(frame_ms);
+        let draw_start = Instant::now();
+        let can_draw = minute_changed || draw_start.duration_since(last_draw) >= frame_interval;
+        if !can_draw {
+            // Keep the final frame pending even if physics settles before it is drawn.
+            app.island.needs_redraw |= island_active;
+            app.clock.needs_redraw |= clock_active;
+            app.todo.needs_redraw |= todo_active;
+            app.dock.needs_redraw |= dock_active;
+            app.launcher.needs_redraw |= launcher_active;
+            app.ripple.needs_redraw |= ripple_active;
+        }
 
         if can_draw {
             let mut drawn = false;
@@ -2135,7 +2152,7 @@ fn main() {
             }
 
             if drawn {
-                last_draw = Instant::now();
+                last_draw = draw_start;
                 let _ = conn.flush();
             }
         }
@@ -2175,28 +2192,24 @@ fn main() {
         let animating = any_active || any_dwelling || pending_redraw;
 
         let base_timeout_ms = if animating {
-            let elapsed = last_frame.elapsed();
-            let music_only_compact = app.island.music.is_playing
-                && app.island.mode == island::IslandMode::CompactPill
-                && !todo_active
-                && !clock_active
-                && !dock_active
-                && !launcher_active
-                && !pending_redraw;
-            let target_frame_ms = if music_only_compact {
-                33u64 // 30fps for idle compact music wave
+            let elapsed = if any_active || pending_redraw {
+                last_draw.elapsed()
             } else {
-                8u64 // ~120fps smooth animation pacing
+                last_frame.elapsed()
             };
-            if elapsed < Duration::from_millis(target_frame_ms) {
-                (target_frame_ms - elapsed.as_millis() as u64).max(1) as i32
-            } else {
-                0
-            }
+            frame_interval
+                .saturating_sub(elapsed)
+                .as_nanos()
+                .div_ceil(1_000_000)
+                .max(1) as i32
         } else if app.island.power_save {
             3000
         } else {
             1000
+        };
+        let base_timeout_ms = match app.island.next_timeout() {
+            Some(delay) => base_timeout_ms.min(delay.as_millis().max(1) as i32),
+            None => base_timeout_ms,
         };
         let timeout_ms = if app.key_repeat_enabled
             && app.held_key.is_some()

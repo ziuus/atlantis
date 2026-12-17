@@ -1,6 +1,7 @@
 use glass_core::geometry::Shape;
 use glass_core::material::Material;
 use glass_core::{GlassRenderer, GlassSurface, SharedGpu};
+use glass_platform::wallpaper::WallpaperManager;
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle,
     RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle, WindowHandle,
@@ -56,7 +57,6 @@ pub struct RippleOverlay {
     pub started_at: Instant,
     pub origin: [f32; 2],
     pub needs_redraw: bool,
-    pub bg_rgba: Vec<u8>,
 }
 
 impl RippleOverlay {
@@ -103,7 +103,6 @@ impl RippleOverlay {
             started_at: Instant::now(),
             origin: [0.5, 0.5],
             needs_redraw: false,
-            bg_rgba: Vec::new(),
         }
     }
 
@@ -123,19 +122,16 @@ impl RippleOverlay {
     }
 
     pub fn configure(&mut self, configure: LayerSurfaceConfigure) {
-        if configure.new_size.0 != 0 && configure.new_size.1 != 0 {
-            self.width = configure.new_size.0;
-            self.height = configure.new_size.1;
-            if let Some(renderer) = &mut self.renderer {
-                renderer.resize(self.width, self.height);
-            }
-        }
+        self.set_screen_geometry(configure.new_size.0, configure.new_size.1);
     }
 
     pub fn set_screen_geometry(&mut self, w: u32, h: u32) {
         if w == 0 || h == 0 || (w == self.width && h == self.height) {
             return;
         }
+        // Resizing discards the GPU snapshot. Clear any in-flight wave.
+        self.needs_redraw |= self.active;
+        self.active = false;
         self.width = w;
         self.height = h;
         if let Some(renderer) = &mut self.renderer {
@@ -154,6 +150,7 @@ impl RippleOverlay {
     pub fn trigger(
         &mut self,
         origin_norm: Option<[f32; 2]>,
+        wallpaper_cache: Option<&[u8]>,
         fallback_bg: Option<&[u8]>,
         fb_size: (u32, u32),
     ) {
@@ -168,11 +165,19 @@ impl RippleOverlay {
             }
         });
 
-        if !self.active || self.bg_rgba.is_empty() {
-            self.bg_rgba = Self::capture_screen(self.width, self.height, fallback_bg, fb_size);
-        }
-        if let Some(renderer) = &mut self.renderer {
-            renderer.update_background(self.width, self.height, &self.bg_rgba);
+        let Some(renderer) = &mut self.renderer else {
+            return;
+        };
+        // Retriggers reuse the snapshot on the GPU, avoiding self-capture.
+        if !self.active {
+            let bg = Self::capture_screen(
+                self.width,
+                self.height,
+                wallpaper_cache,
+                fallback_bg,
+                fb_size,
+            );
+            renderer.update_background(self.width, self.height, &bg);
         }
 
         self.active = true;
@@ -236,6 +241,7 @@ impl RippleOverlay {
     fn capture_screen(
         dw: u32,
         dh: u32,
+        wallpaper_cache: Option<&[u8]>,
         fallback_bg: Option<&[u8]>,
         fb_size: (u32, u32),
     ) -> Vec<u8> {
@@ -249,6 +255,13 @@ impl RippleOverlay {
                     };
                 }
             }
+        }
+        // Build the original wallpaper crop only if screen capture fails.
+        if let Some(cache) = wallpaper_cache {
+            if dw <= 1920 {
+                return WallpaperManager::get_wallpaper_crop(cache, 0, 0, dw, dh);
+            }
+            return Self::scale_rgba_nearest(cache, 1920, 1080, dw, dh);
         }
         if let Some(bg) = fallback_bg {
             if fb_size.0 > 0 && fb_size.1 > 0 && bg.len() >= (fb_size.0 * fb_size.1 * 4) as usize {

@@ -179,9 +179,18 @@ impl TodoWidget {
 
     pub fn effective_is_light(&self) -> bool {
         match self.theme_mode {
-            1 => false,                   // Forced Dark
-            2 => true,                    // Forced Light
-            _ => self.is_wallpaper_light, // Auto based on wallpaper
+            1 => false, // Forced Dark
+            2 => true,  // Forced Light
+            _ => {
+                if self.is_compact || self.size_spring.value < 0.35 {
+                    self.is_wallpaper_light
+                } else {
+                    self.wallpaper_crop
+                        .as_deref()
+                        .map(WallpaperManager::is_buffer_light)
+                        .unwrap_or(self.is_wallpaper_light)
+                }
+            }
         }
     }
     pub fn new<D>(
@@ -481,7 +490,16 @@ impl TodoWidget {
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
-        self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop);
+        let fallback = WallpaperManager::is_buffer_light(&crop);
+        let pill_cx = (self.width as f32) - 24.0 - COMPACT_W * 0.5;
+        let pill_cy = self.dock_mode.dock_y() + COMPACT_H * 0.5;
+        self.is_wallpaper_light = crate::dock::DockWidget::region_is_light(
+            Some(&crop),
+            (self.width as usize, self.height as usize),
+            (pill_cx, pill_cy),
+            ((COMPACT_W * 0.45) as i32, (COMPACT_H * 0.45) as i32),
+            fallback,
+        );
         if let Some(renderer) = &mut self.renderer {
             renderer.update_background(self.width, self.height, &crop);
         }

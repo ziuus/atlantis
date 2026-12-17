@@ -268,31 +268,36 @@ fn start_async_telemetry_poller() {
     });
     let _ = std::thread::Builder::new()
         .name("atlantis-telemetry".into())
-        .spawn(move || loop {
-            let (vol_pct, vol_muted) = query_wpctl_volume();
-            let brightness_pct = query_brightness();
-            let mut disk_pct = 0u32;
-            if let Ok(out) = std::process::Command::new("df").args(["-P", "/"]).output() {
-                if let Ok(txt) = String::from_utf8(out.stdout) {
-                    if let Some(line) = txt.lines().nth(1) {
-                        if let Some(pct_tok) = line.split_whitespace().nth(4) {
-                            if let Ok(p) = pct_tok.trim_end_matches('%').parse::<u32>() {
-                                disk_pct = p.min(100);
+        .spawn(move || {
+            let mut last_disk_check = None;
+            loop {
+                let (vol_pct, vol_muted) = query_wpctl_volume();
+                let brightness_pct = query_brightness();
+                let mut disk_pct = 0u32;
+                if last_disk_check.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(60)) {
+                    last_disk_check = Some(Instant::now());
+                    if let Ok(out) = std::process::Command::new("df").args(["-P", "/"]).output() {
+                        if let Ok(txt) = String::from_utf8(out.stdout) {
+                            if let Some(line) = txt.lines().nth(1) {
+                                if let Some(pct_tok) = line.split_whitespace().nth(4) {
+                                    if let Ok(p) = pct_tok.trim_end_matches('%').parse::<u32>() {
+                                        disk_pct = p.min(100);
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-
-            if let Ok(mut lock) = store.lock() {
-                lock.vol_pct = vol_pct;
-                lock.vol_muted = vol_muted;
-                lock.brightness_pct = brightness_pct;
-                if disk_pct > 0 {
-                    lock.disk_pct = disk_pct;
+                if let Ok(mut lock) = store.lock() {
+                    lock.vol_pct = vol_pct;
+                    lock.vol_muted = vol_muted;
+                    lock.brightness_pct = brightness_pct;
+                    if disk_pct > 0 {
+                        lock.disk_pct = disk_pct;
+                    }
                 }
+                std::thread::sleep(Duration::from_millis(1500));
             }
-            std::thread::sleep(Duration::from_millis(1500));
         });
 }
 
@@ -2399,6 +2404,47 @@ impl IslandWidget {
         )
     }
 
+    // Wake at the expiration deadline once the entrance animation settles.
+    pub fn next_timeout(&self) -> Option<Duration> {
+        if self.power_save {
+            return None;
+        }
+        let mut delay = self.retract_in();
+        if self.mode == IslandMode::Notification {
+            if let Some(notif) = &self.active_notif {
+                delay = Some(
+                    Duration::from_secs_f32(self.notif_timeout_secs)
+                        .saturating_sub(notif.timestamp.elapsed()),
+                );
+            }
+        }
+        if let Some(hud) = &self.hud {
+            let remaining = hud.expires.saturating_duration_since(Instant::now());
+            delay = Some(delay.map_or(remaining, |d| d.min(remaining)));
+        }
+        delay
+    }
+
+    fn retract_in(&self) -> Option<Duration> {
+        let expanded_idle = !self.power_save
+            && !self.opened_via_shortcut
+            && !self.is_hovered
+            && !self.is_pressed
+            && self.hud.is_none()
+            && matches!(
+                self.mode,
+                IslandMode::MusicExpanded
+                    | IslandMode::Notifications
+                    | IslandMode::ControlCenter
+                    | IslandMode::QuickAccess
+                    | IslandMode::SystemOverview
+                    | IslandMode::PowerMenu
+            );
+
+        expanded_idle
+            .then(|| Duration::from_millis(1200).saturating_sub(self.last_interaction.elapsed()))
+    }
+
     pub fn update_physics(&mut self, dt: f32) -> bool {
         if self.power_save {
             let changed = (self.current_w - self.target_w).abs() > 0.5
@@ -2504,10 +2550,12 @@ impl IslandWidget {
             self.needs_redraw = true;
         }
 
+        let mut expired = false;
         // Notification expiration timer
         if self.mode == IslandMode::Notification {
             if let Some(notif) = &self.active_notif {
                 if notif.timestamp.elapsed().as_secs_f32() > self.notif_timeout_secs {
+                    expired = true;
                     self.active_notif = None;
                     let return_mode = if self.prev_mode == IslandMode::Hidden {
                         IslandMode::Hidden
@@ -2538,6 +2586,7 @@ impl IslandWidget {
                 self.target_y = self.dock_mode.dock_y();
                 self.target_alpha = 1.0;
             } else {
+                expired = true;
                 self.hud = None;
                 self.target_w = match self.mode {
                     IslandMode::CompactPill => {
@@ -2578,24 +2627,8 @@ impl IslandWidget {
             }
         }
 
-        // When expanded, retract back after 3.0s timeout of no user interaction
-        let retract_timeout = Duration::from_millis(1200);
-
-        let expanded_idle = !self.opened_via_shortcut
-            && !self.is_hovered
-            && !self.is_pressed
-            && self.hud.is_none()
-            && matches!(
-                self.mode,
-                IslandMode::MusicExpanded
-                    | IslandMode::Notifications
-                    | IslandMode::ControlCenter
-                    | IslandMode::QuickAccess
-                    | IslandMode::SystemOverview
-                    | IslandMode::PowerMenu
-            );
-
-        if expanded_idle && self.last_interaction.elapsed() >= retract_timeout {
+        let retracting = self.retract_in() == Some(Duration::ZERO);
+        if retracting {
             self.set_mode(IslandMode::CompactPill);
         }
 
@@ -2625,13 +2658,13 @@ impl IslandWidget {
                     self.mode,
                     IslandMode::CompactPill | IslandMode::MusicExpanded
                 ))
-            || self.mode == IslandMode::Notification
+            || expired
+            || !slide_settling
             || (!self.power_save
                 && self.hover_dwell_start.is_some()
                 && self.mode == IslandMode::CompactPill)
-            || self.hud.is_some()
             || hold_active
-            || expanded_idle;
+            || retracting;
         self.animating = is_active;
         is_active
     }
@@ -5951,24 +5984,7 @@ impl IslandWidget {
 }
 #[allow(dead_code)]
 fn is_buffer_light(buf: &[u8]) -> bool {
-    let mut total_lum = 0.0f64;
-    let mut count = 0usize;
-    let step = 16 * 4;
-    for i in (0..buf.len()).step_by(step) {
-        if i + 2 < buf.len() {
-            let r = buf[i] as f64 / 255.0;
-            let g = buf[i + 1] as f64 / 255.0;
-            let b = buf[i + 2] as f64 / 255.0;
-            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            total_lum += lum;
-            count += 1;
-        }
-    }
-    if count > 0 {
-        (total_lum / count as f64) > 0.32
-    } else {
-        false
-    }
+    glass_platform::wallpaper::WallpaperManager::is_buffer_light(buf)
 }
 fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
     let _ = std::thread::Builder::new()
