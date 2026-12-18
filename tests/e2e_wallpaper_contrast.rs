@@ -1,7 +1,7 @@
 //! E2E Test Suite: Wallpaper Contrast and Optical Adaptation (FEAT-TST-02)
 //!
 //! Verifies WCAG 2.1 AA legibility (contrast ratio >= 4.5:1) for central clock text
-//! and numerals across all 18 wallpapers in `~/Pictures/wallpaper/` and synthetic
+//! and numerals across available wallpapers in `~/Pictures/wallpaper/` and synthetic
 //! test benches (pure black, pure white, 50% gray, vertical/horizontal splits).
 //! Covers Tiers 1-4.
 
@@ -401,6 +401,10 @@ pub fn create_checkerboard_rgba(
 pub fn enumerate_wallpapers() -> Vec<PathBuf> {
     let home = std::env::var("HOME").unwrap_or_default();
     let wall_dir = Path::new(&home).join("Pictures/wallpaper");
+    wallpapers_in(&wall_dir)
+}
+
+fn wallpapers_in(wall_dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     if wall_dir.exists() {
         if let Ok(entries) = std::fs::read_dir(wall_dir) {
@@ -408,7 +412,7 @@ pub fn enumerate_wallpapers() -> Vec<PathBuf> {
                 let p = entry.path();
                 if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
                     let ext_lower = ext.to_lowercase();
-                    if ext_lower == "jpg" || ext_lower == "jpeg" || ext_lower == "png" {
+                    if p.is_file() && matches!(ext_lower.as_str(), "jpg" | "jpeg" | "png") {
                         found.push(p);
                     }
                 }
@@ -493,28 +497,24 @@ fn test_tier1_wcag_contrast_ratio_formula() {
 
 #[test]
 fn test_tier1_wallpaper_enumeration_and_format() {
-    let wallpapers = enumerate_wallpapers();
-    if !wallpapers.is_empty() {
-        println!(
-            "Discovered {} wallpapers in ~/Pictures/wallpaper/",
-            wallpapers.len()
-        );
-        assert!(
-            wallpapers.len() >= 10,
-            "Expected full set of wallpapers (found {})",
-            wallpapers.len()
-        );
-        for path in &wallpapers {
-            assert!(path.exists(), "Wallpaper file must exist: {:?}", path);
-            let ext = path.extension().unwrap().to_str().unwrap().to_lowercase();
-            assert!(
-                ext == "jpg" || ext == "jpeg" || ext == "png",
-                "Valid image extension"
-            );
-        }
-    } else {
-        println!("Note: ~/Pictures/wallpaper/ not populated; synthetic test patterns will serve as test bench.");
+    let dir = std::env::temp_dir().join(format!("atlantis-wallpapers-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let expected = ["a.JPG", "b.jpeg", "c.png"].map(|name| dir.join(name));
+    for file in &expected {
+        std::fs::write(file, []).unwrap();
     }
+    let other = dir.join("ignored.txt");
+    std::fs::write(&other, []).unwrap();
+    let subdir = dir.join("directory.png");
+    std::fs::create_dir(&subdir).unwrap();
+    let actual = wallpapers_in(&dir);
+    for file in &expected {
+        std::fs::remove_file(file).unwrap();
+    }
+    std::fs::remove_file(other).unwrap();
+    std::fs::remove_dir(subdir).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(actual, expected);
 }
 
 #[test]

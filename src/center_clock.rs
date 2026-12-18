@@ -205,7 +205,7 @@ impl CenterHeroClock {
             contrast_preset: "auto".to_string(),
             rim_boost: 1.0,
             inner_glow: 0.0,
-            luminance_threshold: 0.35,
+            luminance_threshold: 0.22,
             adaptive_halo: true,
             placement: "center".to_string(),
             vertical_offset: 0,
@@ -444,7 +444,6 @@ impl CenterHeroClock {
         true
     }
 
-    #[allow(dead_code)]
     pub fn zone_text_styling(
         &self,
         zone: Option<&ZoneMetrics>,
@@ -482,22 +481,22 @@ impl CenterHeroClock {
             return;
         }
 
-        let effective_light = match &self.clock_theme {
-            ClockTheme::White | ClockTheme::LiquidGlass => false,
-            ClockTheme::Black => true,
-            ClockTheme::Auto => self.effective_is_light(),
-        };
-        let (col_day, col_day_shadow, col_day_halo) = if effective_light {
-            ([0, 0, 0, 255], [0, 0, 0, 0], None)
-        } else {
-            ([255, 255, 255, 255], [0, 0, 0, 0], None)
-        };
-        let (col_date, col_date_shadow, col_date_halo) = if effective_light {
-            ([0, 0, 0, 255], [0, 0, 0, 0], None)
-        } else {
-            ([255, 255, 255, 255], [0, 0, 0, 0], None)
-        };
-        let _ = &self.zone_profile;
+        let profile = self.zone_profile.as_ref();
+        let (col_day, col_day_shadow, col_day_halo) = self.zone_text_styling(
+            profile.map(|p| &p.day_zone),
+            COL_DAY_BASE_LIGHT,
+            COL_DAY_BASE_DARK,
+        );
+        let (col_date, col_date_shadow, col_date_halo) = self.zone_text_styling(
+            profile.map(|p| &p.date_zone),
+            COL_DATE_BASE_LIGHT,
+            COL_DATE_BASE_DARK,
+        );
+        let (period, period_shadow, period_halo) = self.zone_text_styling(
+            profile.map(|p| &p.numeral_zone),
+            COL_AMPM_BASE_LIGHT,
+            COL_AMPM_BASE_DARK,
+        );
 
         let now = Local::now();
         let wday_full = now.format("%A").to_string().to_uppercase();
@@ -646,11 +645,11 @@ impl CenterHeroClock {
                 self.height,
                 ampm,
                 clock_right + 10.0,
-                cy + 84.0,
-                13.0,
-                col_date,
-                col_date_shadow,
-                col_date_halo,
+                cy + 80.0,
+                16.0,
+                period,
+                period_shadow,
+                period_halo,
                 FontWeight::SemiBold,
             );
         }
