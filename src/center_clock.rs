@@ -666,7 +666,15 @@ impl CenterHeroClock {
         }
 
         self.render_ui_overlay();
+        if let Some(renderer) = &mut self.renderer {
+            renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+        }
+        self.draw_lenses()
+    }
 
+    // Pointer motion changes optical uniforms only. Reuse the uploaded glyph
+    // distances until the next minute, layout, theme or wallpaper change.
+    pub fn draw_lenses(&mut self) -> bool {
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
         // Clock-theme-aware numeral light value (overrides wallpaper-adaptive for numerals only)
         let numeral_is_light_f32 = if self.numeral_is_light() {
@@ -683,8 +691,6 @@ impl CenterHeroClock {
         };
 
         if let Some(renderer) = &mut self.renderer {
-            renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
-
             let frameless_overlay = GlassSurface::new()
                 .material(Material::LiquidGlass)
                 .shape(Shape::RoundedRectangle { radius: 0.0 })

@@ -288,8 +288,8 @@ impl LauncherWidget {
             sel_y_spring: Spring::with_params(
                 LIST_Y + ROW_H * 0.5,
                 SpringParams {
-                    stiffness: 780.0,
-                    damping: 44.0,
+                    stiffness: 590.0,
+                    damping: 31.0,
                     mass: 0.65,
                     initial_velocity: 0.0,
                     epsilon: 0.25,
@@ -883,7 +883,12 @@ impl LauncherWidget {
         let mut still_sliding = false;
         if self.is_open {
             let was_sliding = !self.sel_y_spring.is_at_rest();
-            self.sel_y_spring.update(eff_dt);
+            // Integrate stiff selection springs in small steps even after a
+            // missed frame. A single large Euler step can overshoot a whole row.
+            let steps = (eff_dt * 180.0).ceil() as u32;
+            for _ in 0..steps {
+                self.sel_y_spring.update(eff_dt / steps as f32);
+            }
             if (self.sel_y_spring.value - self.sel_y_spring.target).abs() < 0.35
                 && self.sel_y_spring.velocity.abs() < 4.0
             {
@@ -892,6 +897,7 @@ impl LauncherWidget {
             still_sliding = !self.sel_y_spring.is_at_rest();
             if was_sliding || still_sliding {
                 self.overlay_dirty = true;
+                self.needs_redraw = true;
             }
         }
         was_fading || still_fading || still_sliding
@@ -1733,9 +1739,8 @@ impl LauncherWidget {
 
     fn open_motion(&self) -> (f32, f32) {
         let t = self.open_spring.value.clamp(0.0, 1.0);
-        let ease = t * t * (3.0 - 2.0 * t);
-        let slide_y = (1.0 - ease) * 18.0;
-        (ease, slide_y)
+        // The spring already eases the position. Let it drive the slide directly.
+        (t, (1.0 - t) * 20.0)
     }
 
     fn static_state_key(&self) -> u64 {
@@ -2468,6 +2473,11 @@ impl LauncherWidget {
             LIST_Y + ROW_H * (MAX_VISIBLE_ROWS as f32 - 0.5),
         ) - l.panel_y
             - l.panel_h * 0.5;
+        // Stretch along the direction of travel. The trailing edge lags
+        // behind the selection marker and catches up as the spring settles.
+        let velocity = self.sel_y_spring.velocity;
+        let lag = 5.0 * (velocity / 850.0).tanh();
+        let stretch = lag.abs();
         let list_type = if self.filtered.is_empty() {
             27.0
         } else {
@@ -2506,7 +2516,7 @@ impl LauncherWidget {
                     l.panel_w / w_total,
                     l.panel_h / h_total,
                 )
-                .curvature(ROW_H * 0.5 - 3.0)
+                .curvature(ROW_H * 0.5 - 3.0 + stretch)
                 .bevel(15.0)
                 .refraction(18.0)
                 .dispersion(0.12)
@@ -2514,7 +2524,12 @@ impl LauncherWidget {
                 .specular(1.20)
                 .fresnel(0.60)
                 .style_mode(eff_style)
-                .tint(selection_y, l.list_w * 0.5 - 1.0, fade, panel_light)
+                .tint(
+                    selection_y - lag,
+                    l.list_w * 0.5 - 1.0 - stretch * 0.6,
+                    fade,
+                    panel_light,
+                )
                 .element_type(list_type)
                 .pointer_pos(px, py),
         ];

@@ -1712,6 +1712,7 @@ fn main() {
     let mut prev_font_scale = glass_core::font::UIFont::global_scale();
     let mut last_frame = Instant::now();
     let mut last_draw = Instant::now();
+    let mut hero_pointer_dirty = false;
     let mut last_config_check = Instant::now();
     let mut last_config_modified = std::fs::metadata(&conf_path)
         .and_then(|m| m.modified())
@@ -1775,11 +1776,10 @@ fn main() {
         let _ = conn.flush();
 
         while let Ok((cursor_x, cursor_y)) = cursor_rx.try_recv() {
-            if app
-                .center_hero
-                .update_global_pointer(cursor_x as f32, cursor_y as f32)
-            {
-                app.center_hero.needs_redraw = true;
+            if app.island.hover_effects && !app.island.power_save {
+                hero_pointer_dirty |= app
+                    .center_hero
+                    .update_global_pointer(cursor_x as f32, cursor_y as f32);
             }
         }
 
@@ -1940,6 +1940,10 @@ fn main() {
         if app.island.hover_effects != prev_hover_effects {
             prev_hover_effects = app.island.hover_effects;
             let he = prev_hover_effects;
+            if !he {
+                app.center_hero.cursor_pos = [-10.0, -10.0];
+                hero_pointer_dirty = true;
+            }
             app.clock.hover_effects = he;
             app.todo.hover_effects = he;
             app.dock.hover_effects = he;
@@ -2124,8 +2128,7 @@ fn main() {
         };
         let frame_interval = Duration::from_millis(frame_ms);
         let draw_start = Instant::now();
-        let can_draw =
-            minute_changed || any_active || draw_start.duration_since(last_draw) >= frame_interval;
+        let can_draw = minute_changed || draw_start.duration_since(last_draw) >= frame_interval;
         if !can_draw {
             // Keep the final frame pending even if physics settles before it is drawn.
             app.island.needs_redraw |= island_active;
@@ -2155,8 +2158,16 @@ fn main() {
                     app.center_hero.draw();
                     app.center_hero.needs_redraw = false;
                     drawn = true;
+                } else if hero_pointer_dirty
+                    && app.center_hero.enabled
+                    && app.center_hero.show_time
+                    && !app.center_hero.hidden_by_launcher
+                {
+                    app.center_hero.draw_lenses();
+                    drawn = true;
                 }
             }
+            hero_pointer_dirty = false;
 
             if island_active || app.island.needs_redraw {
                 app.island.draw();
@@ -2217,7 +2228,21 @@ fn main() {
             let _ = conn.flush();
         }
 
-        let pending_redraw = app.island.needs_redraw
+        // Keep submitting frames only for lenses whose pointer wake is settling.
+        let settling = |r: &Option<glass_core::GlassRenderer>| {
+            r.as_ref()
+                .is_some_and(glass_core::GlassRenderer::pointer_in_motion)
+        };
+        if app.island.hover_effects && !app.island.power_save {
+            app.island.needs_redraw |= settling(&app.island.renderer);
+            app.clock.needs_redraw |= settling(&app.clock.renderer);
+            app.todo.needs_redraw |= settling(&app.todo.renderer);
+            app.dock.needs_redraw |= settling(&app.dock.renderer);
+            app.launcher.needs_redraw |= settling(&app.launcher.renderer);
+            hero_pointer_dirty |= settling(&app.center_hero.renderer);
+        }
+        let pending_redraw = hero_pointer_dirty
+            || app.island.needs_redraw
             || app.todo.needs_redraw
             || app.clock.needs_redraw
             || app.dock.needs_redraw
