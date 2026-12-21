@@ -1376,56 +1376,20 @@ impl TodoWidget {
         let is_liquid = self.effective_style_mode() >= 1.5;
         let opt_shadow = crate::dock::DockWidget::optical_shadow(is_light, is_liquid, 1.0);
 
-        // Apple macOS Typography & Contrast
-        let (col_primary, col_secondary, col_dimmed, _col_accent, col_shadow) = if is_light {
-            (
-                if self.pure_bw {
-                    [0, 0, 0, 255]
-                } else {
-                    [8, 12, 20, 255]
-                },
-                if self.pure_bw {
-                    [0, 0, 0, 255]
-                } else {
-                    [18, 24, 34, 255]
-                },
-                if self.pure_bw {
-                    [0, 0, 0, 255]
-                } else {
-                    [28, 36, 50, 255]
-                },
-                if self.pure_bw {
-                    [0, 0, 0, 255]
-                } else {
-                    [8, 12, 18, 255]
-                },
-                opt_shadow,
-            )
+        // Single solid ink typography with zero color mixing or drop shadows.
+        let col_ink = if is_light {
+            if self.pure_bw {
+                [0, 0, 0, 255]
+            } else {
+                [8, 12, 20, 255]
+            }
+        } else if self.pure_bw {
+            [255, 255, 255, 255]
         } else {
-            (
-                if self.pure_bw {
-                    [255, 255, 255, 255]
-                } else {
-                    Tokens::TEXT_PRIMARY
-                },
-                if self.pure_bw {
-                    [255, 255, 255, 255]
-                } else {
-                    Tokens::TEXT_SECONDARY
-                },
-                if self.pure_bw {
-                    [255, 255, 255, 255]
-                } else {
-                    Tokens::TEXT_TERTIARY
-                },
-                if self.pure_bw {
-                    [255, 255, 255, 255]
-                } else {
-                    Tokens::TEXT_PRIMARY
-                },
-                opt_shadow,
-            )
+            Tokens::TEXT_PRIMARY
         };
+        let (col_primary, col_secondary, col_dimmed, _col_accent, col_shadow) =
+            (col_ink, col_ink, col_ink, col_ink, opt_shadow);
 
         // ── Top Segmented Tabs: "Tasks ({count})" & "Agenda" (cy = 32.5) ──
         // Clean Apple / VisionOS Active Ink: Pure White on dark, Obsidian on light
@@ -1727,9 +1691,9 @@ impl TodoWidget {
                 };
 
                 let (text_col, weight) = if task.done {
-                    (row_dimmed, FontWeight::Regular)
+                    (row_dimmed, FontWeight::Medium)
                 } else {
-                    (row_primary, FontWeight::Regular)
+                    (row_primary, FontWeight::Medium)
                 };
 
                 // Slide-to-Delete: Pure optical translucent liquid glass

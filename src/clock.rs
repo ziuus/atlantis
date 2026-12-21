@@ -1615,19 +1615,7 @@ impl ClockWidget {
             } else {
                 [255, 255, 255, alpha_u8]
             };
-            let col_sub = if is_light {
-                if self.pure_bw {
-                    [0, 0, 0, alpha_u8]
-                } else {
-                    [50, 65, 85, (230.0 * exp_alpha) as u8]
-                }
-            } else {
-                if self.pure_bw {
-                    [255, 255, 255, alpha_u8]
-                } else {
-                    [215, 228, 245, (230.0 * exp_alpha) as u8]
-                }
-            };
+            let col_sub = col_p;
             let tile_base = if is_light { [0, 0, 0] } else { [255, 255, 255] };
 
             let now = Local::now();

@@ -3349,17 +3349,7 @@ impl IslandWidget {
                 Tokens::TEXT_PRIMARY
             }
         };
-        let col_dim = if is_light {
-            if self.pure_bw {
-                [0, 0, 0, 255]
-            } else {
-                [18, 24, 34, 230]
-            }
-        } else if self.pure_bw {
-            [255, 255, 255, 255]
-        } else {
-            [245, 248, 255, 235]
-        };
+        let col_dim = col_ink;
         let is_liquid = self.effective_style_mode() >= 1.5;
         let col_shadow =
             crate::dock::DockWidget::optical_shadow(is_light, is_liquid, self.current_alpha);
@@ -4484,8 +4474,8 @@ impl IslandWidget {
                     cx - island_w * 0.5 + 28.0,
                     island_top + 24.0,
                     Tokens::TYPE_CAPTION - 0.5,
-                    col_dim,
-                    FontWeight::Medium,
+                    col_ink,
+                    FontWeight::SemiBold,
                 );
 
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
@@ -4536,10 +4526,10 @@ impl IslandWidget {
                     if self.hover_effects { "FX" } else { "Still" },
                     fx_cx,
                     ab_cy,
-                    Tokens::TYPE_CAPTION - 1.0,
-                    if self.hover_effects { col_ink } else { col_dim },
+                    Tokens::TYPE_CAPTION - 0.5,
+                    col_ink,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
                 let sp_hover = self.is_hovered
                     && (cur_lx - sp_cx).abs() <= sp_hw
@@ -4633,10 +4623,10 @@ impl IslandWidget {
                     if self.dnd_enabled { "DND" } else { "Alert" },
                     dnd_cx,
                     ab_cy,
-                    Tokens::TYPE_CAPTION - 1.0,
-                    if self.dnd_enabled { col_ink } else { col_dim },
+                    Tokens::TYPE_CAPTION - 0.5,
+                    col_ink,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
                 let ab_hover = self.is_hovered
                     && (cur_lx - ab_cx).abs() <= ab_hw
@@ -4670,14 +4660,10 @@ impl IslandWidget {
                     ab_label,
                     ab_cx,
                     ab_cy,
-                    Tokens::TYPE_CAPTION - 1.0,
-                    if self.app_backdrop_solid {
-                        col_ink
-                    } else {
-                        col_dim
-                    },
+                    Tokens::TYPE_CAPTION - 0.5,
+                    col_ink,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
 
                 let toggles = [
