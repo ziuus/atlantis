@@ -2024,10 +2024,10 @@ impl TodoWidget {
                     "↵ Enter",
                     295.0 + tasks_offset_x,
                     add_bar_cy,
-                    12.0,
+                    13.0,
                     add_dimmed,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
             } else {
                 self.font.draw_text_centered_y(
@@ -2037,7 +2037,7 @@ impl TodoWidget {
                     "Add task",
                     42.0 + tasks_offset_x,
                     add_bar_cy,
-                    14.5,
+                    15.5,
                     add_secondary,
                     col_shadow,
                     FontWeight::Medium,
@@ -2136,10 +2136,10 @@ impl TodoWidget {
                         time_str,
                         64.0 + agenda_offset_x,
                         cy,
-                        11.0,
+                        12.5,
                         col_secondary,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
 
                     // Title (starts at x = 108.0)
@@ -2156,7 +2156,7 @@ impl TodoWidget {
                         &title,
                         108.0 + agenda_offset_x,
                         cy,
-                        13.5,
+                        14.5,
                         col_primary,
                         col_shadow,
                         FontWeight::Medium,
@@ -2171,10 +2171,10 @@ impl TodoWidget {
                         tag_str,
                         304.0 + agenda_offset_x,
                         cy,
-                        10.0,
+                        11.5,
                         col_dimmed,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 }
             }
@@ -2270,10 +2270,10 @@ impl TodoWidget {
                     "Sync",
                     72.0 + agenda_offset_x,
                     add_bar_cy,
-                    11.5,
+                    12.5,
                     col_primary,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
 
                 // 2. Events status count (cx = 175.0)
@@ -2285,10 +2285,10 @@ impl TodoWidget {
                     &cal_status,
                     175.0 + agenda_offset_x,
                     add_bar_cy,
-                    12.0,
+                    13.0,
                     col_secondary,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
 
                 // 3. Settings button pill with Lucide Settings gear icon (cx = 308.0)
