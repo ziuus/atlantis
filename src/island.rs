@@ -4568,7 +4568,7 @@ impl IslandWidget {
                 } else {
                     [255, 255, 255, if fx_hover { 28 } else { 14 }]
                 };
-                UIFont::draw_rounded_rect_fill(
+                UIFont::draw_glass_pill(
                     buf,
                     self.width,
                     self.height,
@@ -4578,6 +4578,8 @@ impl IslandWidget {
                     10.5,
                     10.5,
                     fx_bg,
+                    is_light,
+                    self.hover_effects || fx_hover,
                 );
                 self.font.draw_text_centered(
                     buf,
@@ -4595,7 +4597,7 @@ impl IslandWidget {
                     && (cur_lx - sp_cx).abs() <= sp_hw
                     && (cur_ly - ab_cy).abs() <= 11.0;
                 let sp_bg = [86, 178, 255, if sp_hover { 105 } else { 64 }];
-                UIFont::draw_rounded_rect_fill(
+                UIFont::draw_glass_pill(
                     buf,
                     self.width,
                     self.height,
@@ -4605,6 +4607,8 @@ impl IslandWidget {
                     10.5,
                     10.5,
                     sp_bg,
+                    is_light,
+                    sp_hover,
                 );
                 self.font.draw_text_centered(
                     buf,
@@ -4628,7 +4632,7 @@ impl IslandWidget {
                 } else {
                     [255, 255, 255, if eco_hover { 28 } else { 14 }]
                 };
-                UIFont::draw_rounded_rect_fill(
+                UIFont::draw_glass_pill(
                     buf,
                     self.width,
                     self.height,
@@ -4638,6 +4642,8 @@ impl IslandWidget {
                     10.5,
                     10.5,
                     eco_bg,
+                    is_light,
+                    self.power_save || eco_hover,
                 );
                 self.font.draw_text_centered(
                     buf,
@@ -4665,7 +4671,7 @@ impl IslandWidget {
                 } else {
                     [255, 255, 255, if dnd_hover { 28 } else { 14 }]
                 };
-                UIFont::draw_rounded_rect_fill(
+                UIFont::draw_glass_pill(
                     buf,
                     self.width,
                     self.height,
@@ -4675,6 +4681,8 @@ impl IslandWidget {
                     10.5,
                     10.5,
                     dnd_bg,
+                    is_light,
+                    self.dnd_enabled || dnd_hover,
                 );
                 self.font.draw_text_centered(
                     buf,
@@ -4702,7 +4710,7 @@ impl IslandWidget {
                 } else {
                     [255, 255, 255, if ab_hover { 28 } else { 14 }]
                 };
-                UIFont::draw_rounded_rect_fill(
+                UIFont::draw_glass_pill(
                     buf,
                     self.width,
                     self.height,
@@ -4712,6 +4720,8 @@ impl IslandWidget {
                     10.5,
                     10.5,
                     ab_bg,
+                    is_light,
+                    self.app_backdrop_solid || ab_hover,
                 );
                 self.font.draw_text_centered(
                     buf,
@@ -4766,7 +4776,7 @@ impl IslandWidget {
                     } else {
                         [255, 255, 255, 14]
                     };
-                    UIFont::draw_rounded_rect_fill(
+                    UIFont::draw_glass_pill(
                         buf,
                         self.width,
                         self.height,
@@ -4776,26 +4786,9 @@ impl IslandWidget {
                         13.0,
                         13.0,
                         bg,
+                        is_light,
+                        *is_on || hovered,
                     );
-                    if *is_on {
-                        let rim = if is_light {
-                            [0, 0, 0, 40]
-                        } else {
-                            [255, 255, 255, 55]
-                        };
-                        UIFont::draw_rounded_rect_stroke(
-                            buf,
-                            self.width,
-                            self.height,
-                            tx,
-                            tog_y,
-                            half_w,
-                            13.0,
-                            13.0,
-                            0.9,
-                            rim,
-                        );
-                    }
                     let txt_col = if *is_on {
                         col_ink
                     } else if self.pure_bw {
@@ -4899,16 +4892,18 @@ impl IslandWidget {
                         fill_col,
                     );
                     let knob_x = slider_left + slider_w * clamped;
-                    UIFont::draw_rounded_rect_fill(
+                    UIFont::draw_glass_pill(
                         buf,
                         self.width,
                         self.height,
                         knob_x,
                         sy,
-                        5.2,
-                        5.2,
-                        5.2,
+                        5.8,
+                        5.8,
+                        5.8,
                         fill_col,
+                        is_light,
+                        true,
                     );
 
                     self.font.draw_text_centered_y(
@@ -4978,7 +4973,7 @@ impl IslandWidget {
                             col_ink[2],
                             (col_ink[3] as f32 * row_alpha) as u8,
                         ];
-                        UIFont::draw_rounded_rect_fill(
+                        UIFont::draw_glass_pill(
                             buf,
                             self.width,
                             self.height,
@@ -4988,6 +4983,8 @@ impl IslandWidget {
                             13.0,
                             13.0,
                             bg,
+                            is_light,
+                            hovered,
                         );
                         self.font.draw_text_centered(
                             buf,

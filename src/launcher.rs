@@ -1797,7 +1797,7 @@ impl LauncherWidget {
         let detail_light = self.detail_light_cached();
         let l = self.layout();
 
-        let (s_ink, s_dim, s_acc, s_shadow, s_rim) = self.lens_palette(search_light, fade);
+        let (s_ink, s_dim, s_acc, s_shadow, _s_rim) = self.lens_palette(search_light, fade);
         let (ink, dim, acc, shadow, _rim) = self.lens_palette(panel_light, fade);
         let (d_ink, d_dim, d_acc, d_shadow, _d_rim) = self.lens_palette(detail_light, fade);
 
@@ -1852,7 +1852,7 @@ impl LauncherWidget {
             );
         }
 
-        UIFont::draw_rounded_rect_fill(
+        UIFont::draw_glass_pill(
             &mut buf,
             self.width,
             self.height,
@@ -1862,10 +1862,12 @@ impl LauncherWidget {
             13.0,
             13.0,
             if self.show_descriptions {
-                [s_ink[0], s_ink[1], s_ink[2], (s_ink[3] as f32 * 0.12) as u8]
+                [s_ink[0], s_ink[1], s_ink[2], (s_ink[3] as f32 * 0.14) as u8]
             } else {
-                s_rim
+                [s_ink[0], s_ink[1], s_ink[2], 12]
             },
+            search_light,
+            self.show_descriptions,
         );
         self.font.draw_text_centered(
             &mut buf,
@@ -1880,7 +1882,7 @@ impl LauncherWidget {
             FontWeight::Medium,
         );
 
-        UIFont::draw_rounded_rect_fill(
+        UIFont::draw_glass_pill(
             &mut buf,
             self.width,
             self.height,
@@ -1890,10 +1892,12 @@ impl LauncherWidget {
             13.0,
             13.0,
             if self.show_details {
-                [s_ink[0], s_ink[1], s_ink[2], (s_ink[3] as f32 * 0.12) as u8]
+                [s_ink[0], s_ink[1], s_ink[2], (s_ink[3] as f32 * 0.14) as u8]
             } else {
-                s_rim
+                [s_ink[0], s_ink[1], s_ink[2], 12]
             },
+            search_light,
+            self.show_details,
         );
         self.font.draw_text_centered(
             &mut buf,
@@ -1908,7 +1912,7 @@ impl LauncherWidget {
             FontWeight::Medium,
         );
 
-        UIFont::draw_rounded_rect_stroke(
+        UIFont::draw_glass_pill(
             &mut buf,
             self.width,
             self.height,
@@ -1917,8 +1921,9 @@ impl LauncherWidget {
             p.mode_hw,
             13.0,
             13.0,
-            1.0,
-            s_rim,
+            [s_ink[0], s_ink[1], s_ink[2], 12],
+            search_light,
+            false,
         );
         self.font.draw_text_centered(
             &mut buf,
@@ -2148,7 +2153,7 @@ impl LauncherWidget {
                             d_shadow,
                             FontWeight::Medium,
                         );
-                        UIFont::draw_rounded_rect_fill(
+                        UIFont::draw_glass_pill(
                             &mut buf,
                             self.width,
                             self.height,
@@ -2158,6 +2163,8 @@ impl LauncherWidget {
                             17.0,
                             17.0,
                             [d_ink[0], d_ink[1], d_ink[2], 32],
+                            detail_light,
+                            true,
                         );
                         self.font.draw_text_centered(
                             &mut buf,
@@ -2274,7 +2281,7 @@ impl LauncherWidget {
                             FontWeight::Medium,
                         );
 
-                        UIFont::draw_rounded_rect_fill(
+                        UIFont::draw_glass_pill(
                             &mut buf,
                             self.width,
                             self.height,
@@ -2284,6 +2291,8 @@ impl LauncherWidget {
                             17.0,
                             17.0,
                             [d_ink[0], d_ink[1], d_ink[2], 32],
+                            detail_light,
+                            true,
                         );
                         let cta = if app.is_action { "Run" } else { "Open" };
                         self.font.draw_text_centered(
