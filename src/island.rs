@@ -1188,7 +1188,7 @@ impl IslandWidget {
             + 'static,
     {
         let width = 640u32;
-        let height = 180u32;
+        let height = 280u32;
         let pos_y = 0i32;
 
         let surface = compositor.create_surface(qh);
@@ -1731,10 +1731,18 @@ impl IslandWidget {
                     return true;
                 }
 
-                // Vertical scroll in ControlCenter progressively expands/collapses the extra settings drawer (0..1);
+                // Vertical scroll in ControlCenter / Notifications progressively expands/collapses (0..1);
                 // once collapsed at 0.0, scrolling up returns to CompactPill.
                 if v_delta.abs() > 0.1 {
-                    if self.mode == IslandMode::ControlCenter {
+                    if matches!(
+                        self.mode,
+                        IslandMode::ControlCenter | IslandMode::Notifications
+                    ) {
+                        let extra_h = if self.mode == IslandMode::Notifications {
+                            90.0
+                        } else {
+                            60.0
+                        };
                         let step = if vertical.discrete != 0 {
                             vertical.discrete as f32 * 0.25
                         } else {
@@ -1745,7 +1753,7 @@ impl IslandWidget {
                         {
                             self.control_expand_t = (self.control_expand_t + step).clamp(0.0, 1.0);
                             self.target_h =
-                                Tokens::ISLAND_EXPANDED_H + 54.0 * self.control_expand_t;
+                                Tokens::ISLAND_EXPANDED_H + extra_h * self.control_expand_t;
                             self.animating = true;
                             self.needs_redraw = true;
                             self.needs_input_region_update = true;
@@ -1798,7 +1806,10 @@ impl IslandWidget {
             return;
         }
         self.hud = None;
-        if new_mode != IslandMode::ControlCenter {
+        if !matches!(
+            new_mode,
+            IslandMode::ControlCenter | IslandMode::Notifications
+        ) {
             self.control_expand_t = 0.0;
         }
         let old_mode = self.mode;
@@ -1857,10 +1868,14 @@ impl IslandWidget {
             | IslandMode::PowerMenu => {
                 // Unified standard geometry: ControlCenter grows smoothly with scroll progress
                 self.target_w = Tokens::ISLAND_EXPANDED_W;
-                self.target_h = if new_mode == IslandMode::ControlCenter {
-                    Tokens::ISLAND_EXPANDED_H + 54.0 * self.control_expand_t
-                } else {
-                    Tokens::ISLAND_EXPANDED_H
+                self.target_h = match new_mode {
+                    IslandMode::ControlCenter => {
+                        Tokens::ISLAND_EXPANDED_H + 60.0 * self.control_expand_t
+                    }
+                    IslandMode::Notifications => {
+                        Tokens::ISLAND_EXPANDED_H + 90.0 * self.control_expand_t
+                    }
+                    _ => Tokens::ISLAND_EXPANDED_H,
                 };
                 self.target_y = dock_y;
                 self.target_alpha = 1.0;
@@ -4172,33 +4187,33 @@ impl IslandWidget {
                 } else {
                     let row_w = island_w - 56.0;
                     let row_r = cx + row_w * 0.5;
-                    for (idx, n) in self.notif_history.iter().take(3).enumerate() {
+                    let extra_rows =
+                        (((self.current_h - Tokens::ISLAND_EXPANDED_H).max(0.0) / 30.0).floor()
+                            as usize)
+                            .min(3);
+                    for (idx, n) in self.notif_history.iter().take(3 + extra_rows).enumerate() {
                         let ry = island_top + 52.0 + (idx as f32) * 32.0;
                         let row_hover = self.is_hovered
                             && (cur_lx - cx).abs() <= row_w * 0.5
                             && (cur_ly - ry).abs() <= 13.0;
-                        let row_bg = if row_hover {
-                            if is_light {
+                        if row_hover {
+                            let row_bg = if is_light {
                                 [0, 0, 0, 20]
                             } else {
                                 [255, 255, 255, 26]
-                            }
-                        } else if is_light {
-                            [0, 0, 0, 10]
-                        } else {
-                            [255, 255, 255, 14]
-                        };
-                        UIFont::draw_rounded_rect_fill(
-                            buf,
-                            self.width,
-                            self.height,
-                            cx,
-                            ry,
-                            row_w * 0.5,
-                            13.0,
-                            9.0,
-                            row_bg,
-                        );
+                            };
+                            UIFont::draw_rounded_rect_fill(
+                                buf,
+                                self.width,
+                                self.height,
+                                cx,
+                                ry,
+                                row_w * 0.5,
+                                13.0,
+                                9.0,
+                                row_bg,
+                            );
+                        }
                         let app_tag = safe_truncate(&n.app, 9);
                         let summary_txt = safe_truncate(&n.summary, 24);
                         let line = if summary_txt.is_empty() {
