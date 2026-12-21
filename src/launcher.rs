@@ -288,9 +288,9 @@ impl LauncherWidget {
             sel_y_spring: Spring::with_params(
                 LIST_Y + ROW_H * 0.5,
                 SpringParams {
-                    stiffness: 590.0,
-                    damping: 31.0,
-                    mass: 0.65,
+                    stiffness: 420.0,
+                    damping: 24.5,
+                    mass: 0.72,
                     initial_velocity: 0.0,
                     epsilon: 0.25,
                 },
@@ -2382,14 +2382,15 @@ impl LauncherWidget {
                     [tone, tone, tone, (30.0 * fade) as u8],
                 );
             }
+            let sel_speed = (self.sel_y_spring.velocity / 550.0).abs().min(1.0);
             UIFont::draw_rounded_rect_fill(
                 &mut buf,
                 self.width,
                 self.height,
                 l.list_x + 8.0,
                 sel_y,
-                1.8,
-                12.5,
+                (1.8 - 0.35 * sel_speed).max(1.2),
+                12.5 + 7.5 * sel_speed,
                 1.8,
                 acc,
             );
@@ -2469,7 +2470,8 @@ impl LauncherWidget {
         // Stretch along the direction of travel. The trailing edge lags
         // behind the selection marker and catches up as the spring settles.
         let velocity = self.sel_y_spring.velocity;
-        let lag = 5.0 * (velocity / 850.0).tanh();
+        let vel_norm = (velocity / 550.0).clamp(-1.0, 1.0);
+        let lag = 6.5 * (velocity / 850.0).tanh();
         let stretch = lag.abs();
         let list_type = if self.filtered.is_empty() {
             27.0
@@ -2495,6 +2497,7 @@ impl LauncherWidget {
                 .specular(1.25)
                 .fresnel(0.60)
                 .style_mode(eff_style)
+                .deformation(vel_norm)
                 .tint(0.0, 0.0, fade, search_light)
                 .element_type(27.0)
                 .pointer_pos(px, py),
@@ -2517,6 +2520,7 @@ impl LauncherWidget {
                 .specular(1.20)
                 .fresnel(0.60)
                 .style_mode(eff_style)
+                .deformation(vel_norm)
                 .tint(
                     selection_y - lag,
                     l.list_w * 0.5 - 1.0 - stretch * 0.6,
