@@ -343,9 +343,9 @@ impl ClockWidget {
         });
 
         let spring_params = SpringParams {
-            stiffness: 320.0,
-            damping: 34.0,
-            mass: 0.92,
+            stiffness: 205.0,
+            damping: 22.0,
+            mass: 0.96,
             initial_velocity: 0.0,
             epsilon: 0.0015,
         };
@@ -1312,30 +1312,37 @@ impl ClockWidget {
                 horizontal,
                 ..
             } => {
-                if !self.is_compact {
-                    let v = vertical.absolute;
-                    let h = horizontal.absolute;
-                    if v > 0.5 || h > 0.5 || vertical.discrete > 0 {
-                        if !self.show_more && self.enabled_box_count() > 4 {
-                            self.show_more = true;
-                            self.more_spring.set_target(1.0);
-                            self.overlay_dirty = true;
-                            self.needs_input_region_update = true;
-                            self.needs_redraw = true;
-                        }
-                    } else if (v < -0.5 || h < -0.5 || vertical.discrete < 0)
-                        && self.show_more
-                        && !self.customizing
-                    {
+                let v = vertical.absolute;
+                let h = horizontal.absolute;
+                let scroll_down = v > 0.5 || h > 0.5 || vertical.discrete > 0;
+                let scroll_up = v < -0.5 || h < -0.5 || vertical.discrete < 0;
+                if self.is_compact {
+                    if scroll_down {
+                        self.expand();
+                        return true;
+                    }
+                    return false;
+                }
+                if scroll_down {
+                    if !self.show_more && self.enabled_box_count() > 4 {
+                        self.show_more = true;
+                        self.more_spring.set_target(1.0);
+                        self.overlay_dirty = true;
+                        self.needs_input_region_update = true;
+                        self.needs_redraw = true;
+                    }
+                } else if scroll_up {
+                    if self.show_more && !self.customizing {
                         self.show_more = false;
                         self.more_spring.set_target(0.0);
                         self.overlay_dirty = true;
                         self.needs_input_region_update = true;
                         self.needs_redraw = true;
+                    } else if !self.customizing {
+                        self.collapse();
                     }
-                    return true;
                 }
-                false
+                true
             }
         }
     }

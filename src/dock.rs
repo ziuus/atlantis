@@ -303,8 +303,8 @@ impl DockWidget {
         });
 
         let spring_params = SpringParams {
-            stiffness: 240.0,
-            damping: 24.0,
+            stiffness: 195.0,
+            damping: 20.5,
             mass: 1.0,
             initial_velocity: 0.0,
             epsilon: 0.001,
@@ -921,7 +921,21 @@ impl DockWidget {
                 }
                 true
             }
-            _ => true,
+            PointerEventKind::Axis { vertical, .. } => {
+                let d = if vertical.discrete != 0 {
+                    vertical.discrete as f64
+                } else {
+                    vertical.absolute
+                };
+                if d < -0.1 && self.is_compact {
+                    self.expand();
+                    return true;
+                } else if d > 0.1 && !self.is_compact {
+                    self.collapse();
+                    return true;
+                }
+                false
+            }
         }
     }
 

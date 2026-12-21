@@ -1718,32 +1718,25 @@ impl IslandWidget {
                     0.0
                 };
 
-                // Wheel scroll on CompactPill adjusts volume via wpctl and triggers interactive HUD popup
-                if (self.mode == IslandMode::CompactPill || self.hud.is_some()) && delta.abs() > 0.1
-                {
-                    let step = if delta > 0.0 { "5%-" } else { "5%+" };
-                    let _ = Command::new("wpctl")
-                        .args(["set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@", step])
-                        .status();
-                    let (vol, muted) = query_wpctl_volume();
-                    self.sys_stats.vol_pct = vol;
-                    self.sys_stats.vol_muted = muted;
-                    let text = if muted {
-                        "Muted".to_string()
-                    } else {
-                        format!("{}%", vol)
-                    };
-                    self.trigger_hud(HudKind::Volume, vol as f32 / 100.0, text);
+                // Scroll down on CompactPill expands the Island so the edge morph animation is visible;
+                // scroll up from the first expanded page collapses back to CompactPill.
+                if self.mode == IslandMode::CompactPill && self.hud.is_none() && delta > 0.1 {
+                    self.set_mode(self.default_expanded_mode());
+                    self.last_mode_cycle = Instant::now();
+                    self.is_swiping = false;
                     return true;
                 }
 
                 if delta.abs() > 0.1 && self.last_mode_cycle.elapsed() >= Duration::from_millis(220)
                 {
-                    if delta > 0.0 {
+                    if delta < 0.0 && self.mode == self.default_expanded_mode() {
+                        self.set_mode(IslandMode::CompactPill);
+                    } else if delta > 0.0 {
                         self.cycle_mode_forward();
                     } else {
                         self.cycle_mode_backward();
                     }
+                    self.last_mode_cycle = Instant::now();
                     self.is_swiping = false;
                     return true;
                 }
@@ -2513,10 +2506,9 @@ impl IslandWidget {
         }
         let effective_dt = (dt * self.anim_speed).clamp(0.0, 0.05);
 
-        // Apple Liquid Motion: fluid volume preservation (coupled squash & stretch)
-        // Substepped semi-implicit integration (<= 1/240s) for silky bounce with zero jitter.
-        let spring_k = 320.0f32;
-        let damping = 23.0f32; // damping ratio ~0.64: lively yet crisp settle
+        // Apple Liquid Motion: lush spring timing so edge shimmer & volume squash are clearly visible.
+        let spring_k = 195.0f32;
+        let damping = 18.5f32;
 
         let min_w = if self.mode == IslandMode::Hidden {
             self.target_w

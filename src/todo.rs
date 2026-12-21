@@ -321,8 +321,8 @@ impl TodoWidget {
             size_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 220.0,
-                    damping: 24.0,
+                    stiffness: 185.0,
+                    damping: 20.0,
                     mass: 1.0,
                     initial_velocity: 0.0,
                     epsilon: 0.001,
@@ -799,15 +799,22 @@ impl TodoWidget {
                 };
 
                 if delta.abs() > 0.1 {
+                    if self.is_compact {
+                        if delta > 0.0 {
+                            self.expand();
+                            return true;
+                        }
+                        return false;
+                    }
                     if ly < 55.0 {
+                        if delta < 0.0 && !self.is_editing && !self.is_cal_editing {
+                            self.collapse();
+                            return true;
+                        }
                         // Top tabs: scroll switches between Tasks and Agenda
                         if delta > 0.0 && self.active_tab == 0 {
                             self.active_tab = 1;
                             self.tab_spring.set_target(1.0);
-                            return true;
-                        } else if delta < 0.0 && self.active_tab == 1 {
-                            self.active_tab = 0;
-                            self.tab_spring.set_target(0.0);
                             return true;
                         }
                     } else if self.active_tab == 0 {
