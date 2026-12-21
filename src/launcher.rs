@@ -31,22 +31,22 @@ use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
 pub const LAUNCHER_W: u32 = 860;
-pub const LAUNCHER_H: u32 = 444;
+pub const LAUNCHER_H: u32 = 462;
 
 // Crystal-clear non-overlapping Liquid Glass surfaces: search capsule, list deck, and optional side inspector.
 const SEARCH_Y: f32 = 8.0;
 const SEARCH_H: f32 = 60.0;
 
 const PANEL_Y: f32 = 80.0;
-const PANEL_H: f32 = 354.0;
+const PANEL_H: f32 = 372.0;
 const PANEL_RADIUS: f32 = 28.0;
 
-const LIST_Y: f32 = 96.0;
-const ROW_H: f32 = 60.0;
-const FOOTER_TEXT_Y: f32 = 414.0;
+const LIST_Y: f32 = 100.0;
+const ROW_H: f32 = 62.0;
+const FOOTER_TEXT_Y: f32 = 432.0;
 
 const MAX_VISIBLE_ROWS: usize = 5;
-const ICON_SZ: u32 = 40;
+const ICON_SZ: u32 = 34;
 
 struct SearchPills {
     mode_cx: f32,
@@ -2005,7 +2005,7 @@ impl LauncherWidget {
                 };
                 let ry = LIST_Y + ROW_H * 0.5 + (slot as f32) * ROW_H + slide_y;
 
-                let icon_cx = l.list_x + 38.0;
+                let icon_cx = l.list_x + 48.0;
                 match item {
                     SearchResult::Calc { expr, value } => {
                         self.font.draw_text_centered(
@@ -2032,7 +2032,7 @@ impl LauncherWidget {
                             self.width,
                             self.height,
                             &title,
-                            l.list_x + 74.0,
+                            l.list_x + 78.0,
                             ry,
                             17.0,
                             ink,
@@ -2058,8 +2058,8 @@ impl LauncherWidget {
                     SearchResult::App(app) => {
                         self.draw_item_icon(&mut buf, app, (icon_cx, ry), ink, fade);
 
-                        let right_reserve = if !self.show_details { 90.0 } else { 24.0 };
-                        let avail_w = (l.list_w - 76.0 - right_reserve).max(120.0);
+                        let right_reserve = if !self.show_details { 96.0 } else { 32.0 };
+                        let avail_w = (l.list_w - 84.0 - right_reserve).max(120.0);
                         if self.show_descriptions && !app.comment.is_empty() {
                             let title =
                                 self.truncate_text(&app.name, avail_w, 19.0, FontWeight::SemiBold);
@@ -2068,7 +2068,7 @@ impl LauncherWidget {
                                 self.width,
                                 self.height,
                                 &title,
-                                l.list_x + 74.0,
+                                l.list_x + 78.0,
                                 ry - 10.0,
                                 19.0,
                                 ink,
@@ -2082,7 +2082,7 @@ impl LauncherWidget {
                                 self.width,
                                 self.height,
                                 &desc,
-                                l.list_x + 74.0,
+                                l.list_x + 78.0,
                                 ry + 11.0,
                                 15.0,
                                 dim,
@@ -2097,7 +2097,7 @@ impl LauncherWidget {
                                 self.width,
                                 self.height,
                                 &title,
-                                l.list_x + 74.0,
+                                l.list_x + 78.0,
                                 ry,
                                 19.0,
                                 ink,
@@ -2421,8 +2421,8 @@ impl LauncherWidget {
                     self.height,
                     l.list_x + l.list_w * 0.5,
                     sel_y,
-                    l.list_w * 0.5 - 1.0,
-                    ROW_H * 0.5 - 3.0,
+                    l.list_w * 0.5 - 10.0,
+                    ROW_H * 0.5 - 4.0,
                     16.0,
                     [tone, tone, tone, (30.0 * fade) as u8],
                 );
@@ -2432,11 +2432,11 @@ impl LauncherWidget {
                 &mut buf,
                 self.width,
                 self.height,
-                l.list_x + 8.0,
+                l.list_x + 19.0,
                 sel_y,
-                (1.8 - 0.35 * sel_speed).max(1.2),
-                12.5 + 7.5 * sel_speed,
-                1.8,
+                (1.6 - 0.30 * sel_speed).max(1.1),
+                11.0 + 6.5 * sel_speed,
+                1.6,
                 acc,
             );
             if !self.show_details {
@@ -2457,7 +2457,7 @@ impl LauncherWidget {
                         self.width,
                         self.height,
                         cta,
-                        l.list_x + l.list_w - 18.0 - cw,
+                        l.list_x + l.list_w - 26.0 - cw,
                         sel_y,
                         13.5,
                         acc,
@@ -2518,7 +2518,7 @@ impl LauncherWidget {
         let vel_norm = (velocity / 550.0).clamp(-1.0, 1.0);
         let lag = 5.5 * (velocity / 720.0).tanh();
         let stretch = lag.abs();
-        let max_lens_y = (l.panel_h * 0.5 - 16.0 - (ROW_H * 0.5 - 3.0 + stretch)).max(0.0);
+        let max_lens_y = (l.panel_h * 0.5 - 16.0 - (ROW_H * 0.5 - 4.0 + stretch)).max(0.0);
         let lens_center_y = (selection_y - lag).clamp(-max_lens_y, max_lens_y);
         let list_type = if self.filtered.is_empty() {
             27.0
@@ -2559,7 +2559,7 @@ impl LauncherWidget {
                     l.panel_w / w_total,
                     l.panel_h / h_total,
                 )
-                .curvature(ROW_H * 0.5 - 3.0 + stretch)
+                .curvature(ROW_H * 0.5 - 4.0 + stretch)
                 .bevel(15.0)
                 .refraction(18.0)
                 .dispersion(0.12)
@@ -2570,7 +2570,7 @@ impl LauncherWidget {
                 .deformation(vel_norm)
                 .tint(
                     lens_center_y,
-                    l.list_w * 0.5 - 1.0 - stretch * 0.6,
+                    l.list_w * 0.5 - 10.0 - stretch * 0.6,
                     fade,
                     panel_light,
                 )
