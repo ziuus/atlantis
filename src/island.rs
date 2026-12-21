@@ -715,7 +715,7 @@ pub struct IslandWidget {
     pub app_backdrop_solid: bool,
     pub power_save: bool,
     pub hover_effects: bool,
-    pub control_expanded: bool,
+    pub control_expand_t: f32,
     pub dnd_enabled: bool,
     pub opened_via_shortcut: bool,
     pub theme_mode: u32,
@@ -1330,7 +1330,7 @@ impl IslandWidget {
             app_backdrop_solid: true,
             power_save: false,
             hover_effects: true,
-            control_expanded: false,
+            control_expand_t: 0.0,
             dnd_enabled: false,
             opened_via_shortcut: false,
             theme_mode,
@@ -1720,20 +1720,21 @@ impl IslandWidget {
                     0.0
                 };
 
-                // Scroll down in ControlCenter expands the extra settings drawer (Style, Theme, Auto-Hide, Edge);
-                // scroll up collapses it back before cycling/collapsing.
-                if self.mode == IslandMode::ControlCenter && delta.abs() > 0.1 {
-                    if delta > 0.1 && !self.control_expanded {
-                        self.control_expanded = true;
-                        self.target_h = Tokens::ISLAND_EXPANDED_H + 54.0;
-                        self.animating = true;
-                        self.needs_redraw = true;
-                        self.needs_input_region_update = true;
-                        return true;
-                    }
-                    if delta < -0.1 && self.control_expanded {
-                        self.control_expanded = false;
-                        self.target_h = Tokens::ISLAND_EXPANDED_H;
+                // Scroll down in ControlCenter progressively expands the extra settings drawer (0..1);
+                // scroll up progressively collapses it back before cycling/collapsing.
+                if self.mode == IslandMode::ControlCenter {
+                    let step = if vertical.discrete != 0 {
+                        vertical.discrete as f32 * 0.25
+                    } else if vertical.absolute.abs() > 0.1 {
+                        (vertical.absolute as f32) / 90.0
+                    } else {
+                        0.0
+                    };
+                    if (step > 0.0 && self.control_expand_t < 1.0)
+                        || (step < 0.0 && self.control_expand_t > 0.0)
+                    {
+                        self.control_expand_t = (self.control_expand_t + step).clamp(0.0, 1.0);
+                        self.target_h = Tokens::ISLAND_EXPANDED_H + 54.0 * self.control_expand_t;
                         self.animating = true;
                         self.needs_redraw = true;
                         self.needs_input_region_update = true;
@@ -1787,7 +1788,7 @@ impl IslandWidget {
         }
         self.hud = None;
         if new_mode != IslandMode::ControlCenter {
-            self.control_expanded = false;
+            self.control_expand_t = 0.0;
         }
         let old_mode = self.mode;
         self.prev_mode = old_mode;
@@ -1843,10 +1844,10 @@ impl IslandWidget {
             | IslandMode::QuickAccess
             | IslandMode::SystemOverview
             | IslandMode::PowerMenu => {
-                // Unified standard geometry: ControlCenter grows taller when scrolled open for extra settings
+                // Unified standard geometry: ControlCenter grows smoothly with scroll progress
                 self.target_w = Tokens::ISLAND_EXPANDED_W;
-                self.target_h = if new_mode == IslandMode::ControlCenter && self.control_expanded {
-                    Tokens::ISLAND_EXPANDED_H + 54.0
+                self.target_h = if new_mode == IslandMode::ControlCenter {
+                    Tokens::ISLAND_EXPANDED_H + 54.0 * self.control_expand_t
                 } else {
                     Tokens::ISLAND_EXPANDED_H
                 };
@@ -4898,8 +4899,11 @@ impl IslandWidget {
                     );
                 }
 
-                if self.current_h > Tokens::ISLAND_EXPANDED_H + 14.0 {
-                    let row_y = island_top + 162.0;
+                let drawer_t =
+                    ((self.current_h - Tokens::ISLAND_EXPANDED_H) / 54.0).clamp(0.0, 1.0);
+                if drawer_t > 0.15 {
+                    let row_alpha = ((drawer_t - 0.15) / 0.85).clamp(0.0, 1.0);
+                    let row_y = island_top + 132.0 + 30.0 * drawer_t;
                     let style_lbl = if self.style_mode >= 1.5 {
                         "Liquid"
                     } else if self.style_mode >= 0.5 {
@@ -4933,15 +4937,21 @@ impl IslandWidget {
                             && (cur_ly - row_y).abs() <= 13.0;
                         let bg = if hovered {
                             if is_light {
-                                Tokens::INNER_TILE_BG_HOVER_LIGHT
+                                [0, 0, 0, (36.0 * row_alpha) as u8]
                             } else {
-                                Tokens::INNER_TILE_BG_HOVER_DARK
+                                [255, 255, 255, (40.0 * row_alpha) as u8]
                             }
                         } else if is_light {
-                            [0, 0, 0, 12]
+                            [0, 0, 0, (12.0 * row_alpha) as u8]
                         } else {
-                            [255, 255, 255, 16]
+                            [255, 255, 255, (16.0 * row_alpha) as u8]
                         };
+                        let pill_ink = [
+                            col_ink[0],
+                            col_ink[1],
+                            col_ink[2],
+                            (col_ink[3] as f32 * row_alpha) as u8,
+                        ];
                         UIFont::draw_rounded_rect_fill(
                             buf,
                             self.width,
@@ -4961,7 +4971,7 @@ impl IslandWidget {
                             ex,
                             row_y,
                             12.5,
-                            col_ink,
+                            pill_ink,
                             col_shadow,
                             FontWeight::SemiBold,
                         );
@@ -5562,7 +5572,7 @@ impl IslandWidget {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.width.hash(&mut h);
         self.height.hash(&mut h);
-        self.control_expanded.hash(&mut h);
+        ((self.control_expand_t * 20.0).round() as i32).hash(&mut h);
         std::mem::discriminant(&self.mode).hash(&mut h);
         self.transition_from_mode
             .map(|m| std::mem::discriminant(&m))
@@ -5965,7 +5975,7 @@ impl IslandWidget {
                     self.save_config();
                     return;
                 }
-                if self.control_expanded && (ly - (island_top + 162.0)).abs() <= 15.0 {
+                if self.control_expand_t > 0.5 && (ly - (island_top + 162.0)).abs() <= 15.0 {
                     let ep_w = (island_w - 56.0) / 4.0;
                     let ep_start_x = island_cx - island_w * 0.5 + 28.0 + ep_w * 0.5;
                     for idx in 0..4 {
