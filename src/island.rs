@@ -715,6 +715,7 @@ pub struct IslandWidget {
     pub app_backdrop_solid: bool,
     pub power_save: bool,
     pub hover_effects: bool,
+    pub control_expanded: bool,
     pub dnd_enabled: bool,
     pub opened_via_shortcut: bool,
     pub theme_mode: u32,
@@ -1329,6 +1330,7 @@ impl IslandWidget {
             app_backdrop_solid: true,
             power_save: false,
             hover_effects: true,
+            control_expanded: false,
             dnd_enabled: false,
             opened_via_shortcut: false,
             theme_mode,
@@ -1718,6 +1720,27 @@ impl IslandWidget {
                     0.0
                 };
 
+                // Scroll down in ControlCenter expands the extra settings drawer (Style, Theme, Auto-Hide, Edge);
+                // scroll up collapses it back before cycling/collapsing.
+                if self.mode == IslandMode::ControlCenter && delta.abs() > 0.1 {
+                    if delta > 0.1 && !self.control_expanded {
+                        self.control_expanded = true;
+                        self.target_h = Tokens::ISLAND_EXPANDED_H + 54.0;
+                        self.animating = true;
+                        self.needs_redraw = true;
+                        self.needs_input_region_update = true;
+                        return true;
+                    }
+                    if delta < -0.1 && self.control_expanded {
+                        self.control_expanded = false;
+                        self.target_h = Tokens::ISLAND_EXPANDED_H;
+                        self.animating = true;
+                        self.needs_redraw = true;
+                        self.needs_input_region_update = true;
+                        return true;
+                    }
+                }
+
                 // Scroll down on CompactPill expands the Island so the edge morph animation is visible;
                 // scroll up from the first expanded page collapses back to CompactPill.
                 if self.mode == IslandMode::CompactPill && self.hud.is_none() && delta > 0.1 {
@@ -1763,6 +1786,9 @@ impl IslandWidget {
             return;
         }
         self.hud = None;
+        if new_mode != IslandMode::ControlCenter {
+            self.control_expanded = false;
+        }
         let old_mode = self.mode;
         self.prev_mode = old_mode;
         self.mode = new_mode;
@@ -1817,9 +1843,13 @@ impl IslandWidget {
             | IslandMode::QuickAccess
             | IslandMode::SystemOverview
             | IslandMode::PowerMenu => {
-                // Unified standard geometry: all expanded pages have identical 460x120px footprint
+                // Unified standard geometry: ControlCenter grows taller when scrolled open for extra settings
                 self.target_w = Tokens::ISLAND_EXPANDED_W;
-                self.target_h = Tokens::ISLAND_EXPANDED_H;
+                self.target_h = if new_mode == IslandMode::ControlCenter && self.control_expanded {
+                    Tokens::ISLAND_EXPANDED_H + 54.0
+                } else {
+                    Tokens::ISLAND_EXPANDED_H
+                };
                 self.target_y = dock_y;
                 self.target_alpha = 1.0;
             }
@@ -4867,6 +4897,76 @@ impl IslandWidget {
                         FontWeight::SemiBold,
                     );
                 }
+
+                if self.current_h > Tokens::ISLAND_EXPANDED_H + 14.0 {
+                    let row_y = island_top + 162.0;
+                    let style_lbl = if self.style_mode >= 1.5 {
+                        "Liquid"
+                    } else if self.style_mode >= 0.5 {
+                        "Frost"
+                    } else {
+                        "Obsidian"
+                    };
+                    let theme_lbl = match self.theme_mode {
+                        1 => "Dark",
+                        2 => "Light",
+                        _ => "Auto",
+                    };
+                    let hide_lbl = if self.auto_hide {
+                        "Hide: On"
+                    } else {
+                        "Hide: Off"
+                    };
+                    let edge_lbl = match self.dock_mode {
+                        IslandDockMode::Floating => "Float",
+                        IslandDockMode::AttachedStraight => "Edge",
+                        IslandDockMode::AttachedCurved => "Notch",
+                    };
+                    let extra_pills = [style_lbl, theme_lbl, hide_lbl, edge_lbl];
+                    let ep_w = (island_w - 56.0) / 4.0;
+                    let ep_start_x = cx - island_w * 0.5 + 28.0 + ep_w * 0.5;
+                    for (idx, lbl) in extra_pills.iter().enumerate() {
+                        let ex = ep_start_x + (idx as f32) * ep_w;
+                        let hw = (ep_w - 8.0) * 0.5;
+                        let hovered = self.is_hovered
+                            && (cur_lx - ex).abs() <= hw
+                            && (cur_ly - row_y).abs() <= 13.0;
+                        let bg = if hovered {
+                            if is_light {
+                                Tokens::INNER_TILE_BG_HOVER_LIGHT
+                            } else {
+                                Tokens::INNER_TILE_BG_HOVER_DARK
+                            }
+                        } else if is_light {
+                            [0, 0, 0, 12]
+                        } else {
+                            [255, 255, 255, 16]
+                        };
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            ex,
+                            row_y,
+                            hw,
+                            13.0,
+                            13.0,
+                            bg,
+                        );
+                        self.font.draw_text_centered(
+                            buf,
+                            self.width,
+                            self.height,
+                            lbl,
+                            ex,
+                            row_y,
+                            12.5,
+                            col_ink,
+                            col_shadow,
+                            FontWeight::SemiBold,
+                        );
+                    }
+                }
             }
             IslandMode::SystemOverview => {
                 // Header
@@ -5462,6 +5562,7 @@ impl IslandWidget {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.width.hash(&mut h);
         self.height.hash(&mut h);
+        self.control_expanded.hash(&mut h);
         std::mem::discriminant(&self.mode).hash(&mut h);
         self.transition_from_mode
             .map(|m| std::mem::discriminant(&m))
@@ -5863,6 +5964,40 @@ impl IslandWidget {
                     self.needs_redraw = true;
                     self.save_config();
                     return;
+                }
+                if self.control_expanded && (ly - (island_top + 162.0)).abs() <= 15.0 {
+                    let ep_w = (island_w - 56.0) / 4.0;
+                    let ep_start_x = island_cx - island_w * 0.5 + 28.0 + ep_w * 0.5;
+                    for idx in 0..4 {
+                        let ex = ep_start_x + (idx as f32) * ep_w;
+                        if (lx - ex).abs() <= ep_w * 0.5 {
+                            match idx {
+                                0 => {
+                                    self.style_mode = if self.style_mode >= 1.5 {
+                                        1.0
+                                    } else if self.style_mode >= 0.5 {
+                                        0.0
+                                    } else {
+                                        2.0
+                                    };
+                                }
+                                1 => {
+                                    self.theme_mode = (self.theme_mode + 1) % 3;
+                                }
+                                2 => {
+                                    self.auto_hide = !self.auto_hide;
+                                }
+                                _ => {
+                                    self.dock_mode = self.dock_mode.next();
+                                    self.target_y = self.dock_mode.dock_y();
+                                    self.needs_input_region_update = true;
+                                }
+                            }
+                            self.needs_redraw = true;
+                            self.save_config();
+                            return;
+                        }
+                    }
                 }
                 let tog_w = (island_w - 52.0) / 4.0;
                 let tog_start_x = island_cx - island_w * 0.5 + 26.0 + tog_w * 0.5;

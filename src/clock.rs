@@ -2997,7 +2997,13 @@ impl ClockWidget {
                         let _ = (cached_tile_lights, theme_override);
                         let tile_light_f32 = is_light_f32;
 
-                        let motion_speed = (self.size_spring.velocity.abs() / 4.5).clamp(0.0, 1.0);
+                        let motion_speed = (self
+                            .size_spring
+                            .velocity
+                            .abs()
+                            .max(self.more_spring.velocity.abs())
+                            / 4.5)
+                            .clamp(0.0, 1.0);
                         Some(
                             GlassSurface::new()
                                 .material(Material::LiquidGlass)
