@@ -691,7 +691,7 @@ impl LauncherWidget {
         } else {
             [255, 255, 255, a]
         };
-        let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.78).round() as u8];
+        let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.94).round() as u8];
         let accent = if self.pure_bw {
             if lens_light {
                 [0, 0, 0, a]
@@ -2025,8 +2025,12 @@ impl LauncherWidget {
                                 shadow,
                                 FontWeight::SemiBold,
                             );
-                            let desc =
-                                self.truncate_text(&app.comment, avail_w, 14.5, FontWeight::Medium);
+                            let desc = self.truncate_text(
+                                &app.comment,
+                                avail_w,
+                                14.5,
+                                FontWeight::SemiBold,
+                            );
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
@@ -2037,7 +2041,7 @@ impl LauncherWidget {
                                 14.5,
                                 dim,
                                 shadow,
-                                FontWeight::Medium,
+                                FontWeight::SemiBold,
                             );
                         } else {
                             let title =
@@ -2228,7 +2232,7 @@ impl LauncherWidget {
                             desc_src,
                             l.detail_w - 44.0,
                             15.5,
-                            FontWeight::Medium,
+                            FontWeight::SemiBold,
                             3,
                         );
                         for (li, line) in lines.iter().enumerate() {
@@ -2242,7 +2246,7 @@ impl LauncherWidget {
                                 15.5,
                                 d_dim,
                                 d_shadow,
-                                FontWeight::Medium,
+                                FontWeight::SemiBold,
                             );
                         }
                         let count = *self.freq.get(&app.name).unwrap_or(&0);
