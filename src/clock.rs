@@ -1312,42 +1312,33 @@ impl ClockWidget {
                 horizontal,
                 ..
             } => {
-                let step = if vertical.discrete != 0 {
-                    vertical.discrete as f32 * 0.25
-                } else if vertical.absolute.abs() > 0.1 {
-                    (vertical.absolute as f32) / 90.0
-                } else if horizontal.discrete != 0 {
-                    horizontal.discrete as f32 * 0.25
-                } else if horizontal.absolute.abs() > 0.1 {
-                    (horizontal.absolute as f32) / 90.0
-                } else {
-                    0.0
-                };
+                let v = vertical.absolute;
+                let h = horizontal.absolute;
+                let scroll_down = v > 0.5 || h > 0.5 || vertical.discrete > 0;
+                let scroll_up = v < -0.5 || h < -0.5 || vertical.discrete < 0;
                 if self.is_compact {
-                    if step > 0.0 {
+                    if scroll_down {
                         self.expand();
                         return true;
                     }
                     return false;
                 }
-                if step > 0.0 {
-                    if self.enabled_box_count() > 4 && self.more_spring.target < 1.0 {
-                        let next = (self.more_spring.target + step).clamp(0.0, 1.0);
-                        self.show_more = next > 0.05;
-                        self.more_spring.set_target(next);
+                if scroll_down {
+                    if !self.show_more && self.enabled_box_count() > 4 {
+                        self.show_more = true;
+                        self.more_spring.set_target(1.0);
                         self.overlay_dirty = true;
                         self.needs_input_region_update = true;
                         self.needs_redraw = true;
                     }
-                } else if step < 0.0 && !self.customizing {
-                    if self.more_spring.target > 0.0 {
-                        let next = (self.more_spring.target + step).clamp(0.0, 1.0);
-                        self.show_more = next > 0.05;
-                        self.more_spring.set_target(next);
+                } else if scroll_up {
+                    if self.show_more && !self.customizing {
+                        self.show_more = false;
+                        self.more_spring.set_target(0.0);
                         self.overlay_dirty = true;
                         self.needs_input_region_update = true;
                         self.needs_redraw = true;
-                    } else {
+                    } else if !self.customizing {
                         self.collapse();
                     }
                 }
