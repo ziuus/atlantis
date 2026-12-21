@@ -4629,9 +4629,21 @@ impl IslandWidget {
                 let cur_ly = self.cursor_pos[1] * (self.height as f32);
 
                 let toggles = [
-                    ("Wi-Fi", self.sys_stats.wifi_enabled),
-                    ("Bluetooth", self.sys_stats.bt_enabled),
-                    ("BG Audio", self.wp_music_enabled),
+                    (
+                        "Wi-Fi",
+                        self.sys_stats.wifi_enabled,
+                        glass_core::font::icons::ICON_WIFI,
+                    ),
+                    (
+                        "BT",
+                        self.sys_stats.bt_enabled,
+                        glass_core::font::icons::ICON_BLUETOOTH,
+                    ),
+                    (
+                        "Audio",
+                        self.wp_music_enabled,
+                        glass_core::font::icons::ICON_MUSIC,
+                    ),
                     (
                         if self.sys_stats.vol_muted {
                             "Muted"
@@ -4639,13 +4651,18 @@ impl IslandWidget {
                             "Sound"
                         },
                         !self.sys_stats.vol_muted,
+                        if self.sys_stats.vol_muted {
+                            glass_core::font::icons::ICON_VOLUME_OFF
+                        } else {
+                            glass_core::font::icons::ICON_VOLUME
+                        },
                     ),
                 ];
                 let tog_w = (island_w - 56.0) / 4.0;
                 let tog_start_x = cx - island_w * 0.5 + 28.0 + tog_w * 0.5;
                 let tog_y = island_top + 56.0;
 
-                for (idx, (label, is_on)) in toggles.iter().enumerate() {
+                for (idx, (label, is_on, icon)) in toggles.iter().enumerate() {
                     let tx = tog_start_x + (idx as f32) * tog_w;
                     let half_w = (tog_w - 8.0) * 0.5;
                     let hovered = self.is_hovered
@@ -4690,14 +4707,30 @@ impl IslandWidget {
                     } else {
                         [240, 245, 255, 215]
                     };
-                    self.font.draw_text_centered(
+                    let icon_sz = 13.5f32;
+                    let gap = 5.0f32;
+                    let lbl_w = self.font.measure_text(label, 13.8, FontWeight::SemiBold);
+                    let total_w = icon_sz + gap + lbl_w;
+                    let icon_cx = tx - total_w * 0.5 + icon_sz * 0.5;
+                    glass_core::font::icons::draw_vector_icon(
+                        buf,
+                        self.width,
+                        self.height,
+                        icon_cx,
+                        tog_y,
+                        icon_sz,
+                        1.5,
+                        txt_col,
+                        icon,
+                    );
+                    self.font.draw_text_centered_y(
                         buf,
                         self.width,
                         self.height,
                         label,
-                        tx,
+                        tx - total_w * 0.5 + icon_sz + gap,
                         tog_y,
-                        14.2,
+                        13.8,
                         txt_col,
                         col_shadow,
                         FontWeight::SemiBold,

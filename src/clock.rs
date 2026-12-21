@@ -2394,20 +2394,36 @@ impl ClockWidget {
                             col_shadow,
                             FontWeight::Medium,
                         );
+                        glass_core::font::icons::draw_vector_icon(
+                            buf,
+                            self.width,
+                            self.height,
+                            tcx + 48.0,
+                            tcy - 10.0,
+                            18.0,
+                            1.6,
+                            col_bsub,
+                            if self.sys_stats.vol_muted || self.sys_stats.vol_pct == 0 {
+                                glass_core::font::icons::ICON_VOLUME_OFF
+                            } else {
+                                glass_core::font::icons::ICON_VOLUME
+                            },
+                        );
                         let pills = [
-                            (tcx - 42.0, "-5%"),
+                            (tcx - 42.0, Some("-5%"), None),
                             (
                                 tcx,
-                                if self.sys_stats.vol_muted {
-                                    "Unmute"
+                                None,
+                                Some(if self.sys_stats.vol_muted {
+                                    glass_core::font::icons::ICON_VOLUME
                                 } else {
-                                    "Mute"
-                                },
+                                    glass_core::font::icons::ICON_VOLUME_OFF
+                                }),
                             ),
-                            (tcx + 42.0, "+5%"),
+                            (tcx + 42.0, Some("+5%"), None),
                         ];
-                        for (px_c, lbl) in pills {
-                            let hw = if lbl.len() > 3 { 20.0 } else { 17.0 };
+                        for (px_c, lbl_opt, icon_opt) in pills {
+                            let hw = if icon_opt.is_some() { 19.0 } else { 17.0 };
                             UIFont::draw_rounded_rect_fill(
                                 buf,
                                 self.width,
@@ -2424,18 +2440,32 @@ impl ClockWidget {
                                     (24.0 * eff_exp) as u8,
                                 ],
                             );
-                            self.font.draw_text_centered(
-                                buf,
-                                self.width,
-                                self.height,
-                                lbl,
-                                px_c,
-                                tcy + 28.0,
-                                12.2,
-                                col_bp,
-                                col_shadow,
-                                FontWeight::SemiBold,
-                            );
+                            if let Some(icon) = icon_opt {
+                                glass_core::font::icons::draw_vector_icon(
+                                    buf,
+                                    self.width,
+                                    self.height,
+                                    px_c,
+                                    tcy + 28.0,
+                                    14.0,
+                                    1.5,
+                                    col_bp,
+                                    icon,
+                                );
+                            } else if let Some(lbl) = lbl_opt {
+                                self.font.draw_text_centered(
+                                    buf,
+                                    self.width,
+                                    self.height,
+                                    lbl,
+                                    px_c,
+                                    tcy + 28.0,
+                                    12.2,
+                                    col_bp,
+                                    col_shadow,
+                                    FontWeight::SemiBold,
+                                );
+                            }
                         }
                     }
                     ClockBoxKind::DisplayBright => {
@@ -2493,7 +2523,7 @@ impl ClockWidget {
                             col_shadow,
                             FontWeight::SemiBold,
                         );
-                        for (px_c, lbl) in [(tcx - 36.0, "Dim -10%"), (tcx + 36.0, "Bright +10%")] {
+                        for (px_c, lbl) in [(tcx - 36.0, "-10%"), (tcx + 36.0, "+10%")] {
                             UIFont::draw_rounded_rect_fill(
                                 buf,
                                 self.width,
@@ -2510,12 +2540,23 @@ impl ClockWidget {
                                     (24.0 * eff_exp) as u8,
                                 ],
                             );
-                            self.font.draw_text_centered(
+                            glass_core::font::icons::draw_vector_icon(
+                                buf,
+                                self.width,
+                                self.height,
+                                px_c - 15.0,
+                                tcy + 28.0,
+                                12.5,
+                                1.5,
+                                col_bp,
+                                glass_core::font::icons::ICON_SUN,
+                            );
+                            self.font.draw_text_centered_y(
                                 buf,
                                 self.width,
                                 self.height,
                                 lbl,
-                                px_c,
+                                px_c - 5.0,
                                 tcy + 28.0,
                                 12.0,
                                 col_bp,
@@ -2537,26 +2578,28 @@ impl ClockWidget {
                             col_shadow,
                             FontWeight::SemiBold,
                         );
-                        for (py_c, lbl, act_lbl, on) in [
+                        for (py_c, lbl, act_lbl, on, icon) in [
                             (
                                 tcy - 4.0,
                                 if self.sys_stats.wifi_enabled {
-                                    "Wi-Fi: On"
+                                    "On"
                                 } else {
-                                    "Wi-Fi: Off"
+                                    "Off"
                                 },
                                 "Net",
                                 self.sys_stats.wifi_enabled,
+                                glass_core::font::icons::ICON_WIFI,
                             ),
                             (
                                 tcy + 32.0,
                                 if self.sys_stats.bt_enabled {
-                                    "BT: On"
+                                    "On"
                                 } else {
-                                    "BT: Off"
+                                    "Off"
                                 },
                                 "Pair",
                                 self.sys_stats.bt_enabled,
+                                glass_core::font::icons::ICON_BLUETOOTH,
                             ),
                         ] {
                             let fa = if on { 34.0 } else { 14.0 };
@@ -2576,15 +2619,27 @@ impl ClockWidget {
                                     (fa * eff_exp) as u8,
                                 ],
                             );
-                            self.font.draw_text_centered(
+                            let st_col = if on { col_bp } else { col_bsub };
+                            glass_core::font::icons::draw_vector_icon(
+                                buf,
+                                self.width,
+                                self.height,
+                                tcx - 42.0,
+                                py_c,
+                                14.0,
+                                1.5,
+                                st_col,
+                                icon,
+                            );
+                            self.font.draw_text_centered_y(
                                 buf,
                                 self.width,
                                 self.height,
                                 lbl,
-                                tcx - 21.0,
+                                tcx - 28.0,
                                 py_c,
                                 12.5,
-                                if on { col_bp } else { col_bsub },
+                                st_col,
                                 col_shadow,
                                 FontWeight::SemiBold,
                             );
@@ -2649,11 +2704,31 @@ impl ClockWidget {
                             col_shadow,
                             FontWeight::SemiBold,
                         );
-                        for (idx, (bx, by, lbl)) in [
-                            (tcx - 34.0, tcy - 4.0, "Shot"),
-                            (tcx + 34.0, tcy - 4.0, "Apps"),
-                            (tcx - 34.0, tcy + 32.0, "Sleep"),
-                            (tcx + 34.0, tcy + 32.0, "Reboot"),
+                        for (idx, (bx, by, lbl, icon)) in [
+                            (
+                                tcx - 34.0,
+                                tcy - 4.0,
+                                "Shot",
+                                glass_core::font::icons::ICON_CAMERA,
+                            ),
+                            (
+                                tcx + 34.0,
+                                tcy - 4.0,
+                                "Apps",
+                                glass_core::font::icons::ICON_GRID,
+                            ),
+                            (
+                                tcx - 34.0,
+                                tcy + 32.0,
+                                "Sleep",
+                                glass_core::font::icons::ICON_MOON,
+                            ),
+                            (
+                                tcx + 34.0,
+                                tcy + 32.0,
+                                "Reboot",
+                                glass_core::font::icons::ICON_REFRESH,
+                            ),
                         ]
                         .into_iter()
                         .enumerate()
@@ -2731,12 +2806,23 @@ impl ClockWidget {
                                         (20.0 * eff_exp) as u8,
                                     ],
                                 );
-                                self.font.draw_text_centered(
+                                glass_core::font::icons::draw_vector_icon(
+                                    buf,
+                                    self.width,
+                                    self.height,
+                                    bx - 16.0,
+                                    by,
+                                    11.5,
+                                    1.4,
+                                    col_bp,
+                                    icon,
+                                );
+                                self.font.draw_text_centered_y(
                                     buf,
                                     self.width,
                                     self.height,
                                     lbl,
-                                    bx,
+                                    bx - 8.0,
                                     by,
                                     11.5,
                                     col_bp,
