@@ -2471,7 +2471,7 @@ impl LauncherWidget {
         // behind the selection marker and catches up as the spring settles.
         let velocity = self.sel_y_spring.velocity;
         let vel_norm = (velocity / 550.0).clamp(-1.0, 1.0);
-        let lag = 6.5 * (velocity / 850.0).tanh();
+        let lag = 9.5 * (velocity / 720.0).tanh();
         let stretch = lag.abs();
         let list_type = if self.filtered.is_empty() {
             27.0
