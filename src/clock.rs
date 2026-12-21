@@ -2990,18 +2990,20 @@ impl ClockWidget {
                         let _ = (cached_tile_lights, theme_override);
                         let tile_light_f32 = is_light_f32;
 
+                        let motion_speed = (self.size_spring.velocity.abs() / 4.5).clamp(0.0, 1.0);
                         Some(
                             GlassSurface::new()
                                 .material(Material::LiquidGlass)
                                 .shape(Shape::RoundedRectangle { radius: cur_r })
                                 .bounds(tx_norm, ty_norm, tw_norm, th_norm)
                                 .curvature(16.0)
-                                .bevel(14.0)
-                                .refraction(16.0)
-                                .dispersion(0.12)
+                                .bevel(14.0 + motion_speed * 6.0)
+                                .refraction(16.0 + motion_speed * 14.0)
+                                .dispersion(0.12 + motion_speed * 0.08)
                                 .blur(self.blur_radius)
-                                .specular(1.20)
-                                .fresnel(0.65)
+                                .specular(1.20 + motion_speed * 0.80)
+                                .fresnel(0.65 + motion_speed * 0.25)
+                                .rim_boost(1.0 + motion_speed * 0.55)
                                 .style_mode(eff_style)
                                 .tint(0.0, 0.0, extra_m, tile_light_f32)
                                 .roughness(if is_bat { bat_pct } else { 0.0 })

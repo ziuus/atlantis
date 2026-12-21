@@ -5576,17 +5576,22 @@ impl IslandWidget {
             let x_norm = 0.50 - w_norm * 0.5;
             let y_norm = self.current_y / (self.height as f32);
 
-            let island_shape = if self.mode == IslandMode::CompactPill {
-                Shape::Capsule
-            } else {
-                Shape::RoundedRectangle {
-                    radius: Tokens::RADIUS_OUTER,
-                }
+            let cap = self.current_h * 0.5;
+            let expand_t = ((self.current_h - Tokens::ISLAND_COMPACT_H)
+                / (Tokens::ISLAND_EXPANDED_H - Tokens::ISLAND_COMPACT_H))
+                .clamp(0.0, 1.0);
+            let smooth_t = expand_t * expand_t * (3.0 - 2.0 * expand_t);
+            let island_shape = Shape::RoundedRectangle {
+                radius: cap + (Tokens::RADIUS_OUTER.min(cap) - cap) * smooth_t,
             };
 
-            let motion_speed = (self.vel_w.hypot(self.vel_h) / 320.0).clamp(0.0, 1.0);
-            let dynamic_refraction = 14.0 + motion_speed * 14.0;
-            let dynamic_bevel = 14.0 + motion_speed * 6.0;
+            let motion_speed =
+                ((self.vel_w.hypot(self.vel_h) + self.slide_vel.abs()) / 320.0).clamp(0.0, 1.0);
+            let dynamic_refraction = 14.0 + motion_speed * 16.0;
+            let dynamic_bevel = 14.0 + motion_speed * 7.0;
+            let dynamic_specular = 1.10 + motion_speed * 0.90;
+            let dynamic_dispersion = 0.12 + motion_speed * 0.08;
+            let dynamic_rim = 1.0 + motion_speed * 0.55;
 
             let island = GlassSurface::new()
                 .material(Material::LiquidGlass)
@@ -5595,10 +5600,11 @@ impl IslandWidget {
                 .curvature(current_fillet)
                 .bevel(dynamic_bevel)
                 .refraction(dynamic_refraction)
-                .dispersion(0.12)
+                .dispersion(dynamic_dispersion)
                 .blur(self.blur_radius)
-                .specular(1.10)
-                .fresnel(0.60)
+                .specular(dynamic_specular)
+                .fresnel(0.60 + motion_speed * 0.25)
+                .rim_boost(dynamic_rim)
                 .style_mode(eff_style)
                 .tint(
                     if self.music.is_playing { 1.0 } else { 0.0 },

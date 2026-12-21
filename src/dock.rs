@@ -1344,17 +1344,19 @@ impl DockWidget {
                 radius: cap + (Tokens::RADIUS_OUTER.min(cap) - cap) * expansion,
             };
 
+            let motion_speed = (self.size_spring.velocity.abs() / 4.5).clamp(0.0, 1.0);
             let dock_card = GlassSurface::new()
                 .material(Material::LiquidGlass)
                 .shape(shape)
                 .bounds(x_norm, y_norm, w_norm, h_norm)
                 .curvature(2.0 + 22.0 * expansion)
-                .bevel(1.5 + 12.5 * expansion)
-                .refraction(3.0 + 11.0 * expansion)
-                .dispersion(0.12)
+                .bevel(1.5 + 12.5 * expansion + motion_speed * 6.0)
+                .refraction(3.0 + 11.0 * expansion + motion_speed * 14.0)
+                .dispersion(0.12 + motion_speed * 0.08)
                 .blur(self.blur_radius)
-                .specular(1.10)
-                .fresnel(0.60)
+                .specular(1.10 + motion_speed * 0.85)
+                .fresnel(0.60 + motion_speed * 0.25)
+                .rim_boost(1.0 + motion_speed * 0.55)
                 .style_mode(eff_style)
                 .tint(0.0, 0.0, 1.0, is_light_f32)
                 .element_type(28.0)

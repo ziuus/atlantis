@@ -2587,27 +2587,27 @@ impl TodoWidget {
             let w_norm = self.current_w / (self.width as f32);
             let h_norm = self.current_h / (self.height as f32);
 
-            let todo_shape = if t <= 0.05 {
-                Shape::Capsule
-            } else {
-                Shape::RoundedRectangle {
-                    radius: Tokens::RADIUS_OUTER,
-                }
+            let cap = self.current_h * 0.5;
+            let smooth_t = t * t * (3.0 - 2.0 * t);
+            let todo_shape = Shape::RoundedRectangle {
+                radius: cap + (Tokens::RADIUS_OUTER.min(cap) - cap) * smooth_t,
             };
+            let motion_speed = (self.size_spring.velocity.abs() / 4.5).clamp(0.0, 1.0);
 
             let todo_card = GlassSurface::new()
                 .material(Material::LiquidGlass)
                 .shape(todo_shape)
                 .bounds(x_norm, y_norm, w_norm, h_norm)
                 .curvature(self.fillet_radius)
-                .bevel(12.0)
-                .refraction(12.0)
-                .dispersion(0.08)
+                .bevel(12.0 + motion_speed * 6.0)
+                .refraction(12.0 + motion_speed * 14.0)
+                .dispersion(0.08 + motion_speed * 0.10)
                 .blur(self.blur_radius)
                 .tint(0.0, progress_packed, 1.0, is_light_f32)
                 .roughness(-1.0)
-                .specular(1.10)
-                .fresnel(0.55)
+                .specular(1.10 + motion_speed * 0.85)
+                .fresnel(0.55 + motion_speed * 0.25)
+                .rim_boost(1.0 + motion_speed * 0.55)
                 .style_mode(eff_style)
                 .element_type(27.0)
                 .deformation(self.dock_mode.deformation())
