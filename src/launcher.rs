@@ -691,7 +691,7 @@ impl LauncherWidget {
         } else {
             [255, 255, 255, a]
         };
-        let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.94).round() as u8];
+        let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.88).round() as u8];
         let accent = if self.pure_bw {
             if lens_light {
                 [0, 0, 0, a]
@@ -1874,10 +1874,10 @@ impl LauncherWidget {
             p.desc_lbl,
             p.desc_cx,
             search_cy,
-            13.0,
+            13.5,
             if self.show_descriptions { s_ink } else { s_dim },
             s_shadow,
-            FontWeight::SemiBold,
+            FontWeight::Medium,
         );
 
         UIFont::draw_rounded_rect_fill(
@@ -1902,10 +1902,10 @@ impl LauncherWidget {
             p.det_lbl,
             p.det_cx,
             search_cy,
-            13.0,
+            13.5,
             if self.show_details { s_ink } else { s_dim },
             s_shadow,
-            FontWeight::SemiBold,
+            FontWeight::Medium,
         );
 
         UIFont::draw_rounded_rect_stroke(
@@ -1927,10 +1927,10 @@ impl LauncherWidget {
             &p.badge_s,
             p.mode_cx,
             search_cy,
-            13.0,
+            13.5,
             s_ink,
             s_shadow,
-            FontWeight::SemiBold,
+            FontWeight::Medium,
         );
 
         // ── 2. CLEAN MINIMAL CRYSTAL APP ROWS (HIGHLIGHT COMPOSITED DYNAMICALLY) ──
@@ -2025,23 +2025,19 @@ impl LauncherWidget {
                                 shadow,
                                 FontWeight::SemiBold,
                             );
-                            let desc = self.truncate_text(
-                                &app.comment,
-                                avail_w,
-                                14.5,
-                                FontWeight::SemiBold,
-                            );
+                            let desc =
+                                self.truncate_text(&app.comment, avail_w, 15.2, FontWeight::Medium);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
                                 self.height,
                                 &desc,
                                 l.list_x + 74.0,
-                                ry + 10.5,
-                                14.5,
+                                ry + 11.0,
+                                15.2,
                                 dim,
                                 shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Medium,
                             );
                         } else {
                             let title =
@@ -2084,10 +2080,10 @@ impl LauncherWidget {
             &foot,
             l.panel_x + l.panel_w * 0.5,
             FOOTER_TEXT_Y + slide_y,
-            13.0,
+            13.8,
             dim,
             shadow,
-            FontWeight::SemiBold,
+            FontWeight::Medium,
         );
 
         // ── 4. OPTIONAL TOGGLEABLE SIDE INSPECTOR CARD (DISABLED BY DEFAULT) ─
@@ -2196,10 +2192,10 @@ impl LauncherWidget {
                             kind,
                             d_cx,
                             l.detail_y + 102.0 + slide_y,
-                            13.5,
+                            14.0,
                             d_ink,
                             d_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                         let name = self.truncate_text(
                             &app.name,
@@ -2231,8 +2227,8 @@ impl LauncherWidget {
                         let lines = self.wrap_text(
                             desc_src,
                             l.detail_w - 44.0,
-                            15.5,
-                            FontWeight::SemiBold,
+                            16.5,
+                            FontWeight::Medium,
                             3,
                         );
                         for (li, line) in lines.iter().enumerate() {
@@ -2242,11 +2238,11 @@ impl LauncherWidget {
                                 self.height,
                                 line,
                                 d_cx,
-                                l.detail_y + 172.0 + (li as f32) * 20.0 + slide_y,
-                                15.5,
+                                l.detail_y + 172.0 + (li as f32) * 21.0 + slide_y,
+                                16.5,
                                 d_dim,
                                 d_shadow,
-                                FontWeight::SemiBold,
+                                FontWeight::Medium,
                             );
                         }
                         let count = *self.freq.get(&app.name).unwrap_or(&0);
@@ -2263,12 +2259,8 @@ impl LauncherWidget {
                         } else {
                             cmd_short.to_string()
                         };
-                        let meta_t = self.truncate_text(
-                            &meta,
-                            l.detail_w - 44.0,
-                            13.5,
-                            FontWeight::SemiBold,
-                        );
+                        let meta_t =
+                            self.truncate_text(&meta, l.detail_w - 44.0, 14.5, FontWeight::Medium);
                         self.font.draw_text_centered(
                             &mut buf,
                             self.width,
@@ -2276,10 +2268,10 @@ impl LauncherWidget {
                             &meta_t,
                             d_cx,
                             l.detail_y + 258.0 + slide_y,
-                            13.5,
+                            14.5,
                             d_dim,
                             d_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
 
                         UIFont::draw_rounded_rect_fill(
