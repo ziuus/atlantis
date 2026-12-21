@@ -1743,7 +1743,7 @@ impl IslandWidget {
                     ) {
                         let extra_h = match self.mode {
                             IslandMode::Notifications => 90.0,
-                            IslandMode::ControlCenter => 60.0,
+                            IslandMode::ControlCenter => 84.0,
                             _ => 52.0,
                         };
                         let step = if vertical.discrete != 0 {
@@ -1876,7 +1876,7 @@ impl IslandWidget {
                 self.target_w = Tokens::ISLAND_EXPANDED_W;
                 self.target_h = match new_mode {
                     IslandMode::ControlCenter => {
-                        Tokens::ISLAND_EXPANDED_H + 60.0 * self.control_expand_t
+                        Tokens::ISLAND_EXPANDED_H + 84.0 * self.control_expand_t
                     }
                     IslandMode::Notifications => {
                         Tokens::ISLAND_EXPANDED_H + 90.0 * self.control_expand_t
@@ -4628,201 +4628,6 @@ impl IslandWidget {
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
                 let cur_ly = self.cursor_pos[1] * (self.height as f32);
 
-                // Top header pills centered cleanly between "CONTROL" and page dots
-                let ab_label = if self.app_backdrop_solid {
-                    "BG: Solid"
-                } else {
-                    "BG: Glass"
-                };
-                let ab_cy = island_top + 22.0;
-                let fx_cx = cx - 109.0;
-                let fx_hw = 22.0;
-                let sp_cx = cx - 59.0;
-                let sp_hw = 23.0;
-                let eco_cx = cx - 12.0;
-                let eco_hw = 19.0;
-                let dnd_cx = cx + 35.0;
-                let dnd_hw = 23.0;
-                let ab_cx = cx + 96.0;
-                let ab_hw = 34.0;
-                let fx_hover = self.is_hovered
-                    && (cur_lx - fx_cx).abs() <= fx_hw
-                    && (cur_ly - ab_cy).abs() <= 11.0;
-                let fx_bg = if self.hover_effects {
-                    [64, 156, 255, if fx_hover { 62 } else { 38 }]
-                } else if is_light {
-                    [0, 0, 0, if fx_hover { 16 } else { 6 }]
-                } else {
-                    [255, 255, 255, if fx_hover { 20 } else { 8 }]
-                };
-                UIFont::draw_glass_pill(
-                    buf,
-                    self.width,
-                    self.height,
-                    fx_cx,
-                    ab_cy,
-                    fx_hw,
-                    10.5,
-                    10.5,
-                    fx_bg,
-                    is_light,
-                    self.hover_effects || fx_hover,
-                );
-                self.font.draw_text_centered(
-                    buf,
-                    self.width,
-                    self.height,
-                    if self.hover_effects { "FX" } else { "Still" },
-                    fx_cx,
-                    ab_cy,
-                    12.0,
-                    col_ink,
-                    col_shadow,
-                    FontWeight::SemiBold,
-                );
-                let sp_hover = self.is_hovered
-                    && (cur_lx - sp_cx).abs() <= sp_hw
-                    && (cur_ly - ab_cy).abs() <= 11.0;
-                let sp_bg = [86, 178, 255, if sp_hover { 58 } else { 32 }];
-                UIFont::draw_glass_pill(
-                    buf,
-                    self.width,
-                    self.height,
-                    sp_cx,
-                    ab_cy,
-                    sp_hw,
-                    10.5,
-                    10.5,
-                    sp_bg,
-                    is_light,
-                    sp_hover,
-                );
-                self.font.draw_text_centered(
-                    buf,
-                    self.width,
-                    self.height,
-                    "Splash",
-                    sp_cx,
-                    ab_cy,
-                    12.0,
-                    col_ink,
-                    col_shadow,
-                    FontWeight::SemiBold,
-                );
-                let eco_hover = self.is_hovered
-                    && (cur_lx - eco_cx).abs() <= eco_hw
-                    && (cur_ly - ab_cy).abs() <= 11.0;
-                let eco_bg = if self.power_save {
-                    [52, 199, 89, if eco_hover { 64 } else { 42 }]
-                } else if is_light {
-                    [0, 0, 0, if eco_hover { 16 } else { 6 }]
-                } else {
-                    [255, 255, 255, if eco_hover { 20 } else { 8 }]
-                };
-                UIFont::draw_glass_pill(
-                    buf,
-                    self.width,
-                    self.height,
-                    eco_cx,
-                    ab_cy,
-                    eco_hw,
-                    10.5,
-                    10.5,
-                    eco_bg,
-                    is_light,
-                    self.power_save || eco_hover,
-                );
-                self.font.draw_text_centered(
-                    buf,
-                    self.width,
-                    self.height,
-                    if self.power_save { "Eco" } else { "Full" },
-                    eco_cx,
-                    ab_cy,
-                    12.0,
-                    col_ink,
-                    col_shadow,
-                    FontWeight::SemiBold,
-                );
-                let dnd_hover = self.is_hovered
-                    && (cur_lx - dnd_cx).abs() <= dnd_hw
-                    && (cur_ly - ab_cy).abs() <= 11.0;
-                let dnd_bg = if self.dnd_enabled {
-                    if is_light {
-                        [0, 0, 0, if dnd_hover { 34 } else { 22 }]
-                    } else {
-                        [255, 255, 255, if dnd_hover { 48 } else { 32 }]
-                    }
-                } else if is_light {
-                    [0, 0, 0, if dnd_hover { 20 } else { 10 }]
-                } else {
-                    [255, 255, 255, if dnd_hover { 28 } else { 14 }]
-                };
-                UIFont::draw_glass_pill(
-                    buf,
-                    self.width,
-                    self.height,
-                    dnd_cx,
-                    ab_cy,
-                    dnd_hw,
-                    10.5,
-                    10.5,
-                    dnd_bg,
-                    is_light,
-                    self.dnd_enabled || dnd_hover,
-                );
-                self.font.draw_text_centered(
-                    buf,
-                    self.width,
-                    self.height,
-                    if self.dnd_enabled { "DND" } else { "Alert" },
-                    dnd_cx,
-                    ab_cy,
-                    12.0,
-                    col_ink,
-                    col_shadow,
-                    FontWeight::SemiBold,
-                );
-                let ab_hover = self.is_hovered
-                    && (cur_lx - ab_cx).abs() <= ab_hw
-                    && (cur_ly - ab_cy).abs() <= 11.0;
-                let ab_bg = if self.app_backdrop_solid {
-                    if is_light {
-                        [0, 0, 0, if ab_hover { 34 } else { 22 }]
-                    } else {
-                        [255, 255, 255, if ab_hover { 48 } else { 32 }]
-                    }
-                } else if is_light {
-                    [0, 0, 0, if ab_hover { 20 } else { 10 }]
-                } else {
-                    [255, 255, 255, if ab_hover { 28 } else { 14 }]
-                };
-                UIFont::draw_glass_pill(
-                    buf,
-                    self.width,
-                    self.height,
-                    ab_cx,
-                    ab_cy,
-                    ab_hw,
-                    10.5,
-                    10.5,
-                    ab_bg,
-                    is_light,
-                    self.app_backdrop_solid || ab_hover,
-                );
-                self.font.draw_text_centered(
-                    buf,
-                    self.width,
-                    self.height,
-                    ab_label,
-                    ab_cx,
-                    ab_cy,
-                    12.0,
-                    col_ink,
-                    col_shadow,
-                    FontWeight::SemiBold,
-                );
-
                 let toggles = [
                     ("Wi-Fi", self.sys_stats.wifi_enabled),
                     ("Bluetooth", self.sys_stats.bt_enabled),
@@ -5008,10 +4813,96 @@ impl IslandWidget {
                 }
 
                 let drawer_t =
-                    ((self.current_h - Tokens::ISLAND_EXPANDED_H) / 54.0).clamp(0.0, 1.0);
+                    ((self.current_h - Tokens::ISLAND_EXPANDED_H) / 84.0).clamp(0.0, 1.0);
                 if drawer_t > 0.15 {
                     let row_alpha = ((drawer_t - 0.15) / 0.85).clamp(0.0, 1.0);
-                    let row_y = island_top + 132.0 + 30.0 * drawer_t;
+                    let pill_ink = [
+                        col_ink[0],
+                        col_ink[1],
+                        col_ink[2],
+                        (col_ink[3] as f32 * row_alpha) as u8,
+                    ];
+
+                    // Drawer row 1: FX, Splash, Eco/Full, DND/Alert, BG: Glass/Solid
+                    let r1_y = island_top + 132.0 + 24.0 * drawer_t;
+                    let r1_items = [
+                        (
+                            if self.hover_effects { "FX" } else { "Still" },
+                            self.hover_effects,
+                        ),
+                        ("Splash", false),
+                        (
+                            if self.power_save { "Eco" } else { "Full" },
+                            self.power_save,
+                        ),
+                        (
+                            if self.dnd_enabled { "DND" } else { "Alert" },
+                            self.dnd_enabled,
+                        ),
+                        (
+                            if self.app_backdrop_solid {
+                                "BG: Solid"
+                            } else {
+                                "BG: Glass"
+                            },
+                            self.app_backdrop_solid,
+                        ),
+                    ];
+                    let r1_w = (island_w - 56.0) / 5.0;
+                    let r1_start_x = cx - island_w * 0.5 + 28.0 + r1_w * 0.5;
+                    for (idx, (lbl, active)) in r1_items.iter().enumerate() {
+                        let px_c = r1_start_x + (idx as f32) * r1_w;
+                        let hw = (r1_w - 6.0) * 0.5;
+                        let hovered = self.is_hovered
+                            && (cur_lx - px_c).abs() <= hw
+                            && (cur_ly - r1_y).abs() <= 12.0;
+                        let bg = if *active {
+                            [
+                                64,
+                                156,
+                                255,
+                                ((if hovered { 54.0 } else { 36.0 }) * row_alpha) as u8,
+                            ]
+                        } else if hovered {
+                            if is_light {
+                                [0, 0, 0, (24.0 * row_alpha) as u8]
+                            } else {
+                                [255, 255, 255, (28.0 * row_alpha) as u8]
+                            }
+                        } else if is_light {
+                            [0, 0, 0, (6.0 * row_alpha) as u8]
+                        } else {
+                            [255, 255, 255, (8.0 * row_alpha) as u8]
+                        };
+                        UIFont::draw_glass_pill(
+                            buf,
+                            self.width,
+                            self.height,
+                            px_c,
+                            r1_y,
+                            hw,
+                            12.0,
+                            12.0,
+                            bg,
+                            is_light,
+                            *active || hovered,
+                        );
+                        self.font.draw_text_centered(
+                            buf,
+                            self.width,
+                            self.height,
+                            lbl,
+                            px_c,
+                            r1_y,
+                            11.5,
+                            pill_ink,
+                            col_shadow,
+                            FontWeight::Medium,
+                        );
+                    }
+
+                    // Drawer row 2: Style, Theme, Hide, Edge
+                    let row_y = island_top + 132.0 + 58.0 * drawer_t;
                     let style_lbl = if self.style_mode >= 1.5 {
                         "Liquid"
                     } else if self.style_mode >= 0.5 {
@@ -5045,21 +4936,15 @@ impl IslandWidget {
                             && (cur_ly - row_y).abs() <= 13.0;
                         let bg = if hovered {
                             if is_light {
-                                [0, 0, 0, (36.0 * row_alpha) as u8]
+                                [0, 0, 0, (24.0 * row_alpha) as u8]
                             } else {
-                                [255, 255, 255, (40.0 * row_alpha) as u8]
+                                [255, 255, 255, (28.0 * row_alpha) as u8]
                             }
                         } else if is_light {
-                            [0, 0, 0, (12.0 * row_alpha) as u8]
+                            [0, 0, 0, (6.0 * row_alpha) as u8]
                         } else {
-                            [255, 255, 255, (16.0 * row_alpha) as u8]
+                            [255, 255, 255, (8.0 * row_alpha) as u8]
                         };
-                        let pill_ink = [
-                            col_ink[0],
-                            col_ink[1],
-                            col_ink[2],
-                            (col_ink[3] as f32 * row_alpha) as u8,
-                        ];
                         UIFont::draw_glass_pill(
                             buf,
                             self.width,
@@ -5080,10 +4965,10 @@ impl IslandWidget {
                             lbl,
                             ex,
                             row_y,
-                            12.5,
+                            12.0,
                             pill_ink,
                             col_shadow,
-                            FontWeight::SemiBold,
+                            FontWeight::Medium,
                         );
                     }
                 }
@@ -6114,41 +5999,39 @@ impl IslandWidget {
                 self.set_mode(return_mode);
             }
             IslandMode::ControlCenter => {
-                let ab_cy = island_top + 22.0;
-                let fx_cx = island_cx - 109.0;
-                let sp_cx = island_cx - 59.0;
-                let eco_cx = island_cx - 12.0;
-                let dnd_cx = island_cx + 35.0;
-                let ab_cx = island_cx + 96.0;
-                if (lx - fx_cx).abs() <= 22.0 && (ly - ab_cy).abs() <= 13.0 {
-                    self.hover_effects = !self.hover_effects;
-                    self.needs_redraw = true;
-                    self.save_config();
-                    return;
+                if self.control_expand_t > 0.5 && (ly - (island_top + 156.0)).abs() <= 14.0 {
+                    let r1_w = (island_w - 56.0) / 5.0;
+                    let r1_start_x = island_cx - island_w * 0.5 + 28.0 + r1_w * 0.5;
+                    for idx in 0..5 {
+                        let px_c = r1_start_x + (idx as f32) * r1_w;
+                        if (lx - px_c).abs() <= r1_w * 0.5 {
+                            match idx {
+                                0 => {
+                                    self.hover_effects = !self.hover_effects;
+                                    self.save_config();
+                                }
+                                1 => {
+                                    self.pending_ripple = Some(None);
+                                    self.set_mode(IslandMode::CompactPill);
+                                }
+                                2 => {
+                                    self.power_save = !self.power_save;
+                                    self.save_config();
+                                }
+                                3 => {
+                                    self.dnd_enabled = !self.dnd_enabled;
+                                }
+                                _ => {
+                                    self.app_backdrop_solid = !self.app_backdrop_solid;
+                                    self.save_config();
+                                }
+                            }
+                            self.needs_redraw = true;
+                            return;
+                        }
+                    }
                 }
-                if (lx - sp_cx).abs() <= 23.0 && (ly - ab_cy).abs() <= 13.0 {
-                    self.pending_ripple = Some(None);
-                    self.set_mode(IslandMode::CompactPill);
-                    return;
-                }
-                if (lx - eco_cx).abs() <= 19.0 && (ly - ab_cy).abs() <= 13.0 {
-                    self.power_save = !self.power_save;
-                    self.needs_redraw = true;
-                    self.save_config();
-                    return;
-                }
-                if (lx - dnd_cx).abs() <= 23.0 && (ly - ab_cy).abs() <= 13.0 {
-                    self.dnd_enabled = !self.dnd_enabled;
-                    self.needs_redraw = true;
-                    return;
-                }
-                if (lx - ab_cx).abs() <= 35.0 && (ly - ab_cy).abs() <= 13.0 {
-                    self.app_backdrop_solid = !self.app_backdrop_solid;
-                    self.needs_redraw = true;
-                    self.save_config();
-                    return;
-                }
-                if self.control_expand_t > 0.5 && (ly - (island_top + 162.0)).abs() <= 15.0 {
+                if self.control_expand_t > 0.5 && (ly - (island_top + 190.0)).abs() <= 15.0 {
                     let ep_w = (island_w - 56.0) / 4.0;
                     let ep_start_x = island_cx - island_w * 0.5 + 28.0 + ep_w * 0.5;
                     for idx in 0..4 {
