@@ -671,18 +671,48 @@ impl LauncherWidget {
     }
 
     fn search_light_cached(&self) -> bool {
-        let _ = self.cached_search_light;
-        self.effective_is_light()
+        if self.theme_mode != 0 {
+            return self.effective_is_light();
+        }
+        let l = self.layout();
+        crate::dock::DockWidget::region_is_light(
+            self.wallpaper_crop.as_deref(),
+            (self.width as usize, self.height as usize),
+            (
+                l.search_x + l.search_w * 0.35,
+                l.search_y + l.search_h * 0.5,
+            ),
+            ((l.search_w * 0.30) as i32, (l.search_h * 0.45) as i32),
+            self.effective_is_light(),
+        )
     }
 
     fn panel_light_cached(&self) -> bool {
-        let _ = self.cached_panel_light;
-        self.effective_is_light()
+        if self.theme_mode != 0 {
+            return self.effective_is_light();
+        }
+        let l = self.layout();
+        crate::dock::DockWidget::region_is_light(
+            self.wallpaper_crop.as_deref(),
+            (self.width as usize, self.height as usize),
+            (l.panel_x + l.panel_w * 0.5, l.panel_y + l.panel_h * 0.5),
+            ((l.panel_w * 0.42) as i32, (l.panel_h * 0.42) as i32),
+            self.effective_is_light(),
+        )
     }
 
     fn detail_light_cached(&self) -> bool {
-        let _ = self.cached_detail_light;
-        self.effective_is_light()
+        if self.theme_mode != 0 {
+            return self.effective_is_light();
+        }
+        let l = self.layout();
+        crate::dock::DockWidget::region_is_light(
+            self.wallpaper_crop.as_deref(),
+            (self.width as usize, self.height as usize),
+            (l.detail_x + l.detail_w * 0.5, l.detail_y + l.detail_h * 0.5),
+            ((l.detail_w * 0.42) as i32, (l.detail_h * 0.42) as i32),
+            self.effective_is_light(),
+        )
     }
 
     fn lens_palette(&self, lens_light: bool, alpha: f32) -> LensColors {
@@ -693,7 +723,7 @@ impl LauncherWidget {
         } else {
             [255, 255, 255, a]
         };
-        let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.88).round() as u8];
+        let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.95).round() as u8];
         let accent = if self.pure_bw {
             if lens_light {
                 [0, 0, 0, a]
@@ -1647,7 +1677,7 @@ impl LauncherWidget {
                         changed = true;
                     }
                 }
-                changed || !self.sel_y_spring.is_at_rest()
+                changed || !self.sel_y_spring.is_at_rest() || self.hover_effects
             }
             PointerEventKind::Press { button: 272, .. } => {
                 if let Some(idx) = self.hit_test_row(lx, ly) {
@@ -2469,7 +2499,11 @@ impl LauncherWidget {
         let search_light = if self.search_light_cached() { 1.0 } else { 0.0 };
         let panel_light = if self.panel_light_cached() { 1.0 } else { 0.0 };
         let detail_light = if self.detail_light_cached() { 1.0 } else { 0.0 };
-        let (px, py) = (-10.0, -10.0);
+        let (px, py) = if self.hover_effects && self.is_hovered {
+            (self.cursor_pos[0], self.cursor_pos[1])
+        } else {
+            (-10.0, -10.0)
+        };
 
         // Pack the moving lens center relative to the panel so the open
         // animation moves both together. Empty lists have no lens.
