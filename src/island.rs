@@ -4649,11 +4649,11 @@ impl IslandWidget {
                     && (cur_lx - fx_cx).abs() <= fx_hw
                     && (cur_ly - ab_cy).abs() <= 11.0;
                 let fx_bg = if self.hover_effects {
-                    [64, 156, 255, if fx_hover { 110 } else { 78 }]
+                    [64, 156, 255, if fx_hover { 62 } else { 38 }]
                 } else if is_light {
-                    [0, 0, 0, if fx_hover { 20 } else { 10 }]
+                    [0, 0, 0, if fx_hover { 16 } else { 6 }]
                 } else {
-                    [255, 255, 255, if fx_hover { 28 } else { 14 }]
+                    [255, 255, 255, if fx_hover { 20 } else { 8 }]
                 };
                 UIFont::draw_glass_pill(
                     buf,
@@ -4683,7 +4683,7 @@ impl IslandWidget {
                 let sp_hover = self.is_hovered
                     && (cur_lx - sp_cx).abs() <= sp_hw
                     && (cur_ly - ab_cy).abs() <= 11.0;
-                let sp_bg = [86, 178, 255, if sp_hover { 105 } else { 64 }];
+                let sp_bg = [86, 178, 255, if sp_hover { 58 } else { 32 }];
                 UIFont::draw_glass_pill(
                     buf,
                     self.width,
@@ -4713,11 +4713,11 @@ impl IslandWidget {
                     && (cur_lx - eco_cx).abs() <= eco_hw
                     && (cur_ly - ab_cy).abs() <= 11.0;
                 let eco_bg = if self.power_save {
-                    [52, 199, 89, if eco_hover { 110 } else { 80 }]
+                    [52, 199, 89, if eco_hover { 64 } else { 42 }]
                 } else if is_light {
-                    [0, 0, 0, if eco_hover { 20 } else { 10 }]
+                    [0, 0, 0, if eco_hover { 16 } else { 6 }]
                 } else {
-                    [255, 255, 255, if eco_hover { 28 } else { 14 }]
+                    [255, 255, 255, if eco_hover { 20 } else { 8 }]
                 };
                 UIFont::draw_glass_pill(
                     buf,
@@ -4848,9 +4848,9 @@ impl IslandWidget {
                         && (cur_ly - tog_y).abs() <= 13.0;
                     let bg = if *is_on {
                         if is_light {
-                            [0, 0, 0, if hovered { 38 } else { 26 }]
+                            [0, 0, 0, if hovered { 26 } else { 16 }]
                         } else {
-                            [255, 255, 255, if hovered { 54 } else { 38 }]
+                            [255, 255, 255, if hovered { 34 } else { 22 }]
                         }
                     } else if hovered {
                         if is_light {
@@ -4859,9 +4859,9 @@ impl IslandWidget {
                             Tokens::INNER_TILE_BG_HOVER_DARK
                         }
                     } else if is_light {
-                        [0, 0, 0, 10]
+                        [0, 0, 0, 6]
                     } else {
-                        [255, 255, 255, 14]
+                        [255, 255, 255, 8]
                     };
                     UIFont::draw_glass_pill(
                         buf,
