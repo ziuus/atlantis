@@ -3337,17 +3337,9 @@ impl IslandWidget {
 
         let is_light = self.effective_is_light();
         let col_ink = if is_light {
-            if self.pure_bw {
-                [0, 0, 0, 255]
-            } else {
-                [8, 12, 20, 255]
-            }
+            [0, 0, 0, 255]
         } else {
-            if self.pure_bw {
-                [255, 255, 255, 255]
-            } else {
-                Tokens::TEXT_PRIMARY
-            }
+            [255, 255, 255, 255]
         };
         let col_dim = col_ink;
         let is_liquid = self.effective_style_mode() >= 1.5;
@@ -4473,7 +4465,7 @@ impl IslandWidget {
                     "CONTROL",
                     cx - island_w * 0.5 + 28.0,
                     island_top + 24.0,
-                    Tokens::TYPE_CAPTION - 0.5,
+                    12.5,
                     col_ink,
                     FontWeight::SemiBold,
                 );
@@ -4526,7 +4518,7 @@ impl IslandWidget {
                     if self.hover_effects { "FX" } else { "Still" },
                     fx_cx,
                     ab_cy,
-                    Tokens::TYPE_CAPTION - 0.5,
+                    12.0,
                     col_ink,
                     col_shadow,
                     FontWeight::SemiBold,
@@ -4553,10 +4545,10 @@ impl IslandWidget {
                     "Splash",
                     sp_cx,
                     ab_cy,
-                    Tokens::TYPE_CAPTION - 1.0,
+                    12.0,
                     col_ink,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
                 let eco_hover = self.is_hovered
                     && (cur_lx - eco_cx).abs() <= eco_hw
@@ -4586,10 +4578,10 @@ impl IslandWidget {
                     if self.power_save { "Eco" } else { "Full" },
                     eco_cx,
                     ab_cy,
-                    Tokens::TYPE_CAPTION - 1.0,
-                    if self.power_save { col_ink } else { col_dim },
+                    12.0,
+                    col_ink,
                     col_shadow,
-                    FontWeight::Medium,
+                    FontWeight::SemiBold,
                 );
                 let dnd_hover = self.is_hovered
                     && (cur_lx - dnd_cx).abs() <= dnd_hw
@@ -4623,7 +4615,7 @@ impl IslandWidget {
                     if self.dnd_enabled { "DND" } else { "Alert" },
                     dnd_cx,
                     ab_cy,
-                    Tokens::TYPE_CAPTION - 0.5,
+                    12.0,
                     col_ink,
                     col_shadow,
                     FontWeight::SemiBold,
@@ -4660,7 +4652,7 @@ impl IslandWidget {
                     ab_label,
                     ab_cx,
                     ab_cy,
-                    Tokens::TYPE_CAPTION - 0.5,
+                    12.0,
                     col_ink,
                     col_shadow,
                     FontWeight::SemiBold,
@@ -4752,10 +4744,10 @@ impl IslandWidget {
                         label,
                         tx,
                         tog_y,
-                        Tokens::TYPE_CAPTION,
+                        13.5,
                         txt_col,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 }
 
@@ -4858,10 +4850,10 @@ impl IslandWidget {
                         &pct_str,
                         slider_right + 14.0,
                         sy,
-                        Tokens::TYPE_CAPTION,
+                        13.5,
                         col_dim,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 }
             }
