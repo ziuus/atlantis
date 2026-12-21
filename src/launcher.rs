@@ -168,6 +168,7 @@ pub struct LauncherWidget {
     pub overlay_buffer: Vec<u8>,
     pub static_overlay: Vec<u8>,
     pub cursor_pos: [f32; 2],
+    scroll_accum: f32,
     pub needs_redraw: bool,
     pub needs_input_region_update: bool,
 
@@ -310,6 +311,7 @@ impl LauncherWidget {
             overlay_buffer: Vec::new(),
             static_overlay: Vec::new(),
             cursor_pos: [-10.0, -10.0],
+            scroll_accum: 0.0,
             needs_redraw: false,
             needs_input_region_update: true,
             query: String::new(),
@@ -788,6 +790,7 @@ impl LauncherWidget {
         self.is_open = false;
         self.is_hovered = false;
         self.cursor_pos = [-10.0, -10.0];
+        self.scroll_accum = 0.0;
         self.open_spring.set_target(0.0);
         self.panel_spring.set_target(0.0);
         if let Some(ls) = &self.layer_surface {
@@ -1623,6 +1626,7 @@ impl LauncherWidget {
             PointerEventKind::Leave { .. } => {
                 self.is_hovered = false;
                 self.cursor_pos = [-10.0, -10.0];
+                self.scroll_accum = 0.0;
                 self.hover_effects
             }
             PointerEventKind::Motion { .. } => {
@@ -1684,25 +1688,36 @@ impl LauncherWidget {
                 false
             }
             PointerEventKind::Axis { vertical, .. } => {
-                let d = if vertical.discrete != 0 {
-                    vertical.discrete
-                } else if vertical.absolute > 0.5 {
-                    1
-                } else if vertical.absolute < -0.5 {
-                    -1
-                } else {
-                    0
-                };
-                if d > 0 && self.selected_idx + 1 < self.filtered.len() {
-                    self.selected_idx += 1;
-                    self.ensure_selection_visible();
-                    return true;
-                } else if d < 0 && self.selected_idx > 0 {
-                    self.selected_idx -= 1;
-                    self.ensure_selection_visible();
-                    return true;
+                let mut steps = 0i32;
+                if vertical.discrete != 0 {
+                    self.scroll_accum = 0.0;
+                    steps = vertical.discrete.clamp(-3, 3);
+                } else if vertical.absolute.abs() > 0.01 {
+                    self.scroll_accum += vertical.absolute as f32;
+                    while self.scroll_accum >= 18.0 {
+                        self.scroll_accum -= 18.0;
+                        steps += 1;
+                    }
+                    while self.scroll_accum <= -18.0 {
+                        self.scroll_accum += 18.0;
+                        steps -= 1;
+                    }
                 }
-                false
+                let mut moved = false;
+                while steps > 0 && self.selected_idx + 1 < self.filtered.len() {
+                    self.selected_idx += 1;
+                    steps -= 1;
+                    moved = true;
+                }
+                while steps < 0 && self.selected_idx > 0 {
+                    self.selected_idx -= 1;
+                    steps += 1;
+                    moved = true;
+                }
+                if moved {
+                    self.ensure_selection_visible();
+                }
+                moved
             }
             _ => false,
         }
@@ -2469,6 +2484,8 @@ impl LauncherWidget {
         let vel_norm = (velocity / 550.0).clamp(-1.0, 1.0);
         let lag = 5.5 * (velocity / 720.0).tanh();
         let stretch = lag.abs();
+        let max_lens_y = (l.panel_h * 0.5 - 16.0 - (ROW_H * 0.5 - 3.0 + stretch)).max(0.0);
+        let lens_center_y = (selection_y - lag).clamp(-max_lens_y, max_lens_y);
         let list_type = if self.filtered.is_empty() {
             27.0
         } else {
@@ -2518,7 +2535,7 @@ impl LauncherWidget {
                 .style_mode(eff_style)
                 .deformation(vel_norm)
                 .tint(
-                    selection_y - lag,
+                    lens_center_y,
                     l.list_w * 0.5 - 1.0 - stretch * 0.6,
                     fade,
                     panel_light,
