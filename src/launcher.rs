@@ -1643,7 +1643,7 @@ impl LauncherWidget {
                         changed = true;
                     }
                 }
-                changed || !self.sel_y_spring.is_at_rest() || self.hover_effects
+                changed || !self.sel_y_spring.is_at_rest()
             }
             PointerEventKind::Press { button: 272, .. } => {
                 if let Some(idx) = self.hit_test_row(lx, ly) {
@@ -2454,11 +2454,7 @@ impl LauncherWidget {
         let search_light = if self.search_light_cached() { 1.0 } else { 0.0 };
         let panel_light = if self.panel_light_cached() { 1.0 } else { 0.0 };
         let detail_light = if self.detail_light_cached() { 1.0 } else { 0.0 };
-        let (px, py) = if self.hover_effects && self.is_hovered {
-            (self.cursor_pos[0], self.cursor_pos[1])
-        } else {
-            (-10.0, -10.0)
-        };
+        let (px, py) = (-10.0, -10.0);
 
         // Pack the moving lens center relative to the panel so the open
         // animation moves both together. Empty lists have no lens.
@@ -2471,7 +2467,7 @@ impl LauncherWidget {
         // behind the selection marker and catches up as the spring settles.
         let velocity = self.sel_y_spring.velocity;
         let vel_norm = (velocity / 550.0).clamp(-1.0, 1.0);
-        let lag = 9.5 * (velocity / 720.0).tanh();
+        let lag = 5.5 * (velocity / 720.0).tanh();
         let stretch = lag.abs();
         let list_type = if self.filtered.is_empty() {
             27.0
