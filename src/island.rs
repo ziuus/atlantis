@@ -1731,17 +1731,20 @@ impl IslandWidget {
                     return true;
                 }
 
-                // Vertical scroll in ControlCenter / Notifications progressively expands/collapses (0..1);
+                // Vertical scroll in expanded Island modes progressively expands/collapses extra details (0..1);
                 // once collapsed at 0.0, scrolling up returns to CompactPill.
                 if v_delta.abs() > 0.1 {
                     if matches!(
                         self.mode,
-                        IslandMode::ControlCenter | IslandMode::Notifications
+                        IslandMode::ControlCenter
+                            | IslandMode::Notifications
+                            | IslandMode::MusicExpanded
+                            | IslandMode::SystemOverview
                     ) {
-                        let extra_h = if self.mode == IslandMode::Notifications {
-                            90.0
-                        } else {
-                            60.0
+                        let extra_h = match self.mode {
+                            IslandMode::Notifications => 90.0,
+                            IslandMode::ControlCenter => 60.0,
+                            _ => 52.0,
                         };
                         let step = if vertical.discrete != 0 {
                             vertical.discrete as f32 * 0.25
@@ -1808,7 +1811,10 @@ impl IslandWidget {
         self.hud = None;
         if !matches!(
             new_mode,
-            IslandMode::ControlCenter | IslandMode::Notifications
+            IslandMode::ControlCenter
+                | IslandMode::Notifications
+                | IslandMode::MusicExpanded
+                | IslandMode::SystemOverview
         ) {
             self.control_expand_t = 0.0;
         }
@@ -1874,6 +1880,9 @@ impl IslandWidget {
                     }
                     IslandMode::Notifications => {
                         Tokens::ISLAND_EXPANDED_H + 90.0 * self.control_expand_t
+                    }
+                    IslandMode::MusicExpanded | IslandMode::SystemOverview => {
+                        Tokens::ISLAND_EXPANDED_H + 52.0 * self.control_expand_t
                     }
                     _ => Tokens::ISLAND_EXPANDED_H,
                 };
@@ -4064,6 +4073,84 @@ impl IslandWidget {
                     ctrl_col,
                 );
 
+                let music_drawer_t =
+                    ((self.current_h - Tokens::ISLAND_EXPANDED_H) / 52.0).clamp(0.0, 1.0);
+                if music_drawer_t > 0.15 {
+                    let row_alpha = ((music_drawer_t - 0.15) / 0.85).clamp(0.0, 1.0);
+                    let row_y = island_top + 132.0 + 26.0 * music_drawer_t;
+                    let album_txt = if self.music.album.is_empty() {
+                        "System Audio".to_string()
+                    } else {
+                        safe_truncate(&self.music.album, 26)
+                    };
+                    let vol_txt = if self.sys_stats.vol_muted {
+                        "Muted".to_string()
+                    } else {
+                        format!("Vol {}%", self.sys_stats.vol_pct)
+                    };
+                    let pill_ink = [
+                        col_ink[0],
+                        col_ink[1],
+                        col_ink[2],
+                        (col_ink[3] as f32 * row_alpha) as u8,
+                    ];
+                    let pill_bg = if is_light {
+                        [0, 0, 0, (12.0 * row_alpha) as u8]
+                    } else {
+                        [255, 255, 255, (16.0 * row_alpha) as u8]
+                    };
+                    UIFont::draw_glass_pill(
+                        buf,
+                        self.width,
+                        self.height,
+                        cx - 72.0,
+                        row_y,
+                        126.0,
+                        13.0,
+                        13.0,
+                        pill_bg,
+                        is_light,
+                        false,
+                    );
+                    self.font.draw_text_centered(
+                        buf,
+                        self.width,
+                        self.height,
+                        &album_txt,
+                        cx - 72.0,
+                        row_y,
+                        12.0,
+                        pill_ink,
+                        col_shadow,
+                        FontWeight::Medium,
+                    );
+                    UIFont::draw_glass_pill(
+                        buf,
+                        self.width,
+                        self.height,
+                        cx + 130.0,
+                        row_y,
+                        68.0,
+                        13.0,
+                        13.0,
+                        pill_bg,
+                        is_light,
+                        false,
+                    );
+                    self.font.draw_text_centered(
+                        buf,
+                        self.width,
+                        self.height,
+                        &vol_txt,
+                        cx + 130.0,
+                        row_y,
+                        12.0,
+                        pill_ink,
+                        col_shadow,
+                        FontWeight::Medium,
+                    );
+                }
+
                 // Airplay / Output Device (secondary action right)
                 UIFont::draw_airplay_icon(
                     buf,
@@ -5262,6 +5349,69 @@ impl IslandWidget {
                         1.0,
                         mono_bar,
                     );
+                }
+
+                let sys_drawer_t =
+                    ((self.current_h - Tokens::ISLAND_EXPANDED_H) / 52.0).clamp(0.0, 1.0);
+                if sys_drawer_t > 0.15 {
+                    let row_alpha = ((sys_drawer_t - 0.15) / 0.85).clamp(0.0, 1.0);
+                    let row_y = island_top + 132.0 + 26.0 * sys_drawer_t;
+                    let ram_lbl = format!(
+                        "RAM {:.1}/{:.0}G",
+                        self.sys_stats.ram_used_gb, self.sys_stats.ram_total_gb
+                    );
+                    let mode_lbl = if self.power_save {
+                        "Mode: Eco"
+                    } else {
+                        "Mode: Perf"
+                    };
+                    let net_lbl = if self.sys_stats.is_online {
+                        "Net: Online"
+                    } else {
+                        "Net: Offline"
+                    };
+                    let extra_sys = [ram_lbl.as_str(), mode_lbl, net_lbl];
+                    let ep_w = (island_w - 56.0) / 3.0;
+                    let ep_start_x = cx - island_w * 0.5 + 28.0 + ep_w * 0.5;
+                    let pill_ink = [
+                        col_ink[0],
+                        col_ink[1],
+                        col_ink[2],
+                        (col_ink[3] as f32 * row_alpha) as u8,
+                    ];
+                    let pill_bg = if is_light {
+                        [0, 0, 0, (12.0 * row_alpha) as u8]
+                    } else {
+                        [255, 255, 255, (16.0 * row_alpha) as u8]
+                    };
+                    for (idx, lbl) in extra_sys.iter().enumerate() {
+                        let ex = ep_start_x + (idx as f32) * ep_w;
+                        UIFont::draw_glass_pill(
+                            buf,
+                            self.width,
+                            self.height,
+                            ex,
+                            row_y,
+                            (ep_w - 8.0) * 0.5,
+                            13.0,
+                            13.0,
+                            pill_bg,
+                            is_light,
+                            false,
+                        );
+                        self.font.draw_text_centered(
+                            buf,
+                            self.width,
+                            self.height,
+                            lbl,
+                            ex,
+                            row_y,
+                            12.0,
+                            pill_ink,
+                            col_shadow,
+                            FontWeight::Medium,
+                        );
+                    }
                 }
             }
             IslandMode::PowerMenu => {
