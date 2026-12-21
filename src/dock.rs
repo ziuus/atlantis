@@ -929,12 +929,20 @@ impl DockWidget {
         if self.power_save {
             let changed = !self.size_spring.is_at_rest();
             self.size_spring.snap_to_target();
+            if self.is_window_overlapping
+                && !self.is_compact
+                && !self.is_hovered
+                && self.last_hover_time.elapsed().as_secs_f32() > 2.5
+            {
+                self.collapse();
+                self.size_spring.snap_to_target();
+            }
             let t = self.size_spring.value.clamp(0.0, 1.0);
             let target_y = self.dock_mode.expanded_y();
             self.current_w = self.compact_w + (DOCK_EXPANDED_W - self.compact_w) * t;
             self.current_h = self.compact_h + (DOCK_EXPANDED_H - self.compact_h) * t;
             self.current_y = DOCK_COMPACT_Y + (target_y - DOCK_COMPACT_Y) * t;
-            if changed {
+            if changed || !self.size_spring.is_at_rest() {
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
             }

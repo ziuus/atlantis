@@ -444,9 +444,19 @@ impl TodoWidget {
             // Window overlapping: check cursor
             if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
                 let is_at_top_edge = cx >= 1550 && cy <= 12;
-                if is_at_top_edge || self.is_hovered || !self.is_compact {
+                let inside_widget = !self.is_compact
+                    && cx >= self.pos_x
+                    && cx <= self.pos_x + self.width as i32
+                    && cy >= self.pos_y
+                    && cy <= self.pos_y + self.current_h as i32 + 12;
+                if self.is_hovered && !self.is_compact && !inside_widget {
+                    self.is_hovered = false;
+                }
+                if is_at_top_edge || self.is_hovered {
                     self.is_hidden_by_window = false;
                     self.last_hover_time = Instant::now();
+                } else if !self.is_compact {
+                    self.is_hidden_by_window = false;
                 } else if self.last_hover_time.elapsed() >= Duration::from_millis(1000) {
                     self.is_hidden_by_window = true;
                 }
@@ -1292,13 +1302,22 @@ impl TodoWidget {
             self.tab_spring.snap_to_target();
             self.filter_spring.snap_to_target();
             self.size_spring.snap_to_target();
+            if !self.is_compact
+                && !self.is_hovered
+                && !self.is_editing
+                && !self.is_cal_editing
+                && self.last_hover_time.elapsed().as_secs_f32() > 2.5
+            {
+                self.collapse();
+                self.size_spring.snap_to_target();
+            }
             let t = self.size_spring.value.clamp(0.0, 1.0);
             let card_h = self.get_card_height();
             self.target_h = card_h;
             self.target_w = CARD_W;
             self.current_w = COMPACT_W + (self.target_w - COMPACT_W) * t;
             self.current_h = COMPACT_H + (self.target_h - COMPACT_H) * t;
-            if changed {
+            if changed || !self.size_spring.is_at_rest() {
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
             }

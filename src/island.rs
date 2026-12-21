@@ -2432,9 +2432,6 @@ impl IslandWidget {
 
     // Wake at the expiration deadline once the entrance animation settles.
     pub fn next_timeout(&self) -> Option<Duration> {
-        if self.power_save {
-            return None;
-        }
         let mut delay = self.retract_in();
         if self.mode == IslandMode::Notification {
             if let Some(notif) = &self.active_notif {
@@ -2452,9 +2449,7 @@ impl IslandWidget {
     }
 
     fn retract_in(&self) -> Option<Duration> {
-        let expanded_idle = !self.power_save
-            && !self.opened_via_shortcut
-            && !self.is_hovered
+        let expanded_idle = !self.is_hovered
             && !self.is_pressed
             && self.hud.is_none()
             && matches!(
@@ -2467,8 +2462,10 @@ impl IslandWidget {
                     | IslandMode::PowerMenu
             );
 
-        expanded_idle
-            .then(|| Duration::from_millis(1200).saturating_sub(self.last_interaction.elapsed()))
+        let grace_ms = if self.opened_via_shortcut { 8000 } else { 1200 };
+        expanded_idle.then(|| {
+            Duration::from_millis(grace_ms).saturating_sub(self.last_interaction.elapsed())
+        })
     }
 
     pub fn update_physics(&mut self, dt: f32) -> bool {
@@ -2485,12 +2482,34 @@ impl IslandWidget {
             self.vel_h = 0.0;
             self.vel_y = 0.0;
             self.vel_alpha = 0.0;
-            if changed {
+            if self.mode == IslandMode::Notification {
+                if let Some(notif) = &self.active_notif {
+                    if notif.timestamp.elapsed().as_secs_f32() > self.notif_timeout_secs {
+                        self.active_notif = None;
+                        let return_mode = if self.prev_mode == IslandMode::Hidden {
+                            IslandMode::Hidden
+                        } else {
+                            IslandMode::CompactPill
+                        };
+                        self.set_mode(return_mode);
+                    }
+                }
+            }
+            if let Some(ref hud) = self.hud {
+                if Instant::now() >= hud.expires {
+                    self.hud = None;
+                    self.set_mode(self.mode);
+                }
+            }
+            if self.retract_in() == Some(Duration::ZERO) {
+                self.set_mode(IslandMode::CompactPill);
+            }
+            if changed || self.power_held.is_some() {
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
             }
-            self.animating = false;
-            return false;
+            self.animating = self.power_held.is_some();
+            return self.power_held.is_some();
         }
         let effective_dt = (dt * self.anim_speed).clamp(0.0, 0.05);
 
@@ -5192,8 +5211,15 @@ impl IslandWidget {
                         Tokens::INNER_TILE_BG_DARK
                     };
 
-                    // Clean, modern inner tile (NO top line segment, NO wireframe outline)
-                    let max_tile_w = (item_w - 10.0) * 0.5;
+                    // Clean, modern inner tile with elastic liquid-press compression while holding
+                    let hold_squish = if hold_progress > 0.01 && (idx == 2 || idx == 3) {
+                        1.0 - 0.06 * hold_progress.powf(0.8)
+                            + 0.015 * (hold_progress * 16.0).sin() * hold_progress
+                    } else {
+                        1.0
+                    };
+                    let max_tile_w = (item_w - 10.0) * 0.5 * hold_squish;
+                    let max_tile_h = 28.0 * hold_squish;
                     UIFont::draw_rounded_rect_fill(
                         buf,
                         self.width,
@@ -5201,20 +5227,37 @@ impl IslandWidget {
                         cx,
                         cy,
                         max_tile_w,
-                        28.0,
-                        Tokens::RADIUS_INNER_TILE,
+                        max_tile_h,
+                        Tokens::RADIUS_INNER_TILE * hold_squish,
                         tile_bg,
                     );
 
-                    // Modernized Apple liquid hold-to-confirm: Symmetric Center-to-Edge Expansion
+                    // Modernized Apple liquid hold-to-confirm: Outward Shockwave + Symmetric Center-to-Edge Expansion
                     if hold_progress > 0.01 && (idx == 2 || idx == 3) {
-                        let bar_y = cy + 20.5;
-                        let max_bar_w = (item_w - 20.0) * 0.5;
+                        let bar_y = cy + 20.5 * hold_squish;
+                        let max_bar_w = (item_w - 20.0) * 0.5 * hold_squish;
+
+                        // 0. Pulsing liquid meniscus shockwave ring around tile perimeter
+                        let phase = (hold_progress * 2.0).fract();
+                        let ring_pad = 6.0 * phase;
+                        let ring_a = ((1.0 - phase) * 150.0 * hold_progress) as u8;
+                        UIFont::draw_rounded_rect_stroke(
+                            buf,
+                            self.width,
+                            self.height,
+                            cx,
+                            cy,
+                            max_tile_w + ring_pad,
+                            max_tile_h + ring_pad * 0.65,
+                            Tokens::RADIUS_INNER_TILE + ring_pad * 0.4,
+                            1.6,
+                            [accent_col[0], accent_col[1], accent_col[2], ring_a],
+                        );
 
                         // 1. Center-outward radial liquid wave wash through the tile body
                         let wave_ease = hold_progress.powf(0.85);
                         let wave_w = max_tile_w * wave_ease;
-                        let wave_h = 28.0 * wave_ease;
+                        let wave_h = max_tile_h * wave_ease;
                         let wave_alpha = if is_light {
                             (hold_progress * 48.0) as u8
                         } else {

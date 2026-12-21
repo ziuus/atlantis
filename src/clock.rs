@@ -500,9 +500,19 @@ impl ClockWidget {
             // Window overlapping: hide unless cursor is near top-left hot edge or we're hovered/expanded
             if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
                 let is_at_top_edge = cx <= 340 && cy <= 12;
-                if is_at_top_edge || self.is_hovered || !self.is_compact {
+                let inside_widget = !self.is_compact
+                    && cx >= self.pos_x
+                    && cx <= self.pos_x + self.width as i32
+                    && cy >= self.pos_y
+                    && cy <= self.pos_y + self.current_h as i32 + 12;
+                if self.is_hovered && !self.is_compact && !inside_widget {
+                    self.is_hovered = false;
+                }
+                if is_at_top_edge || self.is_hovered {
                     self.is_hidden_by_window = false;
                     self.last_hover_time = Instant::now();
+                } else if !self.is_compact {
+                    self.is_hidden_by_window = false;
                 } else if self.last_hover_time.elapsed() >= Duration::from_millis(400) {
                     self.is_hidden_by_window = true;
                 }
@@ -1332,6 +1342,34 @@ impl ClockWidget {
 
     pub fn update_physics(&mut self, dt: f32) -> bool {
         if self.power_save {
+            let was_holding = self.power_held.is_some() || self.power_hold_progress > 0.001;
+            if let Some(start) = self.power_held {
+                let elapsed = start.elapsed().as_secs_f32();
+                self.power_hold_progress = (elapsed / 1.1).clamp(0.0, 1.0);
+                if self.power_hold_progress >= 1.0 {
+                    let cmd_arg = if self.power_held_is_reboot {
+                        "reboot"
+                    } else {
+                        "poweroff"
+                    };
+                    let _ = Command::new("systemctl").arg(cmd_arg).spawn();
+                    self.power_held = None;
+                    self.power_hold_progress = 0.0;
+                    self.power_held_is_reboot = false;
+                    self.collapse();
+                }
+            } else {
+                self.power_hold_progress = 0.0;
+                self.power_held_is_reboot = false;
+            }
+            let idle_limit = if self.opened_via_shortcut { 10.0 } else { 4.0 };
+            if !self.is_compact
+                && !self.is_hovered
+                && self.power_held.is_none()
+                && self.last_hover_time.elapsed().as_secs_f32() > idle_limit
+            {
+                self.collapse();
+            }
             let changed = !self.size_spring.is_at_rest()
                 || !self.page_spring.is_at_rest()
                 || !self.more_spring.is_at_rest();
@@ -1343,12 +1381,12 @@ impl ClockWidget {
             self.target_h = CARD_H;
             self.current_w = COMPACT_W + (self.target_w - COMPACT_W) * t;
             self.current_h = COMPACT_H + (self.target_h - COMPACT_H) * t;
-            if changed {
+            if changed || was_holding || self.power_held.is_some() {
                 self.overlay_dirty = true;
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
             }
-            return false;
+            return self.power_held.is_some();
         }
         let was_moving = !self.size_spring.is_at_rest()
             || !self.page_spring.is_at_rest()
@@ -1404,12 +1442,12 @@ impl ClockWidget {
             }
         }
 
-        // Auto-collapse after inactivity (do not collapse while holding power or opened via shortcut!)
+        // Auto-collapse after inactivity (shortcut opens get a longer 10s grace window).
+        let idle_limit = if self.opened_via_shortcut { 10.0 } else { 4.0 };
         if !self.is_compact
-            && !self.opened_via_shortcut
             && !self.is_hovered
             && self.power_held.is_none()
-            && self.last_hover_time.elapsed().as_secs_f32() > 4.0
+            && self.last_hover_time.elapsed().as_secs_f32() > idle_limit
         {
             self.collapse();
         }
@@ -2169,30 +2207,48 @@ impl ClockWidget {
                                 && self.power_hold_progress > 0.01
                             {
                                 let hp = self.power_hold_progress;
-                                let wave_ease = hp.powf(0.85);
-                                UIFont::draw_rounded_rect_fill(
-                                    buf,
-                                    self.width,
-                                    self.height,
-                                    bx,
-                                    by,
-                                    btn_r,
-                                    btn_r,
-                                    btn_r,
-                                    [255, 69, 58, (75.0 + hp * 170.0) as u8],
-                                );
-                                let halo_r = btn_r * wave_ease + hp * 5.0;
+                                let wave_ease = hp.powf(0.8);
+                                let squish =
+                                    1.0 - 0.10 * wave_ease + 0.025 * (hp * 18.0).sin() * hp;
+                                let cur_r = btn_r * squish;
+                                // Outer liquid shockwave ring + secondary harmonic ring
+                                let ring1 = btn_r * (1.0 + 0.35 * ((hp * 2.2).fract()));
+                                let ring1_a = (1.0 - (hp * 2.2).fract()) * 170.0 * hp;
                                 UIFont::draw_rounded_rect_stroke(
                                     buf,
                                     self.width,
                                     self.height,
                                     bx,
                                     by,
-                                    halo_r.max(btn_r),
-                                    halo_r.max(btn_r),
-                                    halo_r.max(btn_r),
+                                    ring1,
+                                    ring1,
+                                    ring1,
+                                    1.8,
+                                    [255, 90, 80, ring1_a as u8],
+                                );
+                                // Blooming liquid core from center
+                                UIFont::draw_rounded_rect_fill(
+                                    buf,
+                                    self.width,
+                                    self.height,
+                                    bx,
+                                    by,
+                                    cur_r,
+                                    cur_r,
+                                    cur_r,
+                                    [255, 69, 58, (90.0 + hp * 160.0) as u8],
+                                );
+                                UIFont::draw_rounded_rect_stroke(
+                                    buf,
+                                    self.width,
+                                    self.height,
+                                    bx,
+                                    by,
+                                    cur_r,
+                                    cur_r,
+                                    cur_r,
                                     2.0,
-                                    [255, 90, 80, (210.0 * hp) as u8],
+                                    [255, 210, 200, (140.0 + 110.0 * hp) as u8],
                                 );
                                 UIFont::draw_power_icon(
                                     buf,
@@ -2618,50 +2674,43 @@ impl ClockWidget {
                                 && self.power_hold_progress > 0.01;
                             if is_reboot_hold {
                                 let hp = self.power_hold_progress;
-                                let wave_ease = hp.powf(0.85);
+                                let wave_ease = hp.powf(0.8);
+                                let squish = 1.0 - 0.06 * wave_ease + 0.02 * (hp * 16.0).sin() * hp;
+                                let ring_pad = 5.0 * ((hp * 2.0).fract());
+                                let ring_a = (1.0 - (hp * 2.0).fract()) * 160.0 * hp;
+                                UIFont::draw_rounded_rect_stroke(
+                                    buf,
+                                    self.width,
+                                    self.height,
+                                    bx,
+                                    by,
+                                    28.0 + ring_pad,
+                                    14.0 + ring_pad * 0.6,
+                                    10.0 + ring_pad * 0.4,
+                                    1.6,
+                                    [255, 179, 64, ring_a as u8],
+                                );
                                 UIFont::draw_rounded_rect_fill(
                                     buf,
                                     self.width,
                                     self.height,
                                     bx,
                                     by,
-                                    28.0,
-                                    14.0,
-                                    10.0,
-                                    [255, 149, 0, (55.0 * eff_exp) as u8],
+                                    28.0 * squish,
+                                    14.0 * squish,
+                                    10.0 * squish,
+                                    [255, 149, 0, (65.0 + 135.0 * wave_ease) as u8],
                                 );
                                 UIFont::draw_rounded_rect_fill(
                                     buf,
                                     self.width,
                                     self.height,
                                     bx,
-                                    by,
-                                    28.0 * wave_ease,
-                                    14.0 * wave_ease,
-                                    10.0 * wave_ease,
-                                    [255, 149, 0, (125.0 * hp * eff_exp) as u8],
-                                );
-                                UIFont::draw_rounded_rect_fill(
-                                    buf,
-                                    self.width,
-                                    self.height,
-                                    bx,
-                                    by + 11.5,
-                                    22.0,
-                                    1.8,
-                                    1.5,
-                                    [255, 149, 0, (60.0 * eff_exp) as u8],
-                                );
-                                UIFont::draw_rounded_rect_fill(
-                                    buf,
-                                    self.width,
-                                    self.height,
-                                    bx,
-                                    by + 11.5,
+                                    by + 11.5 * squish,
                                     (22.0 * hp).max(2.0),
                                     2.2,
                                     1.5,
-                                    [255, 179, 64, eff_u8],
+                                    [255, 220, 140, eff_u8],
                                 );
                                 let hold_txt = if hp > 0.85 { "Release!" } else { "Hold..." };
                                 self.font.draw_text_centered(
@@ -2671,10 +2720,10 @@ impl ClockWidget {
                                     hold_txt,
                                     bx,
                                     by - 1.0,
-                                    9.5,
+                                    11.0,
                                     [255, 255, 255, eff_u8],
                                     col_shadow,
-                                    FontWeight::Medium,
+                                    FontWeight::SemiBold,
                                 );
                             } else {
                                 UIFont::draw_rounded_rect_fill(
