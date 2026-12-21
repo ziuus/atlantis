@@ -1708,54 +1708,65 @@ impl IslandWidget {
                 self.last_interaction = Instant::now();
                 self.power_held = None;
 
-                let delta = if vertical.discrete != 0 {
+                let v_delta = if vertical.discrete != 0 {
                     vertical.discrete as f64
-                } else if horizontal.discrete != 0 {
-                    horizontal.discrete as f64
-                } else if vertical.absolute.abs() > 0.5 {
+                } else if vertical.absolute.abs() > 0.1 {
                     vertical.absolute
+                } else {
+                    0.0
+                };
+                let h_delta = if horizontal.discrete != 0 {
+                    horizontal.discrete as f64
                 } else if horizontal.absolute.abs() > 0.5 {
                     horizontal.absolute
                 } else {
                     0.0
                 };
 
-                // Scroll down in ControlCenter progressively expands the extra settings drawer (0..1);
-                // scroll up progressively collapses it back before cycling/collapsing.
-                if self.mode == IslandMode::ControlCenter {
-                    let step = if vertical.discrete != 0 {
-                        vertical.discrete as f32 * 0.25
-                    } else if vertical.absolute.abs() > 0.1 {
-                        (vertical.absolute as f32) / 90.0
-                    } else {
-                        0.0
-                    };
-                    if (step > 0.0 && self.control_expand_t < 1.0)
-                        || (step < 0.0 && self.control_expand_t > 0.0)
-                    {
-                        self.control_expand_t = (self.control_expand_t + step).clamp(0.0, 1.0);
-                        self.target_h = Tokens::ISLAND_EXPANDED_H + 54.0 * self.control_expand_t;
-                        self.animating = true;
-                        self.needs_redraw = true;
-                        self.needs_input_region_update = true;
-                        return true;
-                    }
-                }
-
-                // Scroll down on CompactPill expands the Island so the edge morph animation is visible;
-                // scroll up from the first expanded page collapses back to CompactPill.
-                if self.mode == IslandMode::CompactPill && self.hud.is_none() && delta > 0.1 {
+                // Vertical scroll on CompactPill expands the Island; never cycles pages horizontally.
+                if self.mode == IslandMode::CompactPill && self.hud.is_none() && v_delta > 0.1 {
                     self.set_mode(self.default_expanded_mode());
                     self.last_mode_cycle = Instant::now();
                     self.is_swiping = false;
                     return true;
                 }
 
-                if delta.abs() > 0.1 && self.last_mode_cycle.elapsed() >= Duration::from_millis(220)
-                {
-                    if delta < 0.0 && self.mode == self.default_expanded_mode() {
+                // Vertical scroll in ControlCenter progressively expands/collapses the extra settings drawer (0..1);
+                // once collapsed at 0.0, scrolling up returns to CompactPill.
+                if v_delta.abs() > 0.1 {
+                    if self.mode == IslandMode::ControlCenter {
+                        let step = if vertical.discrete != 0 {
+                            vertical.discrete as f32 * 0.25
+                        } else {
+                            (vertical.absolute as f32) / 90.0
+                        };
+                        if (step > 0.0 && self.control_expand_t < 1.0)
+                            || (step < 0.0 && self.control_expand_t > 0.0)
+                        {
+                            self.control_expand_t = (self.control_expand_t + step).clamp(0.0, 1.0);
+                            self.target_h =
+                                Tokens::ISLAND_EXPANDED_H + 54.0 * self.control_expand_t;
+                            self.animating = true;
+                            self.needs_redraw = true;
+                            self.needs_input_region_update = true;
+                            return true;
+                        }
+                        if step < 0.0 && self.control_expand_t <= 0.0 && h_delta.abs() <= 0.1 {
+                            self.set_mode(IslandMode::CompactPill);
+                        }
+                        return true;
+                    }
+                    if v_delta < -0.1 && h_delta.abs() <= 0.1 {
                         self.set_mode(IslandMode::CompactPill);
-                    } else if delta > 0.0 {
+                    }
+                    return true;
+                }
+
+                // Horizontal scroll cycles Island pages cleanly.
+                if h_delta.abs() > 0.1
+                    && self.last_mode_cycle.elapsed() >= Duration::from_millis(220)
+                {
+                    if h_delta > 0.0 {
                         self.cycle_mode_forward();
                     } else {
                         self.cycle_mode_backward();
