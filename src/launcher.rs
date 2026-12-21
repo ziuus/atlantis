@@ -1432,17 +1432,17 @@ impl LauncherWidget {
             "Apps"
         };
         let badge_s = format!("{} · {}", mode_label, self.filtered.len());
-        let bw = self.font.measure_text(&badge_s, 12.0, FontWeight::Medium);
+        let bw = self.font.measure_text(&badge_s, 13.0, FontWeight::Medium);
         let mode_hw = (bw * 0.5 + 12.0).max(36.0);
         let mode_cx = l.search_x + l.search_w - 16.0 - mode_hw;
 
         let det_lbl = "Details";
-        let dw = self.font.measure_text(det_lbl, 12.0, FontWeight::Medium);
+        let dw = self.font.measure_text(det_lbl, 13.0, FontWeight::Medium);
         let det_hw = (dw * 0.5 + 11.0).max(32.0);
         let det_cx = mode_cx - mode_hw - 6.0 - det_hw;
 
         let desc_lbl = "Desc";
-        let dsw = self.font.measure_text(desc_lbl, 12.0, FontWeight::Medium);
+        let dsw = self.font.measure_text(desc_lbl, 13.0, FontWeight::Medium);
         let desc_hw = (dsw * 0.5 + 10.0).max(25.0);
         let desc_cx = det_cx - det_hw - 6.0 - desc_hw;
 
@@ -1817,7 +1817,7 @@ impl LauncherWidget {
         let p = self.search_pills(&l);
 
         let q_weight = FontWeight::Medium;
-        let q_size = 16.0;
+        let q_size = 17.5;
         let q_start = l.search_x + 52.0;
         let max_q_w = (p.desc_cx - p.desc_hw - 12.0 - q_start).max(120.0);
         let display_q = if self.query.is_empty() {
@@ -1876,7 +1876,7 @@ impl LauncherWidget {
             p.desc_lbl,
             p.desc_cx,
             search_cy,
-            13.5,
+            14.2,
             if self.show_descriptions { s_ink } else { s_dim },
             s_shadow,
             FontWeight::Medium,
@@ -1906,7 +1906,7 @@ impl LauncherWidget {
             p.det_lbl,
             p.det_cx,
             search_cy,
-            13.5,
+            14.2,
             if self.show_details { s_ink } else { s_dim },
             s_shadow,
             FontWeight::Medium,
@@ -1932,7 +1932,7 @@ impl LauncherWidget {
             &p.badge_s,
             p.mode_cx,
             search_cy,
-            13.5,
+            14.2,
             s_ink,
             s_shadow,
             FontWeight::Medium,
@@ -2017,36 +2017,36 @@ impl LauncherWidget {
                         let avail_w = (l.list_w - 76.0 - right_reserve).max(120.0);
                         if self.show_descriptions && !app.comment.is_empty() {
                             let title =
-                                self.truncate_text(&app.name, avail_w, 17.5, FontWeight::SemiBold);
+                                self.truncate_text(&app.name, avail_w, 19.0, FontWeight::SemiBold);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
                                 self.height,
                                 &title,
                                 l.list_x + 74.0,
-                                ry - 9.5,
-                                17.5,
+                                ry - 10.0,
+                                19.0,
                                 ink,
                                 shadow,
                                 FontWeight::SemiBold,
                             );
                             let desc =
-                                self.truncate_text(&app.comment, avail_w, 14.0, FontWeight::Medium);
+                                self.truncate_text(&app.comment, avail_w, 15.0, FontWeight::Medium);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
                                 self.height,
                                 &desc,
                                 l.list_x + 74.0,
-                                ry + 10.5,
-                                14.0,
+                                ry + 11.0,
+                                15.0,
                                 dim,
                                 shadow,
                                 FontWeight::Medium,
                             );
                         } else {
                             let title =
-                                self.truncate_text(&app.name, avail_w, 17.5, FontWeight::SemiBold);
+                                self.truncate_text(&app.name, avail_w, 19.0, FontWeight::SemiBold);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
@@ -2054,7 +2054,7 @@ impl LauncherWidget {
                                 &title,
                                 l.list_x + 74.0,
                                 ry,
-                                17.5,
+                                19.0,
                                 ink,
                                 shadow,
                                 FontWeight::SemiBold,
@@ -2085,7 +2085,7 @@ impl LauncherWidget {
             &foot,
             l.panel_x + l.panel_w * 0.5,
             FOOTER_TEXT_Y + slide_y,
-            13.8,
+            14.8,
             dim,
             shadow,
             FontWeight::Medium,
@@ -2199,7 +2199,7 @@ impl LauncherWidget {
                             kind,
                             d_cx,
                             l.detail_y + 102.0 + slide_y,
-                            14.0,
+                            15.0,
                             d_ink,
                             d_shadow,
                             FontWeight::Medium,
@@ -2207,7 +2207,7 @@ impl LauncherWidget {
                         let name = self.truncate_text(
                             &app.name,
                             l.detail_w - 38.0,
-                            23.0,
+                            24.5,
                             FontWeight::SemiBold,
                         );
                         self.font.draw_text_centered(
@@ -2217,7 +2217,7 @@ impl LauncherWidget {
                             &name,
                             d_cx,
                             l.detail_y + 134.0 + slide_y,
-                            23.0,
+                            24.5,
                             d_ink,
                             d_shadow,
                             FontWeight::SemiBold,
@@ -2234,7 +2234,7 @@ impl LauncherWidget {
                         let lines = self.wrap_text(
                             desc_src,
                             l.detail_w - 44.0,
-                            15.0,
+                            16.0,
                             FontWeight::Medium,
                             3,
                         );
@@ -2245,8 +2245,8 @@ impl LauncherWidget {
                                 self.height,
                                 line,
                                 d_cx,
-                                l.detail_y + 172.0 + (li as f32) * 19.5 + slide_y,
-                                15.0,
+                                l.detail_y + 172.0 + (li as f32) * 20.5 + slide_y,
+                                16.0,
                                 d_dim,
                                 d_shadow,
                                 FontWeight::Medium,
@@ -2267,7 +2267,7 @@ impl LauncherWidget {
                             cmd_short.to_string()
                         };
                         let meta_t =
-                            self.truncate_text(&meta, l.detail_w - 44.0, 14.5, FontWeight::Medium);
+                            self.truncate_text(&meta, l.detail_w - 44.0, 15.5, FontWeight::Medium);
                         self.font.draw_text_centered(
                             &mut buf,
                             self.width,
@@ -2275,7 +2275,7 @@ impl LauncherWidget {
                             &meta_t,
                             d_cx,
                             l.detail_y + 258.0 + slide_y,
-                            14.5,
+                            15.5,
                             d_dim,
                             d_shadow,
                             FontWeight::Medium,
@@ -2302,7 +2302,7 @@ impl LauncherWidget {
                             cta,
                             d_cx,
                             l.detail_y + 306.0 + slide_y,
-                            14.5,
+                            15.5,
                             d_ink,
                             d_shadow,
                             FontWeight::SemiBold,
@@ -2406,7 +2406,7 @@ impl LauncherWidget {
                             }
                         }
                     };
-                    let cw = self.font.measure_text(cta, 11.5, FontWeight::Medium);
+                    let cw = self.font.measure_text(cta, 13.5, FontWeight::Medium);
                     self.font.draw_text_centered_y(
                         &mut buf,
                         self.width,
@@ -2414,7 +2414,7 @@ impl LauncherWidget {
                         cta,
                         l.list_x + l.list_w - 18.0 - cw,
                         sel_y,
-                        11.5,
+                        13.5,
                         acc,
                         shadow,
                         FontWeight::Medium,
