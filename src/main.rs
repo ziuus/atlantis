@@ -1720,9 +1720,15 @@ fn main() {
 
     let (cursor_tx, cursor_rx) = std::sync::mpsc::channel();
     let cursor_wakeup_fd = wakeup_write_fd;
+    let cursor_poll_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let cursor_poll_flag = std::sync::Arc::clone(&cursor_poll_active);
     let cursor_thread = std::thread::spawn(move || {
         let mut last_cursor = None;
         loop {
+            if !cursor_poll_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
             if let Some(position) = IslandWidget::query_hyprland_cursor() {
                 if last_cursor != Some(position) {
                     if cursor_tx.send(position).is_err() {
@@ -1739,7 +1745,7 @@ fn main() {
                     }
                 }
             }
-            std::thread::sleep(Duration::from_millis(16));
+            std::thread::sleep(Duration::from_millis(33));
         }
     });
 
@@ -1978,6 +1984,29 @@ fn main() {
             app.todo.draw();
             app.dock.draw();
         }
+        IslandWidget::set_hypr_events_active(hypr_socket2.is_some());
+        let telemetry_fast = matches!(
+            app.island.mode,
+            island::IslandMode::ControlCenter
+                | island::IslandMode::QuickAccess
+                | island::IslandMode::SystemOverview
+        );
+        IslandWidget::set_telemetry_fast_mode(telemetry_fast);
+        let hero_visible = app.center_hero.enabled
+            && app.center_hero.show_time
+            && !app.center_hero.hidden_by_launcher;
+        let hero_occluded = hero_visible
+            && IslandWidget::query_hyprland_overlap(
+                app.center_hero.pos_x,
+                app.center_hero.pos_y,
+                app.center_hero.width as i32,
+                app.center_hero.height as i32,
+            );
+        cursor_poll_active.store(
+            app.island.hover_effects && !app.island.power_save && hero_visible && !hero_occluded,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+
         app.island.check_music();
         app.island.check_window_overlap();
         app.dock.check_window_overlap();

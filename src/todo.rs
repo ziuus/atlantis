@@ -1715,19 +1715,15 @@ impl TodoWidget {
                 // Unified coherent typography across the entire card
                 let row_is_light = is_light;
 
-                // Subtle scrim under text for 100% legibility across light and dark backdrops
-                let text_shadow_col = if row_is_light {
-                    [0, 0, 0, 0]
-                } else {
-                    [10, 14, 22, 160]
-                };
+                // Pure single-ink typography without drop shadows.
+                let text_shadow_col = [0, 0, 0, 0];
 
                 let (row_primary, row_dimmed) = if self.pure_bw {
                     (col_primary, col_dimmed)
                 } else if row_is_light {
-                    ([12, 16, 24, 255], [100, 110, 125, 230])
+                    ([12, 16, 24, 255], [12, 16, 24, 255])
                 } else {
-                    ([255, 255, 255, 255], [180, 190, 205, 230])
+                    ([250, 252, 255, 255], [250, 252, 255, 255])
                 };
 
                 let (text_col, weight) = if task.done {

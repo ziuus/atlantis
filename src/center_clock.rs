@@ -30,19 +30,19 @@ pub const CENTER_HERO_W: u32 = 1100;
 pub const CENTER_HERO_H: u32 = 420;
 
 #[allow(dead_code)]
-pub const COL_DAY_BASE_LIGHT: [u8; 4] = [18, 22, 32, 248];
+pub const COL_DAY_BASE_LIGHT: [u8; 4] = [14, 18, 28, 255];
 #[allow(dead_code)]
-pub const COL_DAY_BASE_DARK: [u8; 4] = [248, 250, 255, 248];
+pub const COL_DAY_BASE_DARK: [u8; 4] = [250, 252, 255, 255];
 
 #[allow(dead_code)]
-pub const COL_DATE_BASE_LIGHT: [u8; 4] = [38, 48, 64, 235];
+pub const COL_DATE_BASE_LIGHT: [u8; 4] = [14, 18, 28, 255];
 #[allow(dead_code)]
-pub const COL_DATE_BASE_DARK: [u8; 4] = [238, 245, 255, 235];
+pub const COL_DATE_BASE_DARK: [u8; 4] = [250, 252, 255, 255];
 
 #[allow(dead_code)]
-pub const COL_AMPM_BASE_LIGHT: [u8; 4] = [32, 40, 52, 235];
+pub const COL_AMPM_BASE_LIGHT: [u8; 4] = [14, 18, 28, 255];
 #[allow(dead_code)]
-pub const COL_AMPM_BASE_DARK: [u8; 4] = [235, 242, 255, 235];
+pub const COL_AMPM_BASE_DARK: [u8; 4] = [250, 252, 255, 255];
 
 pub struct WaylandWindow {
     pub surface: wl_surface::WlSurface,
@@ -844,8 +844,8 @@ impl CenterHeroClock {
     }
 }
 
-/// Calculates high-contrast text color, primary protective shadow, and optional bilateral ambient halo
-/// based on the optical characteristics and multi-tone variance of the underlying wallpaper zone.
+/// Selects a single solid, shadow-free ink color for clock labels
+/// based on underlying wallpaper zone luminance (no color blending or halos).
 #[allow(clippy::too_many_arguments)]
 pub fn compute_zone_text_styling(
     theme_mode: u32,
@@ -857,6 +857,7 @@ pub fn compute_zone_text_styling(
     base_light: [u8; 4],
     base_dark: [u8; 4],
 ) -> ([u8; 4], [u8; 4], Option<[u8; 4]>) {
+    let _ = (adaptive_halo, is_multi_tone_overall);
     let is_light = match theme_mode {
         1 => false, // Forced Dark
         2 => true,  // Forced Light
@@ -870,48 +871,9 @@ pub fn compute_zone_text_styling(
     };
 
     let base_col = if is_light { base_light } else { base_dark };
+    let text_col = [base_col[0], base_col[1], base_col[2], 255];
 
-    // Subtle chromatic tint harmonic blended from wallpaper hue (5-12%, default 8%)
-    let tint_vec = zone.map(|z| z.dominant_tint).unwrap_or([1.0, 1.0, 1.0]);
-    let harmonic_weight = 0.08f32;
-    let tint_srgb = [
-        (tint_vec[0] * 255.0).clamp(0.0, 255.0),
-        (tint_vec[1] * 255.0).clamp(0.0, 255.0),
-        (tint_vec[2] * 255.0).clamp(0.0, 255.0),
-    ];
-    let col_r = ((1.0 - harmonic_weight) * base_col[0] as f32 + harmonic_weight * tint_srgb[0])
-        .round() as u8;
-    let col_g = ((1.0 - harmonic_weight) * base_col[1] as f32 + harmonic_weight * tint_srgb[1])
-        .round() as u8;
-    let col_b = ((1.0 - harmonic_weight) * base_col[2] as f32 + harmonic_weight * tint_srgb[2])
-        .round() as u8;
-    let text_col = [col_r, col_g, col_b, base_col[3]];
-
-    // Primary protective shadow:
-    // Light mode: clean soft light halo [255, 255, 255, 80]
-    // Dark mode: deep ambient drop shadow [0, 0, 0, 190]
-    let primary_shadow = if is_light {
-        [255, 255, 255, 145]
-    } else {
-        [0, 0, 0, 190]
-    };
-
-    // Bilateral ambient halo:
-    // When multi-tone variance is detected (is_multi_tone == true && adaptive_halo == true):
-    // Render a bilateral opposite-phase halo so text pops across split/high-variance boundaries
-    let is_multi_tone = zone.map(|z| z.is_multi_tone).unwrap_or(false) || is_multi_tone_overall;
-
-    let secondary_halo = if is_multi_tone && adaptive_halo {
-        if is_light {
-            Some([0, 0, 0, 140])
-        } else {
-            Some([255, 255, 255, 110])
-        }
-    } else {
-        None
-    };
-
-    (text_col, primary_shadow, secondary_halo)
+    (text_col, [0, 0, 0, 0], None)
 }
 
 /// Evaluates full optical styling for Day, Date, and AM/PM zones from an OpticalZoneProfile.
@@ -984,11 +946,9 @@ mod tests {
             [18, 22, 32, 248],
             [248, 250, 255, 248],
         );
-        // Light background should use dark text (low values)
-        assert!(col_light[0] < 50 && col_light[1] < 50 && col_light[2] < 60);
-        // Shadow should be light halo
-        assert_eq!(shadow_light[0], 255);
-        // No multi-tone -> no secondary halo
+        // Light background should use pure dark ink with zero shadow/halo
+        assert_eq!(col_light, [18, 22, 32, 255]);
+        assert_eq!(shadow_light, [0, 0, 0, 0]);
         assert!(halo_light.is_none());
 
         // Dark background zone
@@ -1009,10 +969,9 @@ mod tests {
             [18, 22, 32, 248],
             [248, 250, 255, 248],
         );
-        // Dark background should use light text (high values)
-        assert!(col_dark[0] > 200 && col_dark[1] > 200 && col_dark[2] > 200);
-        // Shadow should be dark drop shadow
-        assert_eq!(shadow_dark[0], 0);
+        // Dark background should use pure light ink with zero shadow/halo
+        assert_eq!(col_dark, [248, 250, 255, 255]);
+        assert_eq!(shadow_dark, [0, 0, 0, 0]);
         assert!(halo_dark.is_none());
     }
 
@@ -1021,11 +980,11 @@ mod tests {
         let multi_tone_dark_zone = ZoneMetrics {
             luma_mean: 0.20,
             luma_std_dev: 0.25,
-            dominant_tint: [0.2, 0.2, 0.2],
+            dominant_tint: [0.9, 0.2, 0.1],
             is_multi_tone: true,
             is_light: false,
         };
-        let (_col, _shadow, halo) = compute_zone_text_styling(
+        let (col, shadow, halo) = compute_zone_text_styling(
             0,
             0.35,
             false,
@@ -1035,10 +994,10 @@ mod tests {
             [18, 22, 32, 248],
             [248, 250, 255, 248],
         );
-        // Multi-tone dark zone must activate secondary luminous halo
-        assert!(halo.is_some());
-        let halo_col = halo.unwrap();
-        assert_eq!(halo_col[0], 255); // White luminous glow
+        // Even on multi-tone zones, keep a single solid ink with no shadow, tint mix, or halo.
+        assert_eq!(col, [248, 250, 255, 255]);
+        assert_eq!(shadow, [0, 0, 0, 0]);
+        assert!(halo.is_none());
     }
 
     #[test]

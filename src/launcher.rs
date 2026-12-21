@@ -697,17 +697,7 @@ impl LauncherWidget {
         } else {
             [245, 247, 252, a]
         };
-        let dim = if lens_light {
-            if self.pure_bw {
-                [0, 0, 0, (248.0 * alpha) as u8]
-            } else {
-                [22, 28, 40, (245.0 * alpha) as u8]
-            }
-        } else if self.pure_bw {
-            [255, 255, 255, (224.0 * alpha) as u8]
-        } else {
-            [240, 243, 250, (238.0 * alpha) as u8]
-        };
+        let dim = ink;
         let accent = if self.pure_bw {
             if lens_light {
                 [0, 0, 0, a]
@@ -1890,10 +1880,10 @@ impl LauncherWidget {
             p.desc_lbl,
             p.desc_cx,
             search_cy,
-            12.0,
+            12.5,
             if self.show_descriptions { s_ink } else { s_dim },
             s_shadow,
-            FontWeight::Medium,
+            FontWeight::SemiBold,
         );
 
         UIFont::draw_rounded_rect_fill(
@@ -1918,10 +1908,10 @@ impl LauncherWidget {
             p.det_lbl,
             p.det_cx,
             search_cy,
-            12.0,
+            12.5,
             if self.show_details { s_ink } else { s_dim },
             s_shadow,
-            FontWeight::Medium,
+            FontWeight::SemiBold,
         );
 
         UIFont::draw_rounded_rect_stroke(
@@ -1943,10 +1933,10 @@ impl LauncherWidget {
             &p.badge_s,
             p.mode_cx,
             search_cy,
-            12.0,
+            12.5,
             s_ink,
             s_shadow,
-            FontWeight::Medium,
+            FontWeight::SemiBold,
         );
 
         // ── 2. CLEAN MINIMAL CRYSTAL APP ROWS (HIGHLIGHT COMPOSITED DYNAMICALLY) ──

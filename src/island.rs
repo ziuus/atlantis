@@ -252,6 +252,25 @@ struct AsyncTelemetry {
 static ASYNC_TELEMETRY: std::sync::OnceLock<std::sync::Mutex<AsyncTelemetry>> =
     std::sync::OnceLock::new();
 
+static HYPR_EVENTS_ACTIVE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static TELEMETRY_FAST_MODE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn cached_hypr_socket_path() -> Option<&'static str> {
+    static SOCK_PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    SOCK_PATH
+        .get_or_init(|| {
+            let his = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
+            let xdg = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| {
+                let uid = unsafe { libc::getuid() };
+                format!("/run/user/{}", uid)
+            });
+            Some(format!("{}/hypr/{}/.socket.sock", xdg, his))
+        })
+        .as_deref()
+}
+
 fn start_async_telemetry_poller() {
     if ASYNC_TELEMETRY.get().is_some() {
         return;
@@ -270,30 +289,44 @@ fn start_async_telemetry_poller() {
         .name("atlantis-telemetry".into())
         .spawn(move || {
             let mut last_disk_check = None;
+            let mut last_hw_check = Instant::now();
             loop {
-                let (vol_pct, vol_muted) = query_wpctl_volume();
-                let brightness_pct = query_brightness();
-                let mut disk_pct = 0u32;
-                if last_disk_check.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(60)) {
-                    last_disk_check = Some(Instant::now());
-                    if let Ok(out) = std::process::Command::new("df").args(["-P", "/"]).output() {
-                        if let Ok(txt) = String::from_utf8(out.stdout) {
-                            if let Some(line) = txt.lines().nth(1) {
-                                if let Some(pct_tok) = line.split_whitespace().nth(4) {
-                                    if let Ok(p) = pct_tok.trim_end_matches('%').parse::<u32>() {
-                                        disk_pct = p.min(100);
+                let fast = TELEMETRY_FAST_MODE.load(std::sync::atomic::Ordering::Relaxed);
+                let hw_interval = if fast {
+                    Duration::from_millis(1500)
+                } else {
+                    Duration::from_secs(15)
+                };
+                if last_hw_check.elapsed() >= hw_interval {
+                    last_hw_check = Instant::now();
+                    let (vol_pct, vol_muted) = query_wpctl_volume();
+                    let brightness_pct = query_brightness();
+                    let mut disk_pct = 0u32;
+                    if last_disk_check
+                        .is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(60))
+                    {
+                        last_disk_check = Some(Instant::now());
+                        if let Ok(out) = std::process::Command::new("df").args(["-P", "/"]).output()
+                        {
+                            if let Ok(txt) = String::from_utf8(out.stdout) {
+                                if let Some(line) = txt.lines().nth(1) {
+                                    if let Some(pct_tok) = line.split_whitespace().nth(4) {
+                                        if let Ok(p) = pct_tok.trim_end_matches('%').parse::<u32>()
+                                        {
+                                            disk_pct = p.min(100);
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-                if let Ok(mut lock) = store.lock() {
-                    lock.vol_pct = vol_pct;
-                    lock.vol_muted = vol_muted;
-                    lock.brightness_pct = brightness_pct;
-                    if disk_pct > 0 {
-                        lock.disk_pct = disk_pct;
+                    if let Ok(mut lock) = store.lock() {
+                        lock.vol_pct = vol_pct;
+                        lock.vol_muted = vol_muted;
+                        lock.brightness_pct = brightness_pct;
+                        if disk_pct > 0 {
+                            lock.disk_pct = disk_pct;
+                        }
                     }
                 }
                 std::thread::sleep(Duration::from_millis(1500));
@@ -2666,9 +2699,9 @@ impl IslandWidget {
         let poll_interval = if self.power_save {
             Duration::from_secs(10)
         } else if self.music.is_playing {
-            Duration::from_millis(1500)
+            Duration::from_millis(2000)
         } else {
-            Duration::from_millis(2500)
+            Duration::from_millis(5000)
         };
         if self.last_music_poll.elapsed() < poll_interval {
             return;
@@ -2698,7 +2731,13 @@ impl IslandWidget {
                     self.set_mode(IslandMode::CompactPill);
                 }
 
-                if let Ok(meta_out) = Command::new("playerctl")
+                let need_meta = self.music.is_playing
+                    || was_playing
+                    || self.music.title.is_empty()
+                    || self.music.title == "No Media Playing"
+                    || self.mode == IslandMode::MusicExpanded;
+                if need_meta {
+                    if let Ok(meta_out) = Command::new("playerctl")
                     .args([
                         "metadata",
                         "--format",
@@ -2820,6 +2859,7 @@ impl IslandWidget {
                         }
                     }
                 }
+                }
 
                 if self.music.is_playing {
                     if let Ok(pos_out) = Command::new("playerctl").args(["position"]).output() {
@@ -2851,6 +2891,14 @@ impl IslandWidget {
                 self.music.artist = "System Idle".to_string();
             }
         }
+    }
+
+    pub fn set_hypr_events_active(active: bool) {
+        HYPR_EVENTS_ACTIVE.store(active, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn set_telemetry_fast_mode(fast: bool) {
+        TELEMETRY_FAST_MODE.store(fast, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn invalidate_window_cache() {
@@ -3067,23 +3115,17 @@ impl IslandWidget {
                 }
             }
 
-            let his = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok();
             let mut pos = None;
-            if let Some(his) = his {
-                let xdg = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| {
-                    let uid = unsafe { libc::getuid() };
-                    format!("/run/user/{}", uid)
-                });
-                let sock_path = format!("{}/hypr/{}/.socket.sock", xdg, his);
-                if let Ok(mut stream) = UnixStream::connect(&sock_path) {
+            if let Some(sock_path) = cached_hypr_socket_path() {
+                if let Ok(mut stream) = UnixStream::connect(sock_path) {
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(80)));
                     let _ = stream.set_write_timeout(Some(Duration::from_millis(80)));
                     if stream.write_all(b"j/cursorpos").is_ok()
                         || stream.write_all(b"cursorpos").is_ok()
                     {
-                        let mut resp = String::new();
-                        if stream.read_to_string(&mut resp).is_ok() {
-                            let trimmed = resp.trim();
+                        let mut buf = [0u8; 128];
+                        if let Ok(n) = stream.read(&mut buf) {
+                            let trimmed = std::str::from_utf8(&buf[..n]).unwrap_or("").trim();
                             if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
                                 if let (Some(x), Some(y)) = (
                                     val.get("x").and_then(|v| v.as_i64()),
@@ -3134,23 +3176,22 @@ impl IslandWidget {
             Err(_) => return false,
         };
 
+        let cache_ttl = if HYPR_EVENTS_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+            Duration::from_millis(2000)
+        } else {
+            Duration::from_millis(350)
+        };
         let cache_valid = if let Some(ref c) = *lock {
-            c.last_check.elapsed() < Duration::from_millis(120)
+            c.last_check.elapsed() < cache_ttl
         } else {
             false
         };
 
         if !cache_valid {
             let mut rects = Vec::new();
-            if let Ok(his) = std::env::var("HYPRLAND_INSTANCE_SIGNATURE") {
-                let xdg = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| {
-                    let uid = unsafe { libc::getuid() };
-                    format!("/run/user/{}", uid)
-                });
-                let sock_path = format!("{}/hypr/{}/.socket.sock", xdg, his);
-
+            if let Some(sock_path) = cached_hypr_socket_path() {
                 let mut active_ws_id = None;
-                if let Ok(mut stream) = UnixStream::connect(&sock_path) {
+                if let Ok(mut stream) = UnixStream::connect(sock_path) {
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(80)));
                     let _ = stream.set_write_timeout(Some(Duration::from_millis(80)));
                     if stream.write_all(b"j/activeworkspace").is_ok() {
@@ -3165,7 +3206,7 @@ impl IslandWidget {
                 }
 
                 if let Some(ws_id) = active_ws_id {
-                    if let Ok(mut stream) = UnixStream::connect(&sock_path) {
+                    if let Ok(mut stream) = UnixStream::connect(sock_path) {
                         let _ = stream.set_read_timeout(Some(Duration::from_millis(80)));
                         let _ = stream.set_write_timeout(Some(Duration::from_millis(80)));
                         if stream.write_all(b"j/clients").is_ok() {
