@@ -1712,24 +1712,6 @@ impl ClockWidget {
                     crate::dock::DockWidget::optical_shadow(tile_light, is_liquid, eff_exp);
 
                 let is_tile_hover = self.hovered_tile == Some(slot);
-                if is_tile_hover {
-                    let fill_col = if tile_light {
-                        [0, 0, 0, (14.0 * exp_alpha) as u8]
-                    } else {
-                        [255, 255, 255, (8.0 * exp_alpha) as u8]
-                    };
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        tcx,
-                        tcy,
-                        tile_w * 0.5,
-                        tile_h * 0.5,
-                        tile_r,
-                        fill_col,
-                    );
-                }
                 let stroke_col = if is_tile_hover {
                     if tile_light {
                         [0, 0, 0, (40.0 * exp_alpha) as u8]
