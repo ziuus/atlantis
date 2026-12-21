@@ -2026,15 +2026,15 @@ impl LauncherWidget {
                                 FontWeight::SemiBold,
                             );
                             let desc =
-                                self.truncate_text(&app.comment, avail_w, 15.2, FontWeight::Medium);
+                                self.truncate_text(&app.comment, avail_w, 14.0, FontWeight::Medium);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
                                 self.height,
                                 &desc,
                                 l.list_x + 74.0,
-                                ry + 11.0,
-                                15.2,
+                                ry + 10.5,
+                                14.0,
                                 dim,
                                 shadow,
                                 FontWeight::Medium,
@@ -2227,7 +2227,7 @@ impl LauncherWidget {
                         let lines = self.wrap_text(
                             desc_src,
                             l.detail_w - 44.0,
-                            16.5,
+                            15.0,
                             FontWeight::Medium,
                             3,
                         );
@@ -2238,8 +2238,8 @@ impl LauncherWidget {
                                 self.height,
                                 line,
                                 d_cx,
-                                l.detail_y + 172.0 + (li as f32) * 21.0 + slide_y,
-                                16.5,
+                                l.detail_y + 172.0 + (li as f32) * 19.5 + slide_y,
+                                15.0,
                                 d_dim,
                                 d_shadow,
                                 FontWeight::Medium,
