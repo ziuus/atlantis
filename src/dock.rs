@@ -1329,8 +1329,8 @@ impl DockWidget {
             let w_norm = self.current_w / (self.width as f32);
             let h_norm = self.current_h / (self.height as f32);
 
-            // Ease from a capsule to the expanded dock without a radius jump.
-            let expansion = t * t * (3.0 - 2.0 * t);
+            // Continuous quintic ease-out for Apple-style fluid capsule-to-panel morph.
+            let expansion = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
             let cap = self.current_h * 0.5;
             let shape = Shape::RoundedRectangle {
                 radius: cap + (Tokens::RADIUS_OUTER.min(cap) - cap) * expansion,
@@ -1350,7 +1350,7 @@ impl DockWidget {
                 .style_mode(eff_style)
                 .tint(0.0, 0.0, 1.0, is_light_f32)
                 .element_type(28.0)
-                .deformation(if t < 0.15 {
+                .deformation(if t < 0.85 {
                     0.0
                 } else {
                     self.dock_mode.deformation()

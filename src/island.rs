@@ -2495,42 +2495,47 @@ impl IslandWidget {
         let effective_dt = (dt * self.anim_speed).clamp(0.0, 0.05);
 
         // Apple Liquid Motion: fluid volume preservation (coupled squash & stretch)
-        // Spring tuning: stiffness 320.0, damping 21.5 (damping ratio ~0.60) for fluid bounce
+        // Substepped semi-implicit integration (<= 1/240s) for silky bounce with zero jitter.
         let spring_k = 320.0f32;
-        let damping = 21.5f32;
-
-        // Fluid volume conservation: horizontal expansion squashes height momentarily
-        let squash_h = -self.vel_w * 0.16 * (self.current_h / self.current_w.max(20.0));
-        let squash_w = -self.vel_h * 0.16 * (self.current_w / self.current_h.max(20.0));
+        let damping = 23.0f32; // damping ratio ~0.64: lively yet crisp settle
 
         let min_w = if self.mode == IslandMode::Hidden {
             self.target_w
         } else {
             Tokens::ISLAND_COMPACT_W * 0.6
         };
-        let force_w =
-            -spring_k * (self.current_w - self.target_w) - damping * self.vel_w + squash_w;
-        self.vel_w += force_w * effective_dt;
-        self.current_w = (self.current_w + self.vel_w * effective_dt).max(min_w);
-
         let min_h = if self.mode == IslandMode::Hidden {
             self.target_h
         } else {
             Tokens::ISLAND_COMPACT_H * 0.6
         };
-        let force_h =
-            -spring_k * (self.current_h - self.target_h) - damping * self.vel_h + squash_h;
-        self.vel_h += force_h * effective_dt;
-        self.current_h = (self.current_h + self.vel_h * effective_dt).max(min_h);
 
-        let force_y = -spring_k * (self.current_y - self.target_y) - damping * self.vel_y;
-        self.vel_y += force_y * effective_dt;
-        self.current_y += self.vel_y * effective_dt;
+        let max_sub_dt = 1.0 / 240.0;
+        let steps = (effective_dt / max_sub_dt).ceil().clamp(1.0, 12.0) as usize;
+        let sub_dt = effective_dt / steps as f32;
+        for _ in 0..steps {
+            let squash_h = -self.vel_w * 0.14 * (self.current_h / self.current_w.max(20.0));
+            let squash_w = -self.vel_h * 0.14 * (self.current_w / self.current_h.max(20.0));
 
-        let force_a =
-            -spring_k * (self.current_alpha - self.target_alpha) - damping * self.vel_alpha;
-        self.vel_alpha += force_a * effective_dt;
-        self.current_alpha = (self.current_alpha + self.vel_alpha * effective_dt).clamp(0.0, 1.0);
+            let force_w =
+                -spring_k * (self.current_w - self.target_w) - damping * self.vel_w + squash_w;
+            self.vel_w += force_w * sub_dt;
+            self.current_w = (self.current_w + self.vel_w * sub_dt).max(min_w);
+
+            let force_h =
+                -spring_k * (self.current_h - self.target_h) - damping * self.vel_h + squash_h;
+            self.vel_h += force_h * sub_dt;
+            self.current_h = (self.current_h + self.vel_h * sub_dt).max(min_h);
+
+            let force_y = -spring_k * (self.current_y - self.target_y) - damping * self.vel_y;
+            self.vel_y += force_y * sub_dt;
+            self.current_y += self.vel_y * sub_dt;
+
+            let force_a =
+                -spring_k * (self.current_alpha - self.target_alpha) - damping * self.vel_alpha;
+            self.vel_alpha += force_a * sub_dt;
+            self.current_alpha = (self.current_alpha + self.vel_alpha * sub_dt).clamp(0.0, 1.0);
+        }
 
         let mut settling = (self.current_w - self.target_w).abs() < 0.5
             && (self.current_h - self.target_h).abs() < 0.5
@@ -3110,7 +3115,7 @@ impl IslandWidget {
 
         if let Ok(mut lock) = CURSOR_CACHE.lock() {
             if let Some(ref c) = *lock {
-                if c.last_check.elapsed() < Duration::from_millis(16) {
+                if c.last_check.elapsed() < Duration::from_millis(8) {
                     return c.pos;
                 }
             }
