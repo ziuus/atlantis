@@ -691,7 +691,7 @@ impl LauncherWidget {
         } else {
             [255, 255, 255, a]
         };
-        let dim = ink;
+        let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.78).round() as u8];
         let accent = if self.pure_bw {
             if lens_light {
                 [0, 0, 0, a]
@@ -1115,7 +1115,7 @@ impl LauncherWidget {
         Self::find_icon_png(icon_name).and_then(|path| {
             let img = image::open(path).ok()?;
             let icon = img
-                .resize_exact(ICON_SZ, ICON_SZ, image::imageops::FilterType::Triangle)
+                .resize_exact(ICON_SZ, ICON_SZ, image::imageops::FilterType::Lanczos3)
                 .to_rgba8()
                 .into_raw();
             Some(CachedIcon { icon })
