@@ -31,19 +31,19 @@ use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
 pub const LAUNCHER_W: u32 = 860;
-pub const LAUNCHER_H: u32 = 462;
+pub const LAUNCHER_H: u32 = 468;
 
 // Crystal-clear non-overlapping Liquid Glass surfaces: search capsule, list deck, and optional side inspector.
-const SEARCH_Y: f32 = 8.0;
+const SEARCH_Y: f32 = 14.0;
 const SEARCH_H: f32 = 60.0;
 
-const PANEL_Y: f32 = 80.0;
+const PANEL_Y: f32 = 86.0;
 const PANEL_H: f32 = 372.0;
 const PANEL_RADIUS: f32 = 28.0;
 
-const LIST_Y: f32 = 100.0;
+const LIST_Y: f32 = 106.0;
 const ROW_H: f32 = 62.0;
-const FOOTER_TEXT_Y: f32 = 432.0;
+const FOOTER_TEXT_Y: f32 = 438.0;
 
 const MAX_VISIBLE_ROWS: usize = 5;
 const ICON_SZ: u32 = 34;
@@ -289,9 +289,9 @@ impl LauncherWidget {
             sel_y_spring: Spring::with_params(
                 LIST_Y + ROW_H * 0.5,
                 SpringParams {
-                    stiffness: 420.0,
-                    damping: 24.5,
-                    mass: 0.72,
+                    stiffness: 360.0,
+                    damping: 23.0,
+                    mass: 0.78,
                     initial_velocity: 0.0,
                     epsilon: 0.25,
                 },
@@ -662,6 +662,11 @@ impl LauncherWidget {
         }
         if self.scroll_offset != old_scroll || self.show_details {
             self.static_dirty = true;
+        }
+        if self.scroll_offset != old_scroll {
+            let shift =
+                ((self.scroll_offset as f32 - old_scroll as f32) * ROW_H).clamp(-ROW_H, ROW_H);
+            self.sel_y_spring.value += shift;
         }
         let ty = self.target_sel_y();
         self.sel_y_spring.set_target(ty);
@@ -1724,12 +1729,12 @@ impl LauncherWidget {
                     steps = vertical.discrete.clamp(-3, 3);
                 } else if vertical.absolute.abs() > 0.01 {
                     self.scroll_accum += vertical.absolute as f32;
-                    while self.scroll_accum >= 18.0 {
-                        self.scroll_accum -= 18.0;
+                    while self.scroll_accum >= 12.0 {
+                        self.scroll_accum -= 12.0;
                         steps += 1;
                     }
-                    while self.scroll_accum <= -18.0 {
-                        self.scroll_accum += 18.0;
+                    while self.scroll_accum <= -12.0 {
+                        self.scroll_accum += 12.0;
                         steps -= 1;
                     }
                 }

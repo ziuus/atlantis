@@ -555,8 +555,6 @@ impl ShellApp {
         if self.launcher.on_keyboard_event(event, mods) {
             if self.launcher.is_open {
                 self.launcher.needs_redraw = true;
-                self.launcher.draw();
-                self.launcher.needs_redraw = false;
             }
             return;
         }
@@ -2146,7 +2144,9 @@ fn main() {
         // Input can wake poll before its timeout. Pace from the previous draw
         // start so frequent pointer events cannot force extra animation frames.
         let other_motion = todo_active || clock_active || dock_active || launcher_active;
-        let frame_ms = if !other_motion
+        let frame_ms = if launcher_active {
+            8
+        } else if !other_motion
             && !ripple_active
             && app.island.music.is_playing
             && app.island.mode == island::IslandMode::CompactPill
