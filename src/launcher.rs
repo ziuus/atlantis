@@ -289,11 +289,11 @@ impl LauncherWidget {
             sel_y_spring: Spring::with_params(
                 LIST_Y + ROW_H * 0.5,
                 SpringParams {
-                    stiffness: 360.0,
-                    damping: 23.0,
-                    mass: 0.78,
+                    stiffness: 280.0,
+                    damping: 26.0,
+                    mass: 0.85,
                     initial_velocity: 0.0,
-                    epsilon: 0.25,
+                    epsilon: 0.20,
                 },
             ),
             style_mode: 2.0,
@@ -2517,14 +2517,13 @@ impl LauncherWidget {
             LIST_Y + ROW_H * (MAX_VISIBLE_ROWS as f32 - 0.5),
         ) - l.panel_y
             - l.panel_h * 0.5;
-        // Stretch along the direction of travel. The trailing edge lags
-        // behind the selection marker and catches up as the spring settles.
+        // Lock the moving glass lens center to sel_y_spring so it stays
+        // synced with the CPU accent bar while velocity drives gel stretch.
         let velocity = self.sel_y_spring.velocity;
-        let vel_norm = (velocity / 550.0).clamp(-1.0, 1.0);
-        let lag = 5.5 * (velocity / 720.0).tanh();
-        let stretch = lag.abs();
+        let vel_norm = (velocity / 500.0).clamp(-1.0, 1.0);
+        let stretch = 4.5 * (velocity / 650.0).tanh().abs();
         let max_lens_y = (l.panel_h * 0.5 - 16.0 - (ROW_H * 0.5 - 4.0 + stretch)).max(0.0);
-        let lens_center_y = (selection_y - lag).clamp(-max_lens_y, max_lens_y);
+        let lens_center_y = selection_y.clamp(-max_lens_y, max_lens_y);
         let list_type = if self.filtered.is_empty() {
             27.0
         } else {
