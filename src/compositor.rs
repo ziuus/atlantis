@@ -99,6 +99,14 @@ pub fn running_app_classes() -> (Vec<String>, Option<String>) {
     }
 }
 
+fn niri_json(what: &str) -> Option<serde_json::Value> {
+    let out = Command::new("niri")
+        .args(["msg", "-j", what])
+        .output()
+        .ok()?;
+    serde_json::from_slice(&out.stdout).ok()
+}
+
 fn collect_sway_classes(
     node: &serde_json::Value,
     active: &mut Vec<String>,
@@ -161,9 +169,18 @@ pub fn focus_window(app: &str) {
             let _ = Command::new("swaymsg").arg(crit).spawn();
         }
         CompositorBackend::Niri => {
-            let _ = Command::new("niri")
-                .args(["msg", "action", "focus-window"])
-                .spawn();
+            let want = target.to_lowercase();
+            let id = niri_json("windows").and_then(|v| {
+                v.as_array()?.iter().find_map(|w| {
+                    let app_id = w.get("app_id")?.as_str()?.to_lowercase();
+                    app_id.contains(&want).then(|| w.get("id")?.as_u64())?
+                })
+            });
+            if let Some(id) = id {
+                let _ = Command::new("niri")
+                    .args(["msg", "action", "focus-window", "--id", &id.to_string()])
+                    .spawn();
+            }
         }
         CompositorBackend::Generic => {}
     }
@@ -205,7 +222,13 @@ pub fn active_window_rects() -> Vec<(i32, i32, i32, i32)> {
                             })
                             .and_then(|w| w.get("workspace_id").and_then(|v| v.as_i64()));
                         if active_ws.is_some() {
-                            rects.push((0, 0, 1920, 1080));
+                            let size = niri_json("focused-output").and_then(|o| {
+                                let l = o.get("logical")?;
+                                Some((l.get("width")?.as_i64()?, l.get("height")?.as_i64()?))
+                            });
+                            if let Some((w, h)) = size {
+                                rects.push((0, 0, w as i32, h as i32));
+                            }
                         }
                     }
                 }

@@ -23,7 +23,6 @@ use wayland_client::protocol::{wl_region, wl_surface};
 use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
-const FIFO_PATH: &str = "/tmp/liquid_island.fifo";
 pub const COMPACT_PILL_W: f32 = 164.0;
 
 struct WindowCache {
@@ -6280,13 +6279,13 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
     let _ = std::thread::Builder::new()
         .name("island-fifo".into())
         .spawn(move || {
-            let _ = std::fs::remove_file(FIFO_PATH);
-            let _ = std::fs::remove_file("/tmp/atlantis.fifo");
-            unsafe {
-                let c_path = std::ffi::CString::new(FIFO_PATH).unwrap();
-                libc::mkfifo(c_path.as_ptr(), 0o666);
+            let fifo = crate::ipc::fifo_path();
+            let _ = std::fs::remove_file(&fifo);
+            if let Ok(c_path) = std::ffi::CString::new(fifo.as_str()) {
+                unsafe {
+                    libc::mkfifo(c_path.as_ptr(), 0o600);
+                }
             }
-            let _ = std::os::unix::fs::symlink(FIFO_PATH, "/tmp/atlantis.fifo");
 
             let send_evt = |evt: IslandIpcEvent| {
                 let _ = tx.send(evt);
@@ -6301,7 +6300,7 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
             loop {
                 // Open with read-write so the descriptor remains open across client invocations
                 // and read never returns premature EOF on FIFO close!
-                let file = OpenOptions::new().read(true).write(true).open(FIFO_PATH);
+                let file = OpenOptions::new().read(true).write(true).open(&fifo);
                 if let Ok(f) = file {
                     use std::io::{BufRead, BufReader};
                     let reader = BufReader::new(f);
@@ -6742,7 +6741,7 @@ import time
 import queue
 import threading
 
-FIFO_PATH = "/tmp/liquid_island.fifo"
+FIFO_PATH = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid()), "atlantis.fifo")
 
 for _ in range(50):
     if os.path.exists(FIFO_PATH):
@@ -6802,7 +6801,7 @@ class NotificationServer(dbus.service.Object):
 
     @dbus.service.method('org.freedesktop.Notifications', in_signature='', out_signature='as')
     def GetCapabilities(self):
-        return ["body", "actions"]
+        return ["body"]
 
     @dbus.service.method('org.freedesktop.Notifications', in_signature='u', out_signature='')
     def CloseNotification(self, id):

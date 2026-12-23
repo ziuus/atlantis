@@ -1088,7 +1088,7 @@ impl ClockWidget {
                                     return true;
                                 }
                                 let _ = Command::new("sh")
-                                    .args(["-c", "echo todo > /tmp/liquid_island.fifo"])
+                                    .args(["-c", "echo todo > \"$XDG_RUNTIME_DIR/atlantis.fifo\""])
                                     .spawn();
                                 self.collapse();
                                 return true;
@@ -1131,7 +1131,7 @@ impl ClockWidget {
                                     if let Ok(s) = serde_json::to_string_pretty(&root) {
                                         let _ = std::fs::write(&cp, s);
                                     }
-                                    let _ = std::fs::write("/tmp/atlantis.fifo", b"reload\n");
+                                    let _ = std::fs::write(crate::ipc::fifo_path(), b"reload\n");
                                 }
                                 self.needs_redraw = true;
                                 return true;
@@ -1249,7 +1249,7 @@ impl ClockWidget {
                                         crate::compositor::take_screenshot();
                                     } else {
                                         let _ = Command::new("sh")
-                                            .args(["-c", "echo launcher > /tmp/liquid_island.fifo"])
+                                            .args(["-c", "echo launcher > \"$XDG_RUNTIME_DIR/atlantis.fifo\""])
                                             .spawn();
                                     }
                                     self.collapse();

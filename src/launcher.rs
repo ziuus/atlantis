@@ -1102,7 +1102,7 @@ impl LauncherWidget {
                 .and_then(|e| e.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            if ext == "png" || ext == "jpg" || ext == "jpeg" {
+            if ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "svg" {
                 return Some(p.to_path_buf());
             }
             return None;
@@ -1123,6 +1123,23 @@ impl LauncherWidget {
                 for sz in &sizes {
                     let cand =
                         PathBuf::from(format!("{}/{}/{}/apps/{}.png", base, theme, sz, icon_name));
+                    if cand.exists() {
+                        return Some(cand);
+                    }
+                }
+            }
+        }
+        // Vector themes: hicolor/Adwaita use scalable/apps, Papirus sized dirs, Breeze apps/<size>.
+        for base in &bases {
+            for theme in &themes {
+                for dir in [
+                    "scalable/apps",
+                    "64x64/apps",
+                    "48x48/apps",
+                    "apps/64",
+                    "apps/48",
+                ] {
+                    let cand = PathBuf::from(format!("{base}/{theme}/{dir}/{icon_name}.svg"));
                     if cand.exists() {
                         return Some(cand);
                     }
@@ -1151,9 +1168,40 @@ impl LauncherWidget {
         None
     }
 
+    fn render_svg(path: &Path) -> Option<image::DynamicImage> {
+        use resvg::{tiny_skia, usvg};
+        let data = std::fs::read(path).ok()?;
+        let tree = usvg::Tree::from_data(&data, &usvg::Options::default()).ok()?;
+        let mut pixmap = tiny_skia::Pixmap::new(ICON_SZ, ICON_SZ)?;
+        let size = tree.size();
+        let scale = ICON_SZ as f32 / size.width().max(size.height());
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        // tiny-skia is premultiplied; the icon blitter expects straight alpha.
+        let rgba: Vec<u8> = pixmap
+            .pixels()
+            .iter()
+            .flat_map(|p| {
+                let c = p.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
+            })
+            .collect();
+        image::RgbaImage::from_raw(ICON_SZ, ICON_SZ, rgba).map(image::DynamicImage::ImageRgba8)
+    }
+
     fn decode_icon_pair(icon_name: &str) -> Option<CachedIcon> {
         Self::find_icon_png(icon_name).and_then(|path| {
-            let img = image::open(path).ok()?;
+            let img = if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+            {
+                Self::render_svg(&path)?
+            } else {
+                image::open(path).ok()?
+            };
             let icon = img
                 .resize_exact(ICON_SZ, ICON_SZ, image::imageops::FilterType::Lanczos3)
                 .to_rgba8()
@@ -1320,14 +1368,14 @@ impl LauncherWidget {
         vec![
             DesktopApp {
                 name: "Control Center".into(),
-                exec: "echo control > /tmp/liquid_island.fifo".into(),
+                exec: "echo control > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
                 comment: "Open Atlantis Control Center".into(),
                 icon: "preferences-system".into(),
                 is_action: true,
             },
             DesktopApp {
                 name: "Notifications".into(),
-                exec: "echo notif > /tmp/liquid_island.fifo".into(),
+                exec: "echo notif > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
                 comment: "Show Island Notification History".into(),
                 icon: "notifications".into(),
                 is_action: true,

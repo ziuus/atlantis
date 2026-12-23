@@ -27,6 +27,7 @@ mod center_clock;
 mod clock;
 mod compositor;
 mod dock;
+mod ipc;
 mod island;
 mod launcher;
 mod ripple;
@@ -584,6 +585,10 @@ impl ShellApp {
     pub fn reload_config(&mut self, conf_path: &str) {
         if let Ok(content) = std::fs::read_to_string(conf_path) {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
+                // "compositor": see-through panels for HyprGlass; "wallpaper" (default) otherwise.
+                glass_core::renderer::set_compositor_backdrop(
+                    val.get("backdrop").and_then(|v| v.as_str()) == Some("compositor"),
+                );
                 if let Some(t) = parse_theme_mode(&val) {
                     self.clock.theme_mode = t;
                     self.island.theme_mode = t;
@@ -968,13 +973,10 @@ fn atlantis_config_path() -> std::path::PathBuf {
 
 fn send_fifo_cmd(cmd: &str) -> bool {
     use std::io::Write;
-    let path = if std::path::Path::new("/tmp/liquid_island.fifo").exists() {
-        "/tmp/liquid_island.fifo"
-    } else if std::path::Path::new("/tmp/atlantis.fifo").exists() {
-        "/tmp/atlantis.fifo"
-    } else {
+    let path = crate::ipc::fifo_path();
+    if !std::path::Path::new(&path).exists() {
         return false;
-    };
+    }
     if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(path) {
         return writeln!(f, "{}", cmd).is_ok();
     }

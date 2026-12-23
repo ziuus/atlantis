@@ -2,10 +2,7 @@
 # 🔱 atlantis-ctl: CLI controller for Atlantis & Dynamic Island
 set -e
 
-FIFO="/tmp/atlantis.fifo"
-if [ ! -p "$FIFO" ]; then
-    FIFO="/tmp/liquid_island.fifo"
-fi
+FIFO="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/atlantis.fifo"
 
 show_help() {
     cat << 'EOF'
@@ -70,7 +67,7 @@ if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ] || [ "$1" = "help" ]; 
 fi
 
 if [ ! -p "$FIFO" ]; then
-    echo "ERROR: Neither '/tmp/atlantis.fifo' nor '/tmp/liquid_island.fifo' found. Is Atlantis running?" >&2
+    echo "ERROR: $FIFO not found. Is Atlantis running?" >&2
     exit 1
 fi
 
