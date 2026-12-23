@@ -656,7 +656,8 @@ impl DockWidget {
             }
             if count > 0 {
                 let avg = (total_lum / count as f64) as f32;
-                return avg > 0.22;
+                // Dark ink only on truly bright areas; keep mid-tones crisp white.
+                return avg > 0.45;
             }
         }
         fallback_is_light

@@ -1550,7 +1550,7 @@ impl ClockWidget {
 
             // ── Col 0: RAM (Micro Icon + GB) ──
             let ram_str = format!("{:.1}G", self.sys_stats.ram_used_gb);
-            let ram_size = 11.0f32;
+            let ram_size = 12.5f32;
             let ram_w = self
                 .font
                 .measure_text(&ram_str, ram_size, FontWeight::Medium);
@@ -1581,7 +1581,7 @@ impl ClockWidget {
 
             // ── Col 1: CPU % (Micro Icon + Value on same baseline) ──
             let cpu_str = format!("{}%", self.sys_stats.cpu_pct);
-            let cpu_size = 11.0f32;
+            let cpu_size = 12.5f32;
             let cpu_w = self
                 .font
                 .measure_text(&cpu_str, cpu_size, FontWeight::Medium);
@@ -1609,7 +1609,7 @@ impl ClockWidget {
             // ── Col 2: Battery (Micro Icon + Value on same baseline) ──
             let bat_pct = self.sys_stats.bat_pct;
             let bat_str = format!("{}%", bat_pct);
-            let bat_size = 11.0f32;
+            let bat_size = 12.5f32;
             let bat_w = self
                 .font
                 .measure_text(&bat_str, bat_size, FontWeight::Medium);
