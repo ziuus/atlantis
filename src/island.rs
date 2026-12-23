@@ -6286,6 +6286,10 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                     libc::mkfifo(c_path.as_ptr(), 0o600);
                 }
             }
+            for legacy in ["/tmp/liquid_island.fifo", "/tmp/atlantis.fifo"] {
+                let _ = std::fs::remove_file(legacy);
+                let _ = std::os::unix::fs::symlink(&fifo, legacy);
+            }
 
             let send_evt = |evt: IslandIpcEvent| {
                 let _ = tx.send(evt);
