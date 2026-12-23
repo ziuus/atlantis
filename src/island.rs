@@ -2572,9 +2572,9 @@ impl IslandWidget {
         }
         let effective_dt = (dt * self.anim_speed).clamp(0.0, 0.05);
 
-        // Apple Liquid Motion: lush spring timing so edge shimmer & volume squash are clearly visible.
+        // Apple Liquid Motion: soft settle with controlled overshoot (~0.80 damping ratio).
         let spring_k = 195.0f32;
-        let damping = 18.5f32;
+        let damping = 22.4f32;
 
         let min_w = if self.mode == IslandMode::Hidden {
             self.target_w

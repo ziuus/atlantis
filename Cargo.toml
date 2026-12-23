@@ -7,8 +7,8 @@ repository = "https://github.com/ziuus/atlantis"
 license = "MIT"
 
 [dependencies]
-glass-core = { git = "https://github.com/ziuus/liquid-glass.git", rev = "06e5ad764291a76f6ab4aa405e32040b28d4adae" }
-glass-platform = { git = "https://github.com/ziuus/liquid-glass.git", rev = "06e5ad764291a76f6ab4aa405e32040b28d4adae" }
+glass-core = { git = "https://github.com/ziuus/liquid-glass.git", rev = "8659b8ca0cb7e5d776e9efd608e7aea2221709e5" }
+glass-platform = { git = "https://github.com/ziuus/liquid-glass.git", rev = "8659b8ca0cb7e5d776e9efd608e7aea2221709e5" }
 wgpu = "0.19"
 bytemuck = { version = "1.14", features = ["derive"] }
 wayland-client = "0.31"

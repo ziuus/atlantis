@@ -13,6 +13,9 @@ depends=(
     'vulkan-icd-loader'
     'wireplumber'
     'playerctl'
+    'python'
+    'python-dbus'
+    'python-gobject'
 )
 optdepends=(
     'brightnessctl: display brightness controls in dynamic island'

@@ -2043,12 +2043,12 @@ impl TodoWidget {
                     );
                 }
 
-                // Key hint: "↵ Enter"
+                // Key hint: "Enter"
                 self.font.draw_text_centered(
                     buf,
                     content_w,
                     content_h,
-                    "↵ Enter",
+                    "Enter",
                     295.0 + tasks_offset_x,
                     add_bar_cy,
                     13.0,
@@ -2122,7 +2122,7 @@ impl TodoWidget {
                     buf,
                     content_w,
                     content_h,
-                    "Click ⚙ Secret below to connect Google Calendar",
+                    "Click Secret below to connect Google Calendar",
                     180.0 + agenda_offset_x,
                     216.0,
                     11.5,
@@ -2255,7 +2255,7 @@ impl TodoWidget {
                     buf,
                     content_w,
                     content_h,
-                    "↵ Save",
+                    "Save · Enter",
                     315.0 + agenda_offset_x,
                     add_bar_cy,
                     13.0,

@@ -40,6 +40,8 @@ const SEARCH_H: f32 = 60.0;
 const PANEL_Y: f32 = 86.0;
 const PANEL_H: f32 = 372.0;
 const PANEL_RADIUS: f32 = 28.0;
+/// Concentric with the panel: outer radius minus the 10px inset.
+const ROW_RADIUS: f32 = PANEL_RADIUS - 10.0;
 
 const LIST_Y: f32 = 106.0;
 const ROW_H: f32 = 62.0;
@@ -2428,7 +2430,7 @@ impl LauncherWidget {
                     sel_y,
                     l.list_w * 0.5 - 10.0,
                     ROW_H * 0.5 - 4.0,
-                    16.0,
+                    ROW_RADIUS,
                     [tone, tone, tone, (30.0 * fade) as u8],
                 );
             }
