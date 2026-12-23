@@ -1477,16 +1477,7 @@ impl ClockWidget {
             || self.power_held.is_some()
             || self.power_hold_progress > 0.001;
         if was_moving || still_active {
-            // Avoid re-rasterizing all 8 tiles (1MB overlay upload) on tiny sub-frame deltas
-            let anim_step = (self.size_spring.velocity.abs() > 0.18)
-                || (self.more_spring.velocity.abs() > 0.18)
-                || (self.page_spring.velocity.abs() > 0.18)
-                || self.power_held.is_some()
-                || self.power_hold_progress > 0.001
-                || !still_active;
-            if anim_step {
-                self.overlay_dirty = true;
-            }
+            self.overlay_dirty = true;
             self.needs_redraw = true;
         }
         still_active

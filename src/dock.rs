@@ -1279,7 +1279,7 @@ impl DockWidget {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.width.hash(&mut h);
         self.height.hash(&mut h);
-        ((t * 64.0) as i32).hash(&mut h);
+        ((t * 200.0) as i32).hash(&mut h);
         self.effective_is_light().hash(&mut h);
         (self.dock_mode as u32).hash(&mut h);
         self.items.len().hash(&mut h);
@@ -1305,7 +1305,7 @@ impl DockWidget {
         }
         hover_idx.hash(&mut h);
         for s in &self.item_scales {
-            ((s * 64.0) as i32).hash(&mut h);
+            ((s * 200.0) as i32).hash(&mut h);
         }
         for item in &self.items {
             item.name.hash(&mut h);
