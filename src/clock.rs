@@ -708,10 +708,18 @@ impl ClockWidget {
         let row = slot / 2;
         let tcx = if col == 0 { cx - 86.0 } else { cx + 86.0 };
         let base_y = card_top + 74.0 + (row as f32) * 144.0;
-        let tcy = if slot >= 4 {
-            let m = self.more_spring.value.clamp(0.0, 1.0);
-            let origin_y = card_top + 218.0;
-            origin_y + (base_y - origin_y) * m + slide_y
+        let tcy = if row >= 2 {
+            // Unfold each extra row strictly below the previous row so GlassSurfaces
+            // never overlap during expansion and stay in a single GPU render pass.
+            let m = if self.customizing {
+                1.0
+            } else {
+                self.more_spring.value.clamp(0.0, 1.0)
+            };
+            let prev_bottom = card_top + 286.0;
+            let row_offset = (row - 2) as f32;
+            let top = prev_bottom + 10.0 + row_offset * 144.0 * m;
+            top + (132.0 * m) * 0.5 + slide_y
         } else {
             base_y + slide_y
         };
@@ -729,7 +737,7 @@ impl ClockWidget {
             self.more_spring.value.clamp(0.0, 1.0)
         };
         let eff_rows = pinned_rows + (full_rows - pinned_rows) * m;
-        card_top + eff_rows * 144.0 + 16.0 + slide_y
+        card_top + eff_rows * 144.0 + 22.0 + slide_y
     }
 
     fn active_panel_h(&self) -> f32 {
@@ -3056,10 +3064,14 @@ impl ClockWidget {
                         let cur_cx = cx + (tcx - cx) * t;
                         let init_cy = card_top + COMPACT_H * 0.5;
                         let cur_cy = init_cy + (tcy - init_cy) * t;
-                        let scale_m = 0.85 + 0.15 * extra_m;
-                        let cur_w = ((COMPACT_W * 0.45) * (1.0 - t) + tile_w * t) * scale_m;
-                        let cur_h = (28.0 * (1.0 - t) + tile_h * t) * scale_m;
-                        let cur_r = 14.0 * (1.0 - t) + tile_r * t;
+                        let scale_w = if slot >= 4 {
+                            0.85 + 0.15 * extra_m
+                        } else {
+                            1.0
+                        };
+                        let cur_w = ((COMPACT_W * 0.45) * (1.0 - t) + tile_w * t) * scale_w;
+                        let cur_h = (28.0 * (1.0 - t) + tile_h * t) * extra_m;
+                        let cur_r = (14.0 * (1.0 - t) + tile_r * t).min(cur_h * 0.48);
 
                         let tx_norm = (cur_cx - cur_w * 0.5) / sw;
                         let ty_norm = (cur_cy - cur_h * 0.5) / sh;
