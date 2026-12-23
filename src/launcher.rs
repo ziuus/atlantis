@@ -271,8 +271,8 @@ impl LauncherWidget {
             open_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 165.0,
-                    damping: 25.7,
+                    stiffness: 195.0,
+                    damping: 22.0,
                     mass: 1.0,
                     initial_velocity: 0.0,
                     epsilon: 0.002,
@@ -281,8 +281,8 @@ impl LauncherWidget {
             panel_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 165.0,
-                    damping: 25.7,
+                    stiffness: 195.0,
+                    damping: 22.0,
                     mass: 1.0,
                     initial_velocity: 0.0,
                     epsilon: 0.002,
@@ -890,8 +890,12 @@ impl LauncherWidget {
         let eff_dt = (dt * self.anim_speed).clamp(0.001, 0.033);
         let was_fading = !self.open_spring.is_at_rest();
         if was_fading {
-            self.open_spring.update(eff_dt);
-            self.panel_spring.update(eff_dt);
+            let steps = (eff_dt * 240.0).ceil().clamp(1.0, 12.0) as usize;
+            let sub_dt = eff_dt / steps as f32;
+            for _ in 0..steps {
+                self.open_spring.update(sub_dt);
+                self.panel_spring.update(sub_dt);
+            }
             if (self.open_spring.value - self.open_spring.target).abs() < 0.004
                 && self.open_spring.velocity.abs() < 0.02
             {

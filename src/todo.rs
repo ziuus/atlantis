@@ -1330,20 +1330,24 @@ impl TodoWidget {
             }
             return false;
         }
-        let eff_dt = dt * self.anim_speed;
-        self.tab_spring.update(eff_dt);
+        let eff_dt = (dt * self.anim_speed).clamp(0.001, 0.033);
+        let steps = (eff_dt * 240.0).ceil().clamp(1.0, 12.0) as usize;
+        let sub_dt = eff_dt / steps as f32;
+        for _ in 0..steps {
+            self.tab_spring.update(sub_dt);
+            self.filter_spring.update(sub_dt);
+            self.size_spring.update(sub_dt);
+        }
         if (self.tab_spring.value - self.tab_spring.target).abs() < 0.002
             && self.tab_spring.velocity.abs() < 0.01
         {
             self.tab_spring.snap_to_target();
         }
-        self.filter_spring.update(eff_dt);
         if (self.filter_spring.value - self.filter_spring.target).abs() < 0.002
             && self.filter_spring.velocity.abs() < 0.01
         {
             self.filter_spring.snap_to_target();
         }
-        self.size_spring.update(eff_dt);
         if (self.size_spring.value - self.size_spring.target).abs() < 0.002
             && self.size_spring.velocity.abs() < 0.01
         {

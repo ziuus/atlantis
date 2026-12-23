@@ -1401,19 +1401,23 @@ impl ClockWidget {
             || self.power_held.is_some()
             || self.power_hold_progress > 0.001;
         let eff_dt = (dt * self.anim_speed).clamp(0.001, 0.033);
-        self.size_spring.update(eff_dt);
+        let steps = (eff_dt * 240.0).ceil().clamp(1.0, 12.0) as usize;
+        let sub_dt = eff_dt / steps as f32;
+        for _ in 0..steps {
+            self.size_spring.update(sub_dt);
+            self.page_spring.update(sub_dt);
+            self.more_spring.update(sub_dt);
+        }
         if (self.size_spring.value - self.size_spring.target).abs() < 0.002
             && self.size_spring.velocity.abs() < 0.01
         {
             self.size_spring.snap_to_target();
         }
-        self.page_spring.update(eff_dt);
         if (self.page_spring.value - self.page_spring.target).abs() < 0.002
             && self.page_spring.velocity.abs() < 0.01
         {
             self.page_spring.snap_to_target();
         }
-        self.more_spring.update(eff_dt);
         if (self.more_spring.value - self.more_spring.target).abs() < 0.002
             && self.more_spring.velocity.abs() < 0.01
         {

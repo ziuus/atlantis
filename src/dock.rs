@@ -964,7 +964,11 @@ impl DockWidget {
             return false;
         }
         let eff_dt = (dt * self.anim_speed).clamp(0.001, 0.05);
-        self.size_spring.update(eff_dt);
+        let steps = (eff_dt * 240.0).ceil().clamp(1.0, 12.0) as usize;
+        let sub_dt = eff_dt / steps as f32;
+        for _ in 0..steps {
+            self.size_spring.update(sub_dt);
+        }
         if (self.size_spring.value - self.size_spring.target).abs() < 0.002
             && self.size_spring.velocity.abs() < 0.01
         {
