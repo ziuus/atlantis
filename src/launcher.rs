@@ -2633,7 +2633,7 @@ impl LauncherWidget {
                     panel_light,
                 )
                 .element_type(list_type)
-                .pointer_pos(-10.0, -10.0),
+                .pointer_pos(px, py),
         ];
 
         if self.show_details {
