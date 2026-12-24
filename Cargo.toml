@@ -7,8 +7,8 @@ repository = "https://github.com/ziuus/atlantis"
 license = "MIT"
 
 [dependencies]
-glass-core = { git = "https://github.com/ziuus/liquid-glass.git", rev = "490f1d87bde26d458fd1fbb6fa1ec007fd08f6c9" }
-glass-platform = { git = "https://github.com/ziuus/liquid-glass.git", rev = "490f1d87bde26d458fd1fbb6fa1ec007fd08f6c9" }
+glass-core = { git = "https://github.com/ziuus/liquid-glass.git", rev = "95a3cf119f59fc93087ac9572daaa8f71809ad09" }
+glass-platform = { git = "https://github.com/ziuus/liquid-glass.git", rev = "95a3cf119f59fc93087ac9572daaa8f71809ad09" }
 wgpu = "0.19"
 bytemuck = { version = "1.14", features = ["derive"] }
 wayland-client = "0.31"
@@ -41,3 +41,7 @@ path = "tests/e2e_idle_cpu.rs"
 [[test]]
 name = "e2e_config_parsing"
 path = "tests/e2e_config_parsing.rs"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

@@ -30,6 +30,7 @@ mod dock;
 mod ipc;
 mod island;
 mod launcher;
+mod pacing;
 mod ripple;
 mod todo;
 use center_clock::CenterHeroClock;
@@ -88,9 +89,10 @@ impl CompositorHandler for ShellApp {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _surface: &wl_surface::WlSurface,
+        surface: &wl_surface::WlSurface,
         _time: u32,
     ) {
+        pacing::done(surface);
     }
 
     fn transform_changed(
@@ -2153,7 +2155,7 @@ fn main() {
         {
             50
         } else {
-            16
+            4
         };
         let frame_interval = Duration::from_millis(frame_ms);
         let draw_start = Instant::now();
@@ -2172,59 +2174,51 @@ fn main() {
             let mut drawn = false;
             if minute_changed {
                 last_minute = cur_min;
-                app.clock.draw();
-                app.clock.needs_redraw = false;
-                app.center_hero.draw();
-                app.center_hero.needs_redraw = false;
-                drawn = true;
-            } else {
-                if clock_active || app.clock.needs_redraw {
-                    app.clock.draw();
-                    app.clock.needs_redraw = false;
-                    drawn = true;
-                }
-                if app.center_hero.needs_redraw {
-                    app.center_hero.draw();
-                    app.center_hero.needs_redraw = false;
-                    drawn = true;
-                } else if hero_pointer_dirty
-                    && app.center_hero.enabled
-                    && app.center_hero.show_time
-                    && !app.center_hero.hidden_by_launcher
-                {
+                app.clock.needs_redraw = true;
+                app.center_hero.needs_redraw = true;
+            }
+
+            // A surface still waiting for its frame callback keeps its redraw pending.
+            macro_rules! paced {
+                ($widget:expr, $active:expr) => {
+                    if $active || $widget.needs_redraw {
+                        if pacing::waiting(&$widget.surface) {
+                            $widget.needs_redraw = true;
+                        } else {
+                            if $widget.renderer.is_some() {
+                                pacing::request(&$widget.surface, &qh);
+                            }
+                            $widget.needs_redraw = false;
+                            $widget.draw();
+                            drawn = true;
+                        }
+                    }
+                };
+            }
+            paced!(app.clock, clock_active);
+            if app.center_hero.needs_redraw {
+                paced!(app.center_hero, false);
+            } else if hero_pointer_dirty
+                && app.center_hero.enabled
+                && app.center_hero.show_time
+                && !app.center_hero.hidden_by_launcher
+            {
+                if pacing::waiting(&app.center_hero.surface) {
+                    app.center_hero.needs_redraw = true;
+                } else {
+                    if app.center_hero.renderer.is_some() {
+                        pacing::request(&app.center_hero.surface, &qh);
+                    }
                     app.center_hero.draw_lenses();
                     drawn = true;
                 }
             }
             hero_pointer_dirty = false;
-
-            if island_active || app.island.needs_redraw {
-                app.island.draw();
-                app.island.needs_redraw = false;
-                drawn = true;
-            }
-
-            if todo_active || app.todo.needs_redraw {
-                app.todo.draw();
-                app.todo.needs_redraw = false;
-                drawn = true;
-            }
-
-            if dock_active || app.dock.needs_redraw {
-                app.dock.draw();
-                app.dock.needs_redraw = false;
-                drawn = true;
-            }
-
-            if launcher_active || app.launcher.needs_redraw {
-                app.launcher.draw();
-                app.launcher.needs_redraw = false;
-                drawn = true;
-            }
-            if ripple_active || app.ripple.needs_redraw {
-                app.ripple.draw();
-                drawn = true;
-            }
+            paced!(app.island, island_active);
+            paced!(app.todo, todo_active);
+            paced!(app.dock, dock_active);
+            paced!(app.launcher, launcher_active);
+            paced!(app.ripple, ripple_active);
 
             if drawn {
                 last_draw = draw_start;
@@ -2280,7 +2274,19 @@ fn main() {
             || app.ripple.needs_redraw;
         let animating = any_active || any_dwelling || pending_redraw;
 
-        let base_timeout_ms = if animating {
+        // If everything pending is waiting on the compositor, sleep until it replies.
+        macro_rules! ready {
+            ($($widget:ident),*) => {
+                false $(|| (app.$widget.needs_redraw && !pacing::waiting(&app.$widget.surface)))*
+            };
+        }
+        let blocked = pending_redraw
+            && !any_dwelling
+            && !ready!(island, todo, clock, dock, launcher, center_hero, ripple);
+
+        let base_timeout_ms = if blocked {
+            50
+        } else if animating {
             let elapsed = if any_active || pending_redraw {
                 last_draw.elapsed()
             } else {
