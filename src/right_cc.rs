@@ -43,6 +43,28 @@ pub enum ControlAction {
     OpenClipboard,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CcView {
+    Main,
+    Wifi,
+    Bluetooth,
+}
+
+#[derive(Debug, Clone)]
+pub struct WifiNet {
+    pub ssid: String,
+    pub signal: u32,
+    pub active: bool,
+    pub secured: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct BtDevice {
+    pub mac: String,
+    pub name: String,
+    pub connected: bool,
+}
+
 pub struct RightControlState {
     pub wifi_on: bool,
     pub bt_on: bool,
@@ -53,6 +75,9 @@ pub struct RightControlState {
     pub last_poll: Instant,
     pub dnd_on: bool,
     pub recording: bool,
+    pub view: CcView,
+    pub wifi_nets: Vec<WifiNet>,
+    pub bt_devices: Vec<BtDevice>,
 }
 
 impl Default for RightControlState {
@@ -73,7 +98,92 @@ impl RightControlState {
             last_poll: Instant::now() - Duration::from_secs(60),
             dnd_on: false,
             recording: false,
+            view: CcView::Main,
+            wifi_nets: Vec::new(),
+            bt_devices: Vec::new(),
         }
+    }
+
+    pub fn refresh_wifi(&mut self) {
+        let mut nets: Vec<WifiNet> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        if let Ok(out) = Command::new("nmcli")
+            .args([
+                "-t",
+                "-f",
+                "IN-USE,SSID,SIGNAL,SECURITY",
+                "dev",
+                "wifi",
+                "list",
+            ])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                let mut parts = line.split(':');
+                let in_use = parts.next().unwrap_or("").trim() == "*";
+                let ssid = parts.next().unwrap_or("").trim().to_string();
+                let signal = parts
+                    .next()
+                    .and_then(|s| s.trim().parse::<u32>().ok())
+                    .unwrap_or(0);
+                let sec = parts.next().unwrap_or("").trim();
+                if ssid.is_empty() || !seen.insert(ssid.clone()) {
+                    continue;
+                }
+                nets.push(WifiNet {
+                    ssid,
+                    signal,
+                    active: in_use,
+                    secured: !sec.is_empty() && sec != "--",
+                });
+            }
+        }
+        nets.sort_by(|a, b| {
+            b.active
+                .cmp(&a.active)
+                .then_with(|| b.signal.cmp(&a.signal))
+        });
+        nets.truncate(5);
+        self.wifi_nets = nets;
+    }
+
+    pub fn refresh_bt(&mut self) {
+        let mut devs: Vec<BtDevice> = Vec::new();
+        if let Ok(out) = Command::new("bluetoothctl").arg("devices").output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                let rest = match line.strip_prefix("Device ") {
+                    Some(r) => r,
+                    None => continue,
+                };
+                let mut it = rest.splitn(2, ' ');
+                let mac = it.next().unwrap_or("").trim().to_string();
+                let name = it.next().unwrap_or(&mac).trim().to_string();
+                if mac.is_empty() {
+                    continue;
+                }
+                let connected = Command::new("bluetoothctl")
+                    .args(["info", &mac])
+                    .output()
+                    .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("Connected: yes"));
+                devs.push(BtDevice {
+                    mac,
+                    name,
+                    connected,
+                });
+                if devs.len() >= 10 {
+                    break;
+                }
+            }
+        }
+        devs.sort_by(|a, b| {
+            b.connected
+                .cmp(&a.connected)
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        devs.truncate(5);
+        self.bt_devices = devs;
     }
 
     pub fn toggle_recording(&mut self) {
@@ -151,16 +261,109 @@ impl RightControlState {
         self.bright_pct.hash(h);
         self.dnd_on.hash(h);
         self.recording.hash(h);
+        (self.view as u8).hash(h);
+        for n in &self.wifi_nets {
+            n.ssid.hash(h);
+            n.signal.hash(h);
+            n.active.hash(h);
+        }
+        for d in &self.bt_devices {
+            d.mac.hash(h);
+            d.connected.hash(h);
+        }
     }
 
-    pub fn handle_press(&mut self, lx: f32, ly: f32, card_top: f32) -> (bool, ControlAction) {
+    pub fn handle_press_button(
+        &mut self,
+        lx: f32,
+        ly: f32,
+        card_top: f32,
+        button: u32,
+    ) -> (bool, ControlAction) {
         let x0 = 18.0f32;
         let full_w = 324.0f32;
         let y_rel = ly - card_top;
 
+        if self.view != CcView::Main {
+            // Header row: Back (left) and Scan (right)
+            if (8.0..=44.0).contains(&y_rel) {
+                if (x0..=x0 + 110.0).contains(&lx) {
+                    self.view = CcView::Main;
+                    return (true, ControlAction::None);
+                }
+                if (x0 + full_w - 76.0..=x0 + full_w).contains(&lx) {
+                    match self.view {
+                        CcView::Wifi => {
+                            let _ = Command::new("nmcli")
+                                .args(["dev", "wifi", "rescan"])
+                                .spawn();
+                            self.refresh_wifi();
+                        }
+                        CcView::Bluetooth => {
+                            let _ = Command::new("bluetoothctl")
+                                .args(["--timeout", "4", "scan", "on"])
+                                .spawn();
+                            self.refresh_bt();
+                        }
+                        CcView::Main => {}
+                    }
+                    return (true, ControlAction::None);
+                }
+            }
+            // Picker rows (5 rows starting at y_rel = 58.0, h = 52.0, gap = 8.0)
+            if (x0..=x0 + full_w).contains(&lx) && y_rel >= 58.0 {
+                let row_f = (y_rel - 58.0) / 60.0;
+                let idx = row_f.floor() as usize;
+                let within = (y_rel - 58.0) - idx as f32 * 60.0;
+                if within <= 52.0 {
+                    match self.view {
+                        CcView::Wifi => {
+                            if let Some(net) = self.wifi_nets.get(idx).cloned() {
+                                if net.active {
+                                    let _ = Command::new("nmcli")
+                                        .args(["connection", "down", &net.ssid])
+                                        .spawn();
+                                } else {
+                                    let _ = Command::new("nmcli")
+                                        .args(["dev", "wifi", "connect", &net.ssid])
+                                        .spawn();
+                                }
+                                for n in &mut self.wifi_nets {
+                                    n.active = !net.active && n.ssid == net.ssid;
+                                }
+                                return (true, ControlAction::None);
+                            }
+                        }
+                        CcView::Bluetooth => {
+                            if let Some(dev) = self.bt_devices.get(idx).cloned() {
+                                let verb = if dev.connected {
+                                    "disconnect"
+                                } else {
+                                    "connect"
+                                };
+                                let _ = Command::new("bluetoothctl").args([verb, &dev.mac]).spawn();
+                                if let Some(d) = self.bt_devices.get_mut(idx) {
+                                    d.connected = !d.connected;
+                                }
+                                return (true, ControlAction::None);
+                            }
+                        }
+                        CcView::Main => {}
+                    }
+                }
+            }
+            return (true, ControlAction::None);
+        }
+
         // Row 1: Wi-Fi & Bluetooth capsules (cy = 74, h = 62 -> y = 43..105)
+        // Right-click OR click right-side chevron (last 34px) to open inline picker.
         if (y_rel - 74.0).abs() <= 31.0 {
             if (x0..=x0 + 156.0).contains(&lx) {
+                if button == 273 || lx >= x0 + 122.0 {
+                    self.view = CcView::Wifi;
+                    self.refresh_wifi();
+                    return (true, ControlAction::None);
+                }
                 let target = if self.wifi_on { "off" } else { "on" };
                 let _ = Command::new("nmcli")
                     .args(["radio", "wifi", target])
@@ -169,6 +372,11 @@ impl RightControlState {
                 return (true, ControlAction::None);
             }
             if (x0 + 168.0..=x0 + full_w).contains(&lx) {
+                if button == 273 || lx >= x0 + full_w - 34.0 {
+                    self.view = CcView::Bluetooth;
+                    self.refresh_bt();
+                    return (true, ControlAction::None);
+                }
                 let target = if self.bt_on { "off" } else { "on" };
                 let _ = Command::new("bluetoothctl").args(["power", target]).spawn();
                 self.bt_on = !self.bt_on;
@@ -310,6 +518,205 @@ impl RightControlState {
         let accent_rgba = [accent[0], accent[1], accent[2], 255];
         let accent_ink = crate::theme::contrast_ink(accent);
 
+        if self.view != CcView::Main {
+            let title = match self.view {
+                CcView::Wifi => "<  Wi-Fi Networks",
+                CcView::Bluetooth => "<  Bluetooth",
+                CcView::Main => "",
+            };
+            font.draw_text_centered_y(
+                buf,
+                content_w,
+                content_h,
+                title,
+                x0 + 6.0,
+                26.0,
+                13.5,
+                col_ink,
+                col_shadow,
+                FontWeight::SemiBold,
+            );
+            // Scan button pill
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                content_w,
+                content_h,
+                x0 + full_w - 36.0,
+                26.0,
+                34.0,
+                13.0,
+                9.0,
+                tile_bg,
+            );
+            font.draw_text_centered(
+                buf,
+                content_w,
+                content_h,
+                "Scan",
+                x0 + full_w - 36.0,
+                26.0,
+                12.0,
+                col_ink,
+                col_shadow,
+                FontWeight::SemiBold,
+            );
+
+            match self.view {
+                CcView::Wifi => {
+                    if self.wifi_nets.is_empty() {
+                        font.draw_text_centered(
+                            buf,
+                            content_w,
+                            content_h,
+                            "No networks found — click Scan",
+                            x0 + full_w * 0.5,
+                            180.0,
+                            12.5,
+                            col_sub,
+                            col_shadow,
+                            FontWeight::Medium,
+                        );
+                    } else {
+                        for (i, net) in self.wifi_nets.iter().take(5).enumerate() {
+                            let ry = 58.0 + i as f32 * 60.0;
+                            UIFont::draw_rounded_rect_fill(
+                                buf,
+                                content_w,
+                                content_h,
+                                x0 + full_w * 0.5,
+                                ry + 26.0,
+                                full_w * 0.5,
+                                26.0,
+                                14.0,
+                                if net.active { accent_rgba } else { tile_bg },
+                            );
+                            let r_ink = if net.active { accent_ink } else { col_ink };
+                            let r_sub = if net.active {
+                                [accent_ink[0], accent_ink[1], accent_ink[2], 210]
+                            } else {
+                                col_sub
+                            };
+                            let mut label = net.ssid.clone();
+                            if label.chars().count() > 24 {
+                                label = label.chars().take(23).collect::<String>() + "...";
+                            }
+                            font.draw_text_centered_y(
+                                buf,
+                                content_w,
+                                content_h,
+                                &label,
+                                x0 + 16.0,
+                                ry + 19.0,
+                                13.0,
+                                r_ink,
+                                col_shadow,
+                                FontWeight::SemiBold,
+                            );
+                            let sub = if net.active {
+                                format!("Connected · {}%", net.signal)
+                            } else if net.secured {
+                                format!("Secured · {}%", net.signal)
+                            } else {
+                                format!("Open · {}%", net.signal)
+                            };
+                            font.draw_text_centered_y(
+                                buf,
+                                content_w,
+                                content_h,
+                                &sub,
+                                x0 + 16.0,
+                                ry + 36.0,
+                                11.4,
+                                r_sub,
+                                col_shadow,
+                                FontWeight::Medium,
+                            );
+                        }
+                    }
+                }
+                CcView::Bluetooth => {
+                    if self.bt_devices.is_empty() {
+                        font.draw_text_centered(
+                            buf,
+                            content_w,
+                            content_h,
+                            "No paired devices — click Scan",
+                            x0 + full_w * 0.5,
+                            180.0,
+                            12.5,
+                            col_sub,
+                            col_shadow,
+                            FontWeight::Medium,
+                        );
+                    } else {
+                        for (i, dev) in self.bt_devices.iter().take(5).enumerate() {
+                            let ry = 58.0 + i as f32 * 60.0;
+                            UIFont::draw_rounded_rect_fill(
+                                buf,
+                                content_w,
+                                content_h,
+                                x0 + full_w * 0.5,
+                                ry + 26.0,
+                                full_w * 0.5,
+                                26.0,
+                                14.0,
+                                if dev.connected { accent_rgba } else { tile_bg },
+                            );
+                            let r_ink = if dev.connected { accent_ink } else { col_ink };
+                            let r_sub = if dev.connected {
+                                [accent_ink[0], accent_ink[1], accent_ink[2], 210]
+                            } else {
+                                col_sub
+                            };
+                            let mut label = dev.name.clone();
+                            if label.chars().count() > 24 {
+                                label = label.chars().take(23).collect::<String>() + "...";
+                            }
+                            font.draw_text_centered_y(
+                                buf,
+                                content_w,
+                                content_h,
+                                &label,
+                                x0 + 16.0,
+                                ry + 19.0,
+                                13.0,
+                                r_ink,
+                                col_shadow,
+                                FontWeight::SemiBold,
+                            );
+                            let sub = if dev.connected { "Connected" } else { "Paired" };
+                            font.draw_text_centered_y(
+                                buf,
+                                content_w,
+                                content_h,
+                                sub,
+                                x0 + 16.0,
+                                ry + 36.0,
+                                11.4,
+                                r_sub,
+                                col_shadow,
+                                FontWeight::Medium,
+                            );
+                        }
+                    }
+                }
+                CcView::Main => {}
+            }
+            font.draw_text_centered(
+                buf,
+                content_w,
+                content_h,
+                "Click row to toggle · < to return",
+                x0 + full_w * 0.5,
+                384.0,
+                11.0,
+                col_sub,
+                col_shadow,
+                FontWeight::Medium,
+            );
+            return;
+        }
+
         // Header
         font.draw_text_centered_y(
             buf,
@@ -400,6 +807,19 @@ impl RightControlState {
                 col_sub,
                 col_shadow,
                 FontWeight::Medium,
+            );
+            // Subtle right chevron hinting inline picker
+            font.draw_text_centered(
+                buf,
+                content_w,
+                content_h,
+                ">",
+                tx + tw - 16.0,
+                74.0,
+                13.5,
+                col_sub,
+                col_shadow,
+                FontWeight::SemiBold,
             );
         }
 
@@ -1016,6 +1436,7 @@ impl ControlCenterWidget {
         if !self.is_compact {
             self.is_compact = true;
             self.controls.release_drag();
+            self.controls.view = CcView::Main;
             self.size_spring.set_target(0.0);
             self.needs_input_region_update = true;
             self.overlay_dirty = true;
@@ -1034,6 +1455,12 @@ impl ControlCenterWidget {
     pub fn dismiss_with_escape(&mut self) -> bool {
         if !self.is_hovered && self.is_compact {
             return false;
+        }
+        if self.controls.view != CcView::Main {
+            self.controls.view = CcView::Main;
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
+            return true;
         }
         self.is_hovered = false;
         self.collapse();
@@ -1184,7 +1611,7 @@ impl ControlCenterWidget {
                 }
                 true
             }
-            PointerEventKind::Press { .. } => {
+            PointerEventKind::Press { button, .. } => {
                 let px = event.position.0 as f32;
                 let py = event.position.1 as f32;
                 if !self.is_inside(px, py) {
@@ -1196,7 +1623,9 @@ impl ControlCenterWidget {
                 }
                 self.last_hover_time = Instant::now();
                 let lx = px - self.card_left_expanded();
-                let (handled, action) = self.controls.handle_press(lx, py, self.card_top());
+                let (handled, action) =
+                    self.controls
+                        .handle_press_button(lx, py, self.card_top(), button);
                 if action != ControlAction::None {
                     self.pending_action = action;
                     if action == ControlAction::OpenPowerMenu {

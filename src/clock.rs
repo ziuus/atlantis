@@ -171,6 +171,7 @@ pub struct ClockWidget {
     pub power_save: bool,
     pub link_system_power_save: bool,
     pub hover_effects: bool,
+    pub is_hidden_by_window: bool,
     pub last_window_check: Instant,
     pub needs_redraw: bool,
 }
@@ -301,6 +302,7 @@ impl ClockWidget {
             power_save: false,
             link_system_power_save: false,
             hover_effects: true,
+            is_hidden_by_window: false,
             last_window_check: Instant::now() - Duration::from_secs(60),
             needs_redraw: true,
         }
@@ -362,18 +364,50 @@ impl ClockWidget {
     }
 
     pub fn check_window_overlap(&mut self) {
-        if self.last_window_check.elapsed() < Duration::from_millis(250) {
+        if self.last_window_check.elapsed() < Duration::from_millis(200) {
             return;
         }
         self.last_window_check = Instant::now();
-        let overlapping = crate::island::IslandWidget::query_hyprland_overlap(
+        let compact_overlapping = crate::island::IslandWidget::query_hyprland_overlap(
             0,
             self.pos_y + (self.height as i32 - COMPACT_H as i32) / 2 - 8,
             (CARD_PAD + COMPACT_W + 12.0) as i32,
             (COMPACT_H + 16.0) as i32,
         );
-        if overlapping != self.is_window_overlapping {
-            self.is_window_overlapping = overlapping;
+        if compact_overlapping != self.is_window_overlapping {
+            self.is_window_overlapping = compact_overlapping;
+            self.needs_input_region_update = true;
+            self.needs_redraw = true;
+        }
+
+        let was_hidden = self.is_hidden_by_window;
+        if !compact_overlapping {
+            self.is_hidden_by_window = false;
+        } else if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
+            let at_left_edge = cx <= 12 && (cy - 540).abs() <= 48;
+            let (left, top, w, h) = self.card_rect();
+            let inside = !self.is_compact
+                && cx >= (self.pos_x as f32 + left - 10.0) as i32
+                && cx <= (self.pos_x as f32 + left + w + 12.0) as i32
+                && cy >= (self.pos_y as f32 + top - 10.0) as i32
+                && cy <= (self.pos_y as f32 + top + h + 12.0) as i32;
+            if self.is_hovered && !self.is_compact && !inside {
+                self.is_hovered = false;
+            }
+            if at_left_edge || self.is_hovered {
+                self.is_hidden_by_window = false;
+                self.last_hover_time = Instant::now();
+            } else if !self.is_compact {
+                self.is_hidden_by_window = false;
+            } else if self.last_hover_time.elapsed() >= Duration::from_millis(900) {
+                self.is_hidden_by_window = true;
+            }
+        } else if !self.is_hovered && self.is_compact {
+            self.is_hidden_by_window = true;
+        }
+
+        if was_hidden != self.is_hidden_by_window {
+            self.needs_input_region_update = true;
             self.needs_redraw = true;
         }
     }
@@ -458,6 +492,16 @@ impl ClockWidget {
             return;
         }
         let region = compositor.wl_compositor().create_region(qh, ());
+        if self.is_hidden_by_window && self.is_compact {
+            let pill_h = COMPACT_H as i32 + 12;
+            let pill_y = ((self.height as i32) - pill_h) / 2;
+            // 3px left-edge wake strip mirrors todo.rs right-edge wake strip
+            region.add(0, pill_y, 3, pill_h);
+            self.surface.set_input_region(Some(&region));
+            self.surface.commit();
+            region.destroy();
+            return;
+        }
         let (x, y, w, h) = self.card_rect();
         let pad = 6.0;
         region.add(
@@ -576,7 +620,9 @@ impl ClockWidget {
         match event.kind {
             PointerEventKind::Enter { .. } => {
                 self.is_hovered = true;
+                self.is_hidden_by_window = false;
                 self.last_hover_time = Instant::now();
+                self.needs_input_region_update = true;
                 self.cursor_pos = [px / self.width as f32, py / self.height as f32];
                 if self.hover_to_expand && self.is_compact {
                     self.expand();
@@ -1669,6 +1715,16 @@ impl ClockWidget {
     pub fn draw(&mut self) -> bool {
         if !self.enabled {
             if let Some(r) = &mut self.renderer {
+                let _ = r.render(&[]);
+            }
+            return false;
+        }
+        if self.is_hidden_by_window && self.is_compact {
+            if let Some(r) = &mut self.renderer {
+                self.overlay_buffer.fill(0);
+                r.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = true;
+                self.last_overlay_key = 0;
                 let _ = r.render(&[]);
             }
             return false;
