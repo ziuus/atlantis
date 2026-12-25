@@ -1894,6 +1894,27 @@ fn main() {
         .cloned()
         .unwrap_or_else(|| format!("{}/.config/atlantis/config.json", home));
 
+    // Apply edge_position BEFORE the initial wallpaper crop so corner hubs
+    // refract their actual bottom-corner wallpaper slice instead of screen middle.
+    if let Ok(content) = std::fs::read_to_string(&conf_path) {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
+            if let Some(pos) = val
+                .get("clock")
+                .and_then(|c| c.get("edge_position").or_else(|| c.get("position")))
+                .and_then(|v| v.as_str())
+            {
+                clock.set_edge_position(clock::EdgePosition::from_str(pos));
+            }
+            if let Some(pos) = val
+                .get("todo")
+                .and_then(|c| c.get("edge_position").or_else(|| c.get("position")))
+                .and_then(|v| v.as_str())
+            {
+                todo.set_edge_position(clock::EdgePosition::from_str(pos));
+            }
+        }
+    }
+
     if let Some(cache) = wallpaper_mgr.cached_buffer() {
         let clock_crop = WallpaperManager::get_wallpaper_crop(
             cache,

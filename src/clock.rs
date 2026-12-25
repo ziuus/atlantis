@@ -239,7 +239,8 @@ impl ClockWidget {
         let width = (CARD_W + CARD_PAD * 2.0) as u32; // 408
         let height = (CARD_H + CARD_PAD * 2.0) as u32; // 503
         let pos_x = 0i32;
-        let pos_y = (1080i32 - height as i32) / 2;
+        let (_, mh) = crate::compositor::monitor_size();
+        let pos_y = (mh - height as i32) / 2;
 
         let surface = compositor.create_surface(qh);
         let layer_surface = layer_shell.create_layer_surface(

@@ -335,7 +335,7 @@ impl TodoWidget {
             needs_input_region_update: true,
 
             is_window_overlapping: false,
-            app_backdrop_solid: true,
+            app_backdrop_solid: false,
             power_save: false,
             hover_effects: true,
             last_window_check: Instant::now() - std::time::Duration::from_secs(60),
