@@ -27,12 +27,11 @@
 
 ## 🔮 Components
 
-1. **Top-Left Telemetry & Dashboard (`clock`)**:
-   - Compact glass telemetry pill expanding into a clean 4-tile borderless dashboard (`Calendar`, `System`, `Battery`, `Launch`).
-   - One-click footer shortcut into the dedicated **Tools & Studio** menu.
-
-2. **Top-Left Tools & Studio (`tools_hub`)**:
-   - Dedicated compact icon pill opening a 4-tile hub (`Capture`, `Pickers`, `Appearance`, `Studio`) for screenshots, screen recording, clipboard history, wallpaper picker, theme/style switching, and performance mode.
+1. **Left-Edge Dashboard & Tools Hub (`clock`)**:
+   - Symmetrical left-edge partner to the right-edge Tasks & Agenda hub (`Anchor::LEFT`, vertically centered) — leaving the top-left corner clean and uncluttered.
+   - Single-surface, zero-lag expanding 2-tab glass drawer (`Overview` | `Tools`):
+     - **Overview**: greeting & uptime, 3-column floating CPU/RAM/BAT telemetry, real month calendar grid, and 4 quick-launch pills.
+     - **Tools**: 2×2 utilities (`Screenshot`, `Record`, `Clipboard`, `Wallpaper`), segmented `Theme` & `Glass` selectors, `Eco Mode` / `Hover FX` toggles, and `Ripple` / `Session` actions.
 
 3. **Liquid Dynamic Island (`island`)**:
    - Top-center capsule with fluid RK4 spring physics for **System Overview** (floating telemetry with live workspace switcher), **Notifications** (with Do Not Disturb sync), and **Interactive Media Player** (vinyl disc, scrub bar, playback controls, PipeWire sink switching).

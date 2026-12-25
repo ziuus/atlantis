@@ -39,9 +39,8 @@ mod right_cc;
 mod ripple;
 mod theme;
 mod todo;
-mod tools_hub;
 use center_clock::CenterHeroClock;
-use clock::ClockWidget;
+use clock::{ClockWidget, HubAction};
 use dock::DockWidget;
 use island::IslandWidget;
 use launcher::LauncherWidget;
@@ -50,7 +49,6 @@ use power_menu::PowerMenuWidget;
 use right_cc::{ControlAction, ControlCenterWidget};
 use ripple::RippleOverlay;
 use todo::TodoWidget;
-use tools_hub::{ToolsAction, ToolsHubWidget};
 
 struct ShellApp {
     registry_state: RegistryState,
@@ -74,7 +72,6 @@ struct ShellApp {
     gpu: SharedGpu,
 
     clock: ClockWidget,
-    tools_hub: ToolsHubWidget,
     osd: OsdWidget,
     island: IslandWidget,
     todo: TodoWidget,
@@ -235,15 +232,6 @@ impl LayerShellHandler for ShellApp {
                     .apply_input_region(&self.compositor_state, _qh);
             }
             self.power_menu.draw();
-        } else if sid == self.tools_hub.surface_id() {
-            self.tools_hub.configure(configure);
-            if self.tools_hub.renderer.is_none() {
-                self.tools_hub.init_gpu(&self.gpu);
-                self.tools_hub
-                    .apply_input_region(&self.compositor_state, _qh);
-            }
-            self.tools_hub.draw();
-            self.first_configure_count += 1;
         } else if sid == self.osd.surface_id() {
             self.osd.configure(configure);
             if self.osd.renderer.is_none() {
@@ -447,6 +435,78 @@ impl PointerHandler for ShellApp {
                 if self.clock.on_pointer_event(event) {
                     self.clock.needs_redraw = true;
                 }
+                match self.clock.take_action() {
+                    HubAction::OpenClipboard => self.launcher.open_with_query(">clip "),
+                    HubAction::OpenWallpaper => self.launcher.open_with_query(">wall "),
+                    HubAction::ToggleRecord => {
+                        self.control_center.controls.toggle_recording();
+                        self.clock.recording = self.control_center.controls.recording;
+                        self.control_center.overlay_dirty = true;
+                        self.control_center.needs_redraw = true;
+                        self.clock.overlay_dirty = true;
+                        self.clock.needs_redraw = true;
+                    }
+                    HubAction::SetTheme(t) => {
+                        self.clock.theme_mode = t;
+                        self.osd.theme_mode = t;
+                        self.island.theme_mode = t;
+                        self.todo.theme_mode = t;
+                        self.control_center.theme_mode = t;
+                        self.power_menu.theme_mode = t;
+                        self.dock.theme_mode = t;
+                        self.launcher.theme_mode = t;
+                        self.center_hero.theme_mode = t;
+                        self.clock.overlay_dirty = true;
+                        self.clock.needs_redraw = true;
+                        self.island.needs_redraw = true;
+                        self.todo.needs_redraw = true;
+                        self.control_center.needs_redraw = true;
+                        self.dock.needs_redraw = true;
+                    }
+                    HubAction::SetStyle(sm) => {
+                        let s = sm as f32;
+                        self.clock.style_mode = s;
+                        self.osd.style_mode = s;
+                        self.island.style_mode = s;
+                        self.todo.style_mode = s;
+                        self.control_center.style_mode = s;
+                        self.power_menu.style_mode = s;
+                        self.dock.style_mode = s;
+                        self.launcher.style_mode = s;
+                        self.center_hero.style_mode = s;
+                        self.clock.overlay_dirty = true;
+                        self.clock.needs_redraw = true;
+                        self.island.needs_redraw = true;
+                        self.todo.needs_redraw = true;
+                        self.control_center.needs_redraw = true;
+                        self.dock.needs_redraw = true;
+                    }
+                    HubAction::TogglePowerSave => {
+                        self.island.power_save = !self.island.power_save;
+                        self.clock.power_save = self.island.power_save;
+                        self.osd.power_save = self.island.power_save;
+                        self.island.overlay_dirty = true;
+                        self.island.needs_redraw = true;
+                        self.clock.overlay_dirty = true;
+                        self.clock.needs_redraw = true;
+                    }
+                    HubAction::ToggleHoverEffects => {
+                        let he = !self.island.hover_effects;
+                        self.island.hover_effects = he;
+                        self.clock.hover_effects = he;
+                        self.todo.hover_effects = he;
+                        self.control_center.hover_effects = he;
+                        self.power_menu.hover_effects = he;
+                        self.dock.hover_effects = he;
+                        self.launcher.hover_effects = he;
+                        self.clock.overlay_dirty = true;
+                        self.clock.needs_redraw = true;
+                    }
+                    HubAction::OpenPowerMenu => self.power_menu.open(),
+                    HubAction::OpenLauncher => self.launcher.open(),
+                    HubAction::TriggerRipple(pos) => self.trigger_ripple(Some(pos)),
+                    HubAction::None => {}
+                }
             } else if sid == self.island.surface_id() {
                 if self.island.on_pointer_event(event) {
                     self.island.needs_redraw = true;
@@ -464,9 +524,9 @@ impl PointerHandler for ShellApp {
                     self.control_center.needs_redraw = true;
                 }
                 if self.control_center.controls.recording != prev_rec {
-                    self.tools_hub.recording = self.control_center.controls.recording;
-                    self.tools_hub.overlay_dirty = true;
-                    self.tools_hub.needs_redraw = true;
+                    self.clock.recording = self.control_center.controls.recording;
+                    self.clock.overlay_dirty = true;
+                    self.clock.needs_redraw = true;
                 }
                 if self.control_center.controls.vol_muted != prev_mute {
                     self.osd.show(
@@ -494,7 +554,6 @@ impl PointerHandler for ShellApp {
                             2.0
                         };
                         self.clock.style_mode = s;
-                        self.tools_hub.style_mode = s;
                         self.osd.style_mode = s;
                         self.island.style_mode = s;
                         self.todo.style_mode = s;
@@ -504,7 +563,6 @@ impl PointerHandler for ShellApp {
                         self.launcher.style_mode = s;
                         self.center_hero.style_mode = s;
                         self.clock.needs_redraw = true;
-                        self.tools_hub.needs_redraw = true;
                         self.island.needs_redraw = true;
                         self.todo.needs_redraw = true;
                         self.control_center.needs_redraw = true;
@@ -513,7 +571,6 @@ impl PointerHandler for ShellApp {
                     ControlAction::CycleTheme => {
                         let t = (self.island.theme_mode + 1) % 3;
                         self.clock.theme_mode = t;
-                        self.tools_hub.theme_mode = t;
                         self.osd.theme_mode = t;
                         self.island.theme_mode = t;
                         self.todo.theme_mode = t;
@@ -523,7 +580,6 @@ impl PointerHandler for ShellApp {
                         self.launcher.theme_mode = t;
                         self.center_hero.theme_mode = t;
                         self.clock.needs_redraw = true;
-                        self.tools_hub.needs_redraw = true;
                         self.island.needs_redraw = true;
                         self.todo.needs_redraw = true;
                         self.control_center.needs_redraw = true;
@@ -531,7 +587,7 @@ impl PointerHandler for ShellApp {
                     }
                     ControlAction::TogglePowerSave => {
                         self.island.power_save = !self.island.power_save;
-                        self.tools_hub.power_save = self.island.power_save;
+                        self.clock.power_save = self.island.power_save;
                         self.osd.power_save = self.island.power_save;
                         self.island.overlay_dirty = true;
                         self.island.needs_redraw = true;
@@ -548,91 +604,6 @@ impl PointerHandler for ShellApp {
                         self.island.needs_redraw = true;
                     }
                     ControlAction::None => {}
-                }
-            } else if sid == self.tools_hub.surface_id() {
-                if self.tools_hub.on_pointer_event(event) {
-                    self.tools_hub.needs_redraw = true;
-                }
-                match self.tools_hub.take_action() {
-                    ToolsAction::OpenClipboard => self.launcher.open_with_query(">clip "),
-                    ToolsAction::OpenWallpaper => self.launcher.open_with_query(">wall "),
-                    ToolsAction::ToggleRecord => {
-                        self.control_center.controls.toggle_recording();
-                        self.tools_hub.recording = self.control_center.controls.recording;
-                        self.control_center.overlay_dirty = true;
-                        self.control_center.needs_redraw = true;
-                        self.tools_hub.overlay_dirty = true;
-                        self.tools_hub.needs_redraw = true;
-                    }
-                    ToolsAction::CycleTheme => {
-                        let t = (self.island.theme_mode + 1) % 3;
-                        self.clock.theme_mode = t;
-                        self.tools_hub.theme_mode = t;
-                        self.osd.theme_mode = t;
-                        self.island.theme_mode = t;
-                        self.todo.theme_mode = t;
-                        self.control_center.theme_mode = t;
-                        self.power_menu.theme_mode = t;
-                        self.dock.theme_mode = t;
-                        self.launcher.theme_mode = t;
-                        self.center_hero.theme_mode = t;
-                        self.clock.needs_redraw = true;
-                        self.tools_hub.needs_redraw = true;
-                        self.island.needs_redraw = true;
-                        self.todo.needs_redraw = true;
-                        self.control_center.needs_redraw = true;
-                        self.dock.needs_redraw = true;
-                    }
-                    ToolsAction::CycleStyle => {
-                        let s = if self.island.style_mode >= 1.5 {
-                            1.0
-                        } else if self.island.style_mode >= 0.5 {
-                            0.0
-                        } else {
-                            2.0
-                        };
-                        self.clock.style_mode = s;
-                        self.tools_hub.style_mode = s;
-                        self.osd.style_mode = s;
-                        self.island.style_mode = s;
-                        self.todo.style_mode = s;
-                        self.control_center.style_mode = s;
-                        self.power_menu.style_mode = s;
-                        self.dock.style_mode = s;
-                        self.launcher.style_mode = s;
-                        self.center_hero.style_mode = s;
-                        self.clock.needs_redraw = true;
-                        self.tools_hub.needs_redraw = true;
-                        self.island.needs_redraw = true;
-                        self.todo.needs_redraw = true;
-                        self.control_center.needs_redraw = true;
-                        self.dock.needs_redraw = true;
-                    }
-                    ToolsAction::TogglePowerSave => {
-                        self.island.power_save = !self.island.power_save;
-                        self.tools_hub.power_save = self.island.power_save;
-                        self.osd.power_save = self.island.power_save;
-                        self.island.overlay_dirty = true;
-                        self.island.needs_redraw = true;
-                        self.tools_hub.overlay_dirty = true;
-                        self.tools_hub.needs_redraw = true;
-                    }
-                    ToolsAction::ToggleHoverEffects => {
-                        let he = !self.island.hover_effects;
-                        self.island.hover_effects = he;
-                        self.tools_hub.hover_effects = he;
-                        self.clock.hover_effects = he;
-                        self.todo.hover_effects = he;
-                        self.control_center.hover_effects = he;
-                        self.power_menu.hover_effects = he;
-                        self.dock.hover_effects = he;
-                        self.launcher.hover_effects = he;
-                        self.tools_hub.overlay_dirty = true;
-                        self.tools_hub.needs_redraw = true;
-                    }
-                    ToolsAction::TriggerRipple => self.trigger_ripple(None),
-                    ToolsAction::OpenLauncher => self.launcher.open(),
-                    ToolsAction::None => {}
                 }
             } else if sid == self.power_menu.surface_id() {
                 if self.power_menu.on_pointer_event(event) {
@@ -808,11 +779,6 @@ impl ShellApp {
                 self.clock.needs_redraw = false;
                 return;
             }
-            if self.tools_hub.dismiss_with_escape() {
-                self.tools_hub.draw();
-                self.tools_hub.needs_redraw = false;
-                return;
-            }
             if self.control_center.dismiss_with_escape() {
                 self.control_center.draw();
                 self.control_center.needs_redraw = false;
@@ -839,7 +805,6 @@ impl ShellApp {
                 );
                 if let Some(t) = parse_theme_mode(&val) {
                     self.clock.theme_mode = t;
-                    self.tools_hub.theme_mode = t;
                     self.osd.theme_mode = t;
                     self.island.theme_mode = t;
                     self.todo.theme_mode = t;
@@ -855,7 +820,6 @@ impl ShellApp {
                     .and_then(|v| v.as_f64())
                 {
                     self.clock.style_mode = s as f32;
-                    self.tools_hub.style_mode = s as f32;
                     self.osd.style_mode = s as f32;
                     self.island.style_mode = s as f32;
                     self.todo.style_mode = s as f32;
@@ -885,9 +849,6 @@ impl ShellApp {
                     if let Some(r) = &mut self.power_menu.renderer {
                         r.set_power_save(ps);
                     }
-                    if let Some(r) = &mut self.tools_hub.renderer {
-                        r.set_power_save(ps);
-                    }
                     if let Some(r) = &mut self.osd.renderer {
                         r.set_power_save(ps);
                     }
@@ -906,7 +867,6 @@ impl ShellApp {
                 }
                 if let Some(ab) = val.get("app_backdrop_solid").and_then(|v| v.as_bool()) {
                     self.clock.app_backdrop_solid = ab;
-                    self.tools_hub.app_backdrop_solid = ab;
                     self.island.app_backdrop_solid = ab;
                     self.todo.app_backdrop_solid = ab;
                     self.control_center.app_backdrop_solid = ab;
@@ -919,7 +879,6 @@ impl ShellApp {
                     .unwrap_or(true);
                 self.island.hover_effects = he;
                 self.clock.hover_effects = he;
-                self.tools_hub.hover_effects = he;
                 self.todo.hover_effects = he;
                 self.control_center.hover_effects = he;
                 self.power_menu.hover_effects = he;
@@ -936,7 +895,6 @@ impl ShellApp {
                     .unwrap_or(false);
                 self.launcher.set_descriptions(ldesc, false);
                 self.clock.overlay_dirty = true;
-                self.tools_hub.overlay_dirty = true;
                 self.osd.overlay_dirty = true;
                 self.todo.overlay_dirty = true;
                 self.control_center.overlay_dirty = true;
@@ -1007,7 +965,6 @@ impl ShellApp {
                     .and_then(|v| v.as_f64())
                 {
                     self.clock.blur_radius = b as f32;
-                    self.tools_hub.blur_radius = b as f32;
                     self.osd.blur_radius = b as f32;
                     self.island.blur_radius = b as f32;
                     self.todo.blur_radius = b as f32;
@@ -1140,8 +1097,6 @@ impl ShellApp {
 
                 self.clock.draw();
                 self.clock.needs_redraw = false;
-                self.tools_hub.draw();
-                self.tools_hub.needs_redraw = false;
                 self.island.draw();
                 self.island.needs_redraw = false;
                 self.todo.draw();
@@ -1860,7 +1815,6 @@ fn main() {
         pollster::block_on(SharedGpu::new()).expect("Failed to initialize shared GPU context");
 
     let mut clock = ClockWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
-    let mut tools_hub = ToolsHubWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut osd = OsdWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut island = IslandWidget::new(
         &qh,
@@ -1880,9 +1834,6 @@ fn main() {
     clock.style_mode = island.style_mode;
     clock.theme_mode = island.theme_mode;
     clock.blur_radius = island.blur_radius;
-    tools_hub.style_mode = island.style_mode;
-    tools_hub.theme_mode = island.theme_mode;
-    tools_hub.blur_radius = island.blur_radius;
     osd.style_mode = island.style_mode;
     osd.theme_mode = island.theme_mode;
     osd.blur_radius = island.blur_radius;
@@ -1925,15 +1876,6 @@ fn main() {
             clock.height,
         );
         clock.update_wallpaper(clock_crop);
-
-        let th_crop = WallpaperManager::get_wallpaper_crop(
-            cache,
-            tools_hub.pos_x.max(0) as u32,
-            tools_hub.pos_y.max(0) as u32,
-            tools_hub.width,
-            tools_hub.height,
-        );
-        tools_hub.update_wallpaper(th_crop);
 
         let osd_crop = WallpaperManager::get_wallpaper_crop(
             cache,
@@ -2008,7 +1950,6 @@ fn main() {
         launcher.update_wallpaper(launcher_crop);
         let auto_accent = theme::extract_wallpaper_accent(cache, 1920, 1080);
         clock.accent_color = auto_accent;
-        tools_hub.accent_color = auto_accent;
         island.accent_color = auto_accent;
         todo.accent_color = auto_accent;
         control_center.accent_color = auto_accent;
@@ -2037,7 +1978,6 @@ fn main() {
         key_modifiers: Modifiers::default(),
         gpu,
         clock,
-        tools_hub,
         osd,
         island,
         todo,
@@ -2212,17 +2152,16 @@ fn main() {
         if app.island.pending_toggle_record {
             app.island.pending_toggle_record = false;
             app.control_center.controls.toggle_recording();
-            app.tools_hub.recording = app.control_center.controls.recording;
+            app.clock.recording = app.control_center.controls.recording;
             app.control_center.overlay_dirty = true;
             app.control_center.needs_redraw = true;
-            app.tools_hub.overlay_dirty = true;
-            app.tools_hub.needs_redraw = true;
+            app.clock.overlay_dirty = true;
+            app.clock.needs_redraw = true;
         }
         if app.island.pending_toggle_tools {
             app.island.pending_toggle_tools = false;
-            app.tools_hub.recording = tools_hub::is_recording_active();
-            app.tools_hub.toggle_expand();
-            app.tools_hub.draw();
+            app.clock.open_tools_tab();
+            app.clock.draw();
         }
         if let Some((kind_id, val)) = app.island.pending_osd.take() {
             let kind = match kind_id {
@@ -2251,7 +2190,6 @@ fn main() {
         }
         if let Some(s) = new_style {
             app.clock.style_mode = s;
-            app.tools_hub.style_mode = s;
             app.osd.style_mode = s;
             app.todo.style_mode = s;
             app.control_center.style_mode = s;
@@ -2259,7 +2197,6 @@ fn main() {
             app.dock.style_mode = s;
             app.launcher.style_mode = s;
             app.clock.draw();
-            app.tools_hub.draw();
             app.todo.draw();
             app.control_center.draw();
             app.dock.draw();
@@ -2267,7 +2204,6 @@ fn main() {
         }
         if let Some(t) = new_theme {
             app.clock.theme_mode = t;
-            app.tools_hub.theme_mode = t;
             app.osd.theme_mode = t;
             app.todo.theme_mode = t;
             app.control_center.theme_mode = t;
@@ -2275,7 +2211,6 @@ fn main() {
             app.dock.theme_mode = t;
             app.launcher.theme_mode = t;
             app.clock.draw();
-            app.tools_hub.draw();
             app.todo.draw();
             app.control_center.draw();
             app.dock.draw();
@@ -2334,7 +2269,7 @@ fn main() {
             app.trigger_ripple(origin);
         }
         if let Some(origin) = app.clock.pending_ripple.take() {
-            app.trigger_ripple(origin);
+            app.trigger_ripple(Some(origin));
         }
         if app.clock.power_save != prev_power_save {
             app.island.power_save = app.clock.power_save;
@@ -2459,7 +2394,6 @@ fn main() {
         app.island.check_window_overlap();
         app.dock.check_window_overlap();
         app.clock.check_window_overlap();
-        app.tools_hub.check_window_overlap();
         app.todo.check_window_overlap();
         app.control_center.check_window_overlap();
         app.launcher.check_window_overlap();
@@ -2503,7 +2437,6 @@ fn main() {
         let cc_active = app.control_center.update_physics(dt);
         let pm_active = app.power_menu.update_physics(dt);
         let clock_active = app.clock.update_physics(dt);
-        let th_active = app.tools_hub.update_physics(dt);
         let osd_active = app.osd.update_physics(dt);
         let dock_active = app.dock.update_physics(dt);
         let launcher_active = app.launcher.update_physics(dt);
@@ -2518,7 +2451,6 @@ fn main() {
             if let Some(cache) = app.wallpaper_mgr.cached_buffer() {
                 let auto_accent = theme::extract_wallpaper_accent(cache, 1920, 1080);
                 app.clock.accent_color = auto_accent;
-                app.tools_hub.accent_color = auto_accent;
                 app.island.accent_color = auto_accent;
                 app.todo.accent_color = auto_accent;
                 app.control_center.accent_color = auto_accent;
@@ -2535,17 +2467,6 @@ fn main() {
                 app.clock.update_wallpaper(c);
                 app.clock.draw();
                 app.clock.needs_redraw = false;
-
-                let th_w = WallpaperManager::get_wallpaper_crop(
-                    cache,
-                    app.tools_hub.pos_x.max(0) as u32,
-                    app.tools_hub.pos_y.max(0) as u32,
-                    app.tools_hub.width,
-                    app.tools_hub.height,
-                );
-                app.tools_hub.update_wallpaper(th_w);
-                app.tools_hub.draw();
-                app.tools_hub.needs_redraw = false;
 
                 let osd_w = WallpaperManager::get_wallpaper_crop(
                     cache,
@@ -2644,7 +2565,6 @@ fn main() {
             || cc_active
             || pm_active
             || clock_active
-            || th_active
             || osd_active
             || dock_active
             || launcher_active
@@ -2658,7 +2578,6 @@ fn main() {
             || cc_active
             || pm_active
             || clock_active
-            || th_active
             || osd_active
             || dock_active
             || launcher_active;
@@ -2678,7 +2597,6 @@ fn main() {
             // Keep the final frame pending even if physics settles before it is drawn.
             app.island.needs_redraw |= island_active;
             app.clock.needs_redraw |= clock_active;
-            app.tools_hub.needs_redraw |= th_active;
             app.osd.needs_redraw |= osd_active;
             app.todo.needs_redraw |= todo_active;
             app.control_center.needs_redraw |= cc_active;
@@ -2714,7 +2632,6 @@ fn main() {
                 };
             }
             paced!(app.clock, clock_active);
-            paced!(app.tools_hub, th_active);
             paced!(app.osd, osd_active);
             if app.center_hero.needs_redraw {
                 paced!(app.center_hero, false);
@@ -2771,10 +2688,6 @@ fn main() {
             app.clock.apply_input_region(&app.compositor_state, &qh);
             region_committed = true;
         }
-        if app.tools_hub.needs_input_region_update && !app.tools_hub.needs_redraw {
-            app.tools_hub.apply_input_region(&app.compositor_state, &qh);
-            region_committed = true;
-        }
         if app.dock.needs_input_region_update && !app.dock.needs_redraw {
             app.dock.apply_input_region(&app.compositor_state, &qh);
             region_committed = true;
@@ -2795,7 +2708,6 @@ fn main() {
         if app.island.hover_effects && !app.island.power_save {
             app.island.needs_redraw |= settling(&app.island.renderer);
             app.clock.needs_redraw |= settling(&app.clock.renderer);
-            app.tools_hub.needs_redraw |= settling(&app.tools_hub.renderer);
             app.todo.needs_redraw |= settling(&app.todo.renderer);
             app.control_center.needs_redraw |= settling(&app.control_center.renderer);
             app.power_menu.needs_redraw |= settling(&app.power_menu.renderer);
@@ -2808,7 +2720,6 @@ fn main() {
             || app.todo.needs_redraw
             || app.control_center.needs_redraw
             || app.power_menu.needs_redraw
-            || app.tools_hub.needs_redraw
             || app.osd.needs_redraw
             || app.clock.needs_redraw
             || app.dock.needs_redraw
@@ -2830,7 +2741,6 @@ fn main() {
                 todo,
                 control_center,
                 power_menu,
-                tools_hub,
                 osd,
                 clock,
                 dock,
@@ -2974,7 +2884,6 @@ fn main() {
                     app.island.force_next_window_check();
                     app.dock.force_next_window_check();
                     app.clock.force_next_window_check();
-                    app.tools_hub.force_next_window_check();
                     app.todo.force_next_window_check();
                     app.control_center.force_next_window_check();
                     if !app.dock.is_compact {
