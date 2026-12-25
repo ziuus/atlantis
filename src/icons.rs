@@ -32,12 +32,13 @@ fn icon_candidates(icon_name: &str) -> Vec<String> {
             "text-editor",
         ],
         "folder" | "files" | "thunar" => &[
+            "folder-blue",
+            "folder",
+            "org.kde.dolphin",
+            "nautilus",
+            "system-file-manager",
             "org.xfce.thunar",
             "thunar",
-            "system-file-manager",
-            "nautilus",
-            "dolphin",
-            "folder",
         ],
         "music" | "spotify" => &[
             "spotify-client",
@@ -95,6 +96,9 @@ pub fn find_icon_path(icon_name: &str) -> Option<PathBuf> {
                     "48x48/apps",
                     "apps/64",
                     "apps/48",
+                    "scalable/places",
+                    "128x128/places",
+                    "64x64/places",
                 ] {
                     let cand = PathBuf::from(format!("{base}/{theme}/{dir}/{cand_name}.svg"));
                     if cand.exists() {
