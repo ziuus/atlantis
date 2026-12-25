@@ -171,7 +171,7 @@ impl RightControlState {
     }
 
     fn apply_slider(&mut self, which: u8, lx: f32) {
-        let ratio = ((lx - 18.0) / 324.0).clamp(0.0, 1.0);
+        let ratio = ((lx - 62.0) / 232.0).clamp(0.0, 1.0);
         if which == 0 {
             let pct = (ratio * 100.0).round() as u32;
             if pct != self.vol_pct {
@@ -388,7 +388,7 @@ impl RightControlState {
             );
         }
 
-        // ── Rows 3 & 4: Chunky macOS 26 Capsule Sliders (Sound + Display) ──
+        // ── Rows 3 & 4: Sleek macOS 26 Glass Rail Sliders (no heavy white slab overlay) ──
         let sliders = [
             (
                 244.0f32,
@@ -406,48 +406,48 @@ impl RightControlState {
             ),
         ];
         for (sy, label, ratio, pct_s, is_vol) in sliders {
-            UIFont::draw_rounded_rect_fill(
+            // Subtle label above the rail inside the capsule (matches uploaded_media_0)
+            let label_y = sy - 11.0;
+            let rail_y = sy + 9.0;
+            let rail_left = x0 + 44.0;
+            let rail_right = x0 + full_w - 48.0;
+            let rail_w = (rail_right - rail_left).max(80.0);
+            let rail_cx = (rail_left + rail_right) * 0.5;
+
+            font.draw_text_centered_y(
                 buf,
                 content_w,
                 content_h,
-                x0 + full_w * 0.5,
-                sy,
-                full_w * 0.5,
-                22.0,
-                22.0,
-                tile_bg,
+                label,
+                x0 + 18.0,
+                label_y,
+                11.8,
+                col_sub,
+                col_shadow,
+                FontWeight::SemiBold,
             );
-            let clamped = ratio.clamp(0.0, 1.0);
-            let fill_w = (full_w * clamped).max(44.0);
-            let fill_col = if is_light {
-                [22, 28, 40, 224]
-            } else {
-                [248, 250, 255, 232]
-            };
-            UIFont::draw_rounded_rect_fill(
+            let pct_w = font.measure_text(&pct_s, 11.5, FontWeight::SemiBold);
+            font.draw_text_centered_y(
                 buf,
                 content_w,
                 content_h,
-                x0 + fill_w * 0.5,
-                sy,
-                fill_w * 0.5,
-                22.0,
-                22.0,
-                fill_col,
+                &pct_s,
+                x0 + full_w - pct_w - 16.0,
+                label_y,
+                11.5,
+                col_sub,
+                col_shadow,
+                FontWeight::SemiBold,
             );
-            let icon_col = if is_light {
-                [248, 250, 255, 255]
-            } else {
-                [20, 26, 38, 245]
-            };
+
             if is_vol {
                 crate::island::IslandWidget::draw_speaker_icon(
                     buf,
                     content_w,
                     content_h,
                     x0 + 22.0,
-                    sy,
-                    icon_col,
+                    rail_y,
+                    col_ink,
                     !self.vol_muted && self.vol_pct > 0,
                 );
             } else {
@@ -456,37 +456,78 @@ impl RightControlState {
                     content_w,
                     content_h,
                     x0 + 22.0,
-                    sy,
-                    icon_col,
+                    rail_y,
+                    col_ink,
                 );
             }
-            let lbl_col = if clamped > 0.28 { icon_col } else { col_ink };
-            font.draw_text_centered_y(
+
+            let track_col = if is_light {
+                [0, 0, 0, 32]
+            } else {
+                [255, 255, 255, 42]
+            };
+            let fill_col = if is_light {
+                [18, 24, 34, 235]
+            } else {
+                [255, 255, 255, 242]
+            };
+            UIFont::draw_rounded_rect_fill(
                 buf,
                 content_w,
                 content_h,
-                label,
-                x0 + 44.0,
-                sy,
-                12.5,
-                lbl_col,
-                col_shadow,
-                FontWeight::SemiBold,
+                rail_cx,
+                rail_y,
+                rail_w * 0.5,
+                2.2,
+                2.2,
+                track_col,
             );
-            let pct_w = font.measure_text(&pct_s, 12.5, FontWeight::SemiBold);
-            let pct_col = if clamped > 0.84 { icon_col } else { col_ink };
-            font.draw_text_centered_y(
+            let clamped = ratio.clamp(0.0, 1.0);
+            let fill_w = (rail_w * clamped).max(4.4);
+            UIFont::draw_rounded_rect_fill(
                 buf,
                 content_w,
                 content_h,
-                &pct_s,
-                x0 + full_w - pct_w - 14.0,
-                sy,
-                12.5,
-                pct_col,
-                col_shadow,
-                FontWeight::SemiBold,
+                rail_left + fill_w * 0.5,
+                rail_y,
+                fill_w * 0.5,
+                2.2,
+                2.2,
+                fill_col,
             );
+            // Tiny crisp glowing thumb
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                content_w,
+                content_h,
+                rail_left + rail_w * clamped,
+                rail_y,
+                5.5,
+                5.5,
+                5.5,
+                fill_col,
+            );
+            // Subtle right-end icon mirror matching macOS 26 Sound/Display capsules
+            if is_vol {
+                crate::island::IslandWidget::draw_speaker_icon(
+                    buf,
+                    content_w,
+                    content_h,
+                    x0 + full_w - 22.0,
+                    rail_y,
+                    col_sub,
+                    true,
+                );
+            } else {
+                crate::island::IslandWidget::draw_brightness_icon(
+                    buf,
+                    content_w,
+                    content_h,
+                    x0 + full_w - 22.0,
+                    rail_y,
+                    col_sub,
+                );
+            }
         }
 
         // ── Row 5: Appearance Mode Pill (Auto / Dark / Light) ──

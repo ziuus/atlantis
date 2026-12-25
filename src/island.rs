@@ -1569,8 +1569,8 @@ impl IslandWidget {
                         && self.press_pos[1] <= self.current_y + 166.0;
                     if in_cc_slider {
                         let island_cx = (self.width as f32) * 0.5;
-                        let slider_left = island_cx - 212.0;
-                        let slider_w = 424.0f32;
+                        let slider_left = island_cx - 212.0 + 42.0;
+                        let slider_w = 330.0f32;
                         let ratio = ((lx - slider_left) / slider_w).clamp(0.0, 1.0);
                         if (self.press_pos[1] - (self.current_y + 103.0)).abs() <= 19.0 {
                             let pct = (ratio * 100.0).round() as u32;
@@ -4854,10 +4854,8 @@ impl IslandWidget {
                     );
                 }
 
-                // Chunky macOS 26 capsule sliders (Sound + Display) with luminous filled track
+                // Sleek macOS 26 glass rail sliders inside pure refracting capsules (zero white slab overlay)
                 let slider_w = 424.0f32;
-                let slider_h = 34.0f32;
-                let slider_r = 17.0f32;
                 let sliders = [
                     (
                         island_top + 103.0,
@@ -4874,39 +4872,18 @@ impl IslandWidget {
                 ];
 
                 for (sy, ratio, pct_str, is_vol) in sliders {
-                    let clamped = ratio.clamp(0.0, 1.0);
-                    let fill_w = (slider_w * clamped).max(slider_h);
-                    let fill_cx = left + fill_w * 0.5;
-                    let fill_col = if is_light {
-                        [22, 28, 40, 224]
-                    } else {
-                        [248, 250, 255, 232]
-                    };
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        fill_cx,
-                        sy,
-                        fill_w * 0.5,
-                        slider_h * 0.5,
-                        slider_r,
-                        fill_col,
-                    );
-                    let icon_col = if is_light {
-                        [248, 250, 255, 255]
-                    } else {
-                        [20, 26, 38, 245]
-                    };
-                    let icon_x = left + 19.0;
+                    let rail_left = left + 42.0;
+                    let rail_right = left + slider_w - 52.0;
+                    let rail_w = (rail_right - rail_left).max(80.0);
+                    let rail_cx = (rail_left + rail_right) * 0.5;
                     if is_vol {
                         Self::draw_speaker_icon(
                             buf,
                             self.width,
                             self.height,
-                            icon_x,
+                            left + 21.0,
                             sy,
-                            icon_col,
+                            col_ink,
                             !self.sys_stats.vol_muted && self.sys_stats.vol_pct > 0,
                         );
                     } else {
@@ -4914,13 +4891,57 @@ impl IslandWidget {
                             buf,
                             self.width,
                             self.height,
-                            icon_x,
+                            left + 21.0,
                             sy,
-                            icon_col,
+                            col_ink,
                         );
                     }
-                    let pct_w = self.font.measure_text(&pct_str, 12.5, FontWeight::SemiBold);
-                    let pct_col = if clamped > 0.86 { icon_col } else { col_ink };
+                    let track_col = if is_light {
+                        [0, 0, 0, 32]
+                    } else {
+                        [255, 255, 255, 42]
+                    };
+                    let fill_col = if is_light {
+                        [18, 24, 34, 235]
+                    } else {
+                        [255, 255, 255, 242]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        rail_cx,
+                        sy,
+                        rail_w * 0.5,
+                        2.2,
+                        2.2,
+                        track_col,
+                    );
+                    let clamped = ratio.clamp(0.0, 1.0);
+                    let fill_w = (rail_w * clamped).max(4.4);
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        rail_left + fill_w * 0.5,
+                        sy,
+                        fill_w * 0.5,
+                        2.2,
+                        2.2,
+                        fill_col,
+                    );
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        rail_left + rail_w * clamped,
+                        sy,
+                        5.5,
+                        5.5,
+                        5.5,
+                        fill_col,
+                    );
+                    let pct_w = self.font.measure_text(&pct_str, 12.2, FontWeight::SemiBold);
                     self.font.draw_text_centered_y(
                         buf,
                         self.width,
@@ -4928,8 +4949,8 @@ impl IslandWidget {
                         &pct_str,
                         left + slider_w - pct_w - 14.0,
                         sy,
-                        12.5,
-                        pct_col,
+                        12.2,
+                        col_ink,
                         col_shadow,
                         FontWeight::SemiBold,
                     );
@@ -6289,7 +6310,7 @@ impl IslandWidget {
                 }
 
                 if lx >= left && lx <= left + slider_w {
-                    let ratio = ((lx - left) / slider_w).clamp(0.0, 1.0);
+                    let ratio = ((lx - (left + 42.0)) / 330.0).clamp(0.0, 1.0);
                     if (ly - (island_top + 103.0)).abs() <= 19.0 {
                         let pct = (ratio * 100.0).round() as u32;
                         let arg = format!("{}%", pct);
