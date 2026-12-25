@@ -67,6 +67,17 @@ cd atlantis
 ./install.sh --systemd
 ```
 
+### Preview and prerequisite checks (read-only)
+
+```bash
+./install.sh --check                 # Check required tools; no installs
+./install.sh --dry-run --deps        # Preview, without installing packages
+./install.sh --dry-run --autostart   # Include planned autostart entry
+./install.sh --dry-run --uninstall   # Preview removal; no process/service/file changes
+```
+
+Use `--deps` without a read-only flag only when you intend to install system packages. `--uninstall` cannot be combined with `--deps` or `--check`.
+
 ### Arch Linux (PKGBUILD)
 
 ```bash

@@ -36,6 +36,7 @@ Options:
   --deps         Detect and install system dependencies via package manager
   --check        Check all required prerequisites and exit without compiling
   --dry-run      Simulate installation, display planned actions without modifying system
+  --systemd      Install/enable systemd user service (default)
   --no-systemd   Do not install/enable systemd user service
   --autostart    Install XDG autostart desktop entry (atlantis.desktop)
   --uninstall    Remove installed binaries, systemd service, and autostart entries
@@ -56,6 +57,9 @@ for arg in "$@"; do
             ;;
         --dry-run)
             DRY_RUN=true
+            ;;
+        --systemd)
+            INSTALL_SYSTEMD=true
             ;;
         --no-systemd)
             INSTALL_SYSTEMD=false
@@ -78,7 +82,24 @@ for arg in "$@"; do
     esac
 done
 
+# Read-only modes must be resolved before any package installation,
+# process termination, service changes, or file deletion.
+if [ "$DO_UNINSTALL" = true ] && { [ "$CHECK_ONLY" = true ] || [ "$INSTALL_DEPS" = true ]; }; then
+    echo "ERROR: --uninstall cannot be combined with --check or --deps." >&2
+    exit 1
+fi
+
 if [ "$DO_UNINSTALL" = true ]; then
+    if [ "$DRY_RUN" = true ]; then
+        echo "==> [DRY-RUN] Planned Atlantis uninstall (no changes):"
+        echo "  Terminate Atlantis and legacy liquid-shell processes"
+        echo "  Stop/disable Atlantis and legacy liquid-shell user services"
+        echo "  Remove binaries and CLI links under $BIN_DIR"
+        echo "  Remove service files under $SYSTEMD_USER_DIR"
+        echo "  Remove autostart entries under $AUTOSTART_DIR"
+        echo "  Preserve configurations in $CONFIG_DIR"
+        exit 0
+    fi
     echo "==> Uninstalling Atlantis desktop environment..."
     killall -9 atlantis liquid-shell 2>/dev/null || true
     systemctl --user stop atlantis.service liquid-shell.service 2>/dev/null || true
@@ -115,7 +136,11 @@ install_dependencies() {
 }
 
 if [ "$INSTALL_DEPS" = true ]; then
-    install_dependencies
+    if [ "$DRY_RUN" = true ] || [ "$CHECK_ONLY" = true ]; then
+        echo "==> Read-only mode: dependency installation will not be performed."
+    else
+        install_dependencies
+    fi
 fi
 
 # Verify dependencies
@@ -152,7 +177,7 @@ fi
 
 if [ "$DRY_RUN" = true ]; then
     echo "==> [DRY-RUN] Simulating Atlantis installation..."
-    check_prerequisites
+    check_prerequisites || echo "==> [DRY-RUN] Missing prerequisites must be installed before a real build."
     echo "==> [DRY-RUN] Planned installation targets and actions:"
     echo "  Prefix:              $PREFIX"
     echo "  Binary directory:    $BIN_DIR"
@@ -164,6 +189,9 @@ if [ "$DRY_RUN" = true ]; then
     echo "  Configuration file:  $CONFIG_DIR/config.json"
     if [ "$INSTALL_SYSTEMD" = true ]; then
         echo "  Systemd unit:        $SYSTEMD_USER_DIR/atlantis.service (enable & start)"
+    fi
+    if [ "$INSTALL_AUTOSTART" = true ]; then
+        echo "  Autostart entry:     $AUTOSTART_DIR/atlantis.desktop"
     fi
     exit 0
 fi
