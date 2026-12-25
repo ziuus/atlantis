@@ -564,6 +564,9 @@ pub enum IslandIpcEvent {
     ToggleClock,
     ToggleControls,
     TogglePowerMenu,
+    ToggleClipboard,
+    ToggleWallpaper,
+    ToggleRecord,
     ToggleAppDock,
     ToggleLauncher,
     Notification(NotificationData),
@@ -689,6 +692,9 @@ pub struct IslandWidget {
     pub pending_ripple: Option<Option<[f32; 2]>>,
     pub pending_toggle_controls: bool,
     pub pending_toggle_power: bool,
+    pub pending_toggle_clipboard: bool,
+    pub pending_toggle_wallpaper: bool,
+    pub pending_toggle_record: bool,
 
     pub press_pos: [f32; 2],
     pub press_time: Instant,
@@ -1307,6 +1313,9 @@ impl IslandWidget {
             pending_ripple: None,
             pending_toggle_controls: false,
             pending_toggle_power: false,
+            pending_toggle_clipboard: false,
+            pending_toggle_wallpaper: false,
+            pending_toggle_record: false,
 
             press_pos: [0.0, 0.0],
             press_time: Instant::now(),
@@ -2275,6 +2284,15 @@ impl IslandWidget {
                 }
                 IslandIpcEvent::TogglePowerMenu => {
                     self.pending_toggle_power = true;
+                }
+                IslandIpcEvent::ToggleClipboard => {
+                    self.pending_toggle_clipboard = true;
+                }
+                IslandIpcEvent::ToggleWallpaper => {
+                    self.pending_toggle_wallpaper = true;
+                }
+                IslandIpcEvent::ToggleRecord => {
+                    self.pending_toggle_record = true;
                 }
                 IslandIpcEvent::ToggleAppDock => {
                     toggle_dock = true;
@@ -6518,6 +6536,12 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             || trimmed == "logout_menu"
                         {
                             send_evt(IslandIpcEvent::TogglePowerMenu);
+                        } else if trimmed == "clipboard" || trimmed == "clip" || trimmed == "cb" {
+                            send_evt(IslandIpcEvent::ToggleClipboard);
+                        } else if trimmed == "wallpaper" || trimmed == "wall" || trimmed == "wp" {
+                            send_evt(IslandIpcEvent::ToggleWallpaper);
+                        } else if trimmed == "record" || trimmed == "rec" {
+                            send_evt(IslandIpcEvent::ToggleRecord);
                         } else if trimmed == "launcher"
                             || trimmed == "launch"
                             || trimmed == "search"

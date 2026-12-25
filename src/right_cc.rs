@@ -26,7 +26,7 @@ use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
 pub const CC_CARD_W: f32 = 360.0;
-pub const CC_CARD_H: f32 = 356.0;
+pub const CC_CARD_H: f32 = 406.0;
 pub const CC_PAD: f32 = 24.0;
 pub const CC_COMPACT_W: f32 = 82.0;
 pub const CC_COMPACT_H: f32 = 34.0;
@@ -40,6 +40,7 @@ pub enum ControlAction {
     TogglePowerSave,
     ToggleDnd,
     OpenPowerMenu,
+    OpenClipboard,
 }
 
 pub struct RightControlState {
@@ -51,6 +52,7 @@ pub struct RightControlState {
     pub dragging: Option<u8>, // Some(0) = sound, Some(1) = display
     pub last_poll: Instant,
     pub dnd_on: bool,
+    pub recording: bool,
 }
 
 impl Default for RightControlState {
@@ -70,6 +72,33 @@ impl RightControlState {
             dragging: None,
             last_poll: Instant::now() - Duration::from_secs(60),
             dnd_on: false,
+            recording: false,
+        }
+    }
+
+    pub fn toggle_recording(&mut self) {
+        let is_running = Command::new("pgrep")
+            .args(["-x", "wf-recorder"])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if is_running || self.recording {
+            let _ = Command::new("pkill")
+                .args(["-INT", "-x", "wf-recorder"])
+                .spawn();
+            self.recording = false;
+        } else {
+            let home = std::env::var("HOME").unwrap_or_default();
+            let dir = format!("{home}/Videos/Recordings");
+            let _ = std::fs::create_dir_all(&dir);
+            let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+            let out = format!("{dir}/rec_{ts}.mp4");
+            if Command::new("wf-recorder")
+                .args(["-f", &out])
+                .spawn()
+                .is_ok()
+            {
+                self.recording = true;
+            }
         }
     }
 
@@ -85,6 +114,7 @@ impl RightControlState {
             self.vol_pct,
             self.vol_muted,
             self.bright_pct,
+            self.recording,
         );
         let (vol, muted) = crate::island::query_wpctl_volume();
         self.vol_pct = vol;
@@ -98,12 +128,17 @@ impl RightControlState {
             let s = String::from_utf8_lossy(&out.stdout);
             self.bt_on = s.contains("Powered: yes");
         }
+        self.recording = Command::new("pgrep")
+            .args(["-x", "wf-recorder"])
+            .output()
+            .is_ok_and(|o| o.status.success());
         prev != (
             self.wifi_on,
             self.bt_on,
             self.vol_pct,
             self.vol_muted,
             self.bright_pct,
+            self.recording,
         )
     }
 
@@ -115,6 +150,7 @@ impl RightControlState {
         self.vol_muted.hash(h);
         self.bright_pct.hash(h);
         self.dnd_on.hash(h);
+        self.recording.hash(h);
     }
 
     pub fn handle_press(&mut self, lx: f32, ly: f32, card_top: f32) -> (bool, ControlAction) {
@@ -182,6 +218,23 @@ impl RightControlState {
             }
             if (x0..=x0 + full_w - 58.0).contains(&lx) {
                 return (true, ControlAction::CycleTheme);
+            }
+        }
+
+        // Row 6: Utilities bar (Record, Shot, Clipboard) (cy = 370, h = 36)
+        if (y_rel - 370.0).abs() <= 20.0 && (x0..=x0 + full_w).contains(&lx) {
+            let seg_w = (full_w - 16.0) / 3.0;
+            let idx = ((lx - x0) / (seg_w + 8.0)).floor() as i32;
+            match idx.clamp(0, 2) {
+                0 => {
+                    self.toggle_recording();
+                    return (true, ControlAction::None);
+                }
+                1 => {
+                    crate::compositor::take_screenshot();
+                    return (true, ControlAction::None);
+                }
+                _ => return (true, ControlAction::OpenClipboard),
             }
         }
 
@@ -610,6 +663,94 @@ impl RightControlState {
             buf, content_w, content_h, pwr_cx, 318.0, 22.0, 19.0, 19.0, tile_bg,
         );
         UIFont::draw_power_icon(buf, content_w, content_h, pwr_cx, 318.0, col_ink);
+
+        // ── Row 6: Utilities (Record, Shot, Clipboard) (cy = 370, h = 36) ──
+        let seg_w = (full_w - 16.0) / 3.0;
+        let util_items = [
+            (
+                if self.recording { "Stop" } else { "Record" },
+                self.recording,
+                0u8,
+            ),
+            ("Shot", false, 1u8),
+            ("Clip", false, 2u8),
+        ];
+        for (i, (lbl, active_rec, kind)) in util_items.iter().enumerate() {
+            let cx = x0 + seg_w * 0.5 + i as f32 * (seg_w + 8.0);
+            let bg = if *active_rec {
+                [235, 58, 52, 225]
+            } else {
+                tile_bg
+            };
+            let fg = if *active_rec {
+                [255, 255, 255, 255]
+            } else {
+                col_ink
+            };
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                content_w,
+                content_h,
+                cx,
+                370.0,
+                seg_w * 0.5,
+                18.0,
+                14.0,
+                bg,
+            );
+            let icon_x = cx - 22.0;
+            match kind {
+                0 => {
+                    // Record circle dot
+                    let dot_col = if *active_rec {
+                        [255, 255, 255, 255]
+                    } else {
+                        [255, 69, 58, 240]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf, content_w, content_h, icon_x, 370.0, 4.5, 4.5, 4.5, dot_col,
+                    );
+                }
+                1 => {
+                    glass_core::font::icons::draw_vector_icon(
+                        buf,
+                        content_w,
+                        content_h,
+                        icon_x,
+                        370.0,
+                        13.5,
+                        1.5,
+                        fg,
+                        glass_core::font::icons::ICON_CAMERA,
+                    );
+                }
+                _ => {
+                    glass_core::font::icons::draw_vector_icon(
+                        buf,
+                        content_w,
+                        content_h,
+                        icon_x,
+                        370.0,
+                        13.5,
+                        1.5,
+                        fg,
+                        glass_core::font::icons::ICON_EDITOR,
+                    );
+                }
+            }
+            font.draw_text_centered_y(
+                buf,
+                content_w,
+                content_h,
+                lbl,
+                cx - 10.0,
+                370.0,
+                11.8,
+                fg,
+                col_shadow,
+                FontWeight::SemiBold,
+            );
+        }
     }
 }
 
@@ -1286,8 +1427,8 @@ impl ControlCenterWidget {
                     if self.controls.wifi_on { ink } else { dim_ink },
                     glass_core::font::icons::ICON_WIFI,
                 );
-                // Tiny muted dot only when volume is muted
-                if self.controls.vol_muted {
+                // Tiny recording or muted indicator dot
+                if self.controls.recording || self.controls.vol_muted {
                     UIFont::draw_rounded_rect_fill(
                         &mut self.overlay_buffer,
                         self.width,

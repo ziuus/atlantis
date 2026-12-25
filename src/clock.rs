@@ -1298,9 +1298,10 @@ impl ClockWidget {
                             return true;
                         }
                         3 => {
-                            // Hold to Power Off: start timer!
-                            self.power_held = Some(Instant::now());
-                            self.power_held_is_reboot = false;
+                            let _ = Command::new("sh")
+                                .args(["-c", "echo session > \"$XDG_RUNTIME_DIR/atlantis.fifo\""])
+                                .spawn();
+                            self.collapse();
                             return true;
                         }
                         _ => {}

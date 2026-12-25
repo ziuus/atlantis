@@ -545,6 +545,12 @@ impl LauncherWidget {
         }
     }
 
+    pub fn open_with_query(&mut self, query: &str) {
+        self.open();
+        self.query = query.to_string();
+        self.refilter();
+    }
+
     fn target_sel_y(&self) -> f32 {
         let slot = self
             .selected_idx
@@ -1270,9 +1276,37 @@ impl LauncherWidget {
         vec![
             DesktopApp {
                 name: "Control Center".into(),
-                exec: "echo control > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                exec: "echo controls > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
                 comment: "Open Atlantis Control Center".into(),
                 icon: "preferences-system".into(),
+                is_action: true,
+            },
+            DesktopApp {
+                name: "Clipboard History".into(),
+                exec: "echo clipboard > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Browse and paste recent clipboard items".into(),
+                icon: "edit-paste".into(),
+                is_action: true,
+            },
+            DesktopApp {
+                name: "Wallpaper Picker".into(),
+                exec: "echo wallpaper > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Browse and apply desktop wallpapers".into(),
+                icon: "preferences-desktop-wallpaper".into(),
+                is_action: true,
+            },
+            DesktopApp {
+                name: "Screen Record".into(),
+                exec: "echo record > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Start or stop wf-recorder screen recording".into(),
+                icon: "camera-video".into(),
+                is_action: true,
+            },
+            DesktopApp {
+                name: "Session Menu".into(),
+                exec: "echo session > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Open Lock, Sleep, Logout, Reboot, Power Off".into(),
+                icon: "system-shutdown".into(),
                 is_action: true,
             },
             DesktopApp {
@@ -1340,6 +1374,105 @@ impl LauncherWidget {
         }
     }
 
+    fn clipboard_entries(filter: &str) -> Vec<DesktopApp> {
+        let mut items = Vec::new();
+        if let Ok(out) = Command::new("cliphist").arg("list").output() {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                for line in text.lines().take(60) {
+                    if let Some((id, preview)) = line.split_once('\t') {
+                        let clean = preview.trim();
+                        if clean.is_empty() {
+                            continue;
+                        }
+                        if !filter.is_empty() && !clean.to_lowercase().contains(filter) {
+                            continue;
+                        }
+                        items.push(DesktopApp {
+                            name: clean.to_string(),
+                            exec: format!("cliphist decode {id} | wl-copy"),
+                            comment: format!("Clipboard #{id} · Enter to copy"),
+                            icon: "edit-paste".into(),
+                            is_action: true,
+                        });
+                        if items.len() >= 25 {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if items.is_empty() {
+            if let Ok(out) = Command::new("wl-paste").arg("--no-newline").output() {
+                let clean = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !clean.is_empty() && (filter.is_empty() || clean.to_lowercase().contains(filter))
+                {
+                    let escaped = clean.replace('\'', "'\\''");
+                    items.push(DesktopApp {
+                        name: clean,
+                        exec: format!("printf '%s' '{escaped}' | wl-copy"),
+                        comment: "Current clipboard · Enter to copy".into(),
+                        icon: "edit-paste".into(),
+                        is_action: true,
+                    });
+                }
+            }
+        }
+        items
+    }
+
+    fn wallpaper_entries(filter: &str) -> Vec<DesktopApp> {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let dirs = [
+            PathBuf::from(format!("{home}/Pictures/wallpaper")),
+            PathBuf::from(format!("{home}/Pictures/Wallpapers")),
+            PathBuf::from(format!("{home}/.local/share/backgrounds")),
+            PathBuf::from(format!("{home}/Pictures")),
+        ];
+        let mut files: Vec<PathBuf> = Vec::new();
+        for dir in &dirs {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if p.is_file() {
+                        if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                            let el = ext.to_ascii_lowercase();
+                            if matches!(el.as_str(), "jpg" | "jpeg" | "png" | "webp")
+                                && !files.contains(&p)
+                            {
+                                files.push(p);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        files.sort();
+        files
+            .into_iter()
+            .filter_map(|p| {
+                let name = p.file_stem()?.to_string_lossy().to_string();
+                if !filter.is_empty() && !name.to_lowercase().contains(filter) {
+                    return None;
+                }
+                let full = p.to_string_lossy().to_string();
+                let escaped = full.replace('\'', "'\\''");
+                Some(DesktopApp {
+                    name,
+                    exec: format!(
+                        "if command -v awww >/dev/null; then awww img '{escaped}' --transition-type grow --transition-fps 60; \
+                         elif command -v swww >/dev/null; then swww img '{escaped}' --transition-type grow; \
+                         else hyprctl hyprpaper wallpaper \",'{escaped}'\"; fi"
+                    ),
+                    comment: full,
+                    icon: "preferences-desktop-wallpaper".into(),
+                    is_action: true,
+                })
+            })
+            .take(40)
+            .collect()
+    }
+
     fn refilter(&mut self) {
         self.filtered.clear();
         let q = self.query.trim().to_lowercase();
@@ -1351,7 +1484,23 @@ impl LauncherWidget {
             });
         }
 
-        if let Some(cmd_q) = q.strip_prefix('>') {
+        if let Some(rest) = q
+            .strip_prefix(">clip")
+            .or_else(|| q.strip_prefix("clip "))
+            .or_else(|| if q == "clip" { Some("") } else { None })
+        {
+            for item in Self::clipboard_entries(rest.trim()) {
+                self.filtered.push(SearchResult::App(item));
+            }
+        } else if let Some(rest) = q
+            .strip_prefix(">wall")
+            .or_else(|| q.strip_prefix("wall "))
+            .or_else(|| if q == "wall" { Some("") } else { None })
+        {
+            for item in Self::wallpaper_entries(rest.trim()) {
+                self.filtered.push(SearchResult::App(item));
+            }
+        } else if let Some(cmd_q) = q.strip_prefix('>') {
             let cq = cmd_q.trim();
             for act in Self::system_actions() {
                 if cq.is_empty() || act.name.to_lowercase().contains(cq) {
@@ -1412,9 +1561,16 @@ impl LauncherWidget {
     }
 
     fn search_pills(&self, l: &LauncherLayout) -> SearchPills {
-        let is_actions_mode = self.query.trim().starts_with('>');
+        let q = self.query.trim().to_lowercase();
+        let is_clip = q.starts_with(">clip") || q == "clip" || q.starts_with("clip ");
+        let is_wall = q.starts_with(">wall") || q == "wall" || q.starts_with("wall ");
+        let is_actions_mode = q.starts_with('>');
         let is_calc_mode = Self::eval_math(&self.query).is_some();
-        let mode_label = if is_actions_mode {
+        let mode_label = if is_clip {
+            "Clip"
+        } else if is_wall {
+            "Wall"
+        } else if is_actions_mode {
             "Actions"
         } else if is_calc_mode {
             "Math"

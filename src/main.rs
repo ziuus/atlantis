@@ -483,6 +483,9 @@ impl PointerHandler for ShellApp {
                     ControlAction::OpenPowerMenu => {
                         self.power_menu.open();
                     }
+                    ControlAction::OpenClipboard => {
+                        self.launcher.open_with_query(">clip ");
+                    }
                     ControlAction::ToggleDnd | ControlAction::None => {}
                 }
             } else if sid == self.power_menu.surface_id() {
@@ -1996,6 +1999,20 @@ fn main() {
             app.island.pending_toggle_power = false;
             app.power_menu.toggle();
             app.power_menu.draw();
+        }
+        if app.island.pending_toggle_clipboard {
+            app.island.pending_toggle_clipboard = false;
+            app.launcher.open_with_query(">clip ");
+        }
+        if app.island.pending_toggle_wallpaper {
+            app.island.pending_toggle_wallpaper = false;
+            app.launcher.open_with_query(">wall ");
+        }
+        if app.island.pending_toggle_record {
+            app.island.pending_toggle_record = false;
+            app.control_center.controls.toggle_recording();
+            app.control_center.overlay_dirty = true;
+            app.control_center.needs_redraw = true;
         }
         if toggle_clock {
             app.clock.toggle_expand();
