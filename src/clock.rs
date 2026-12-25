@@ -1711,7 +1711,7 @@ impl ClockWidget {
                 .rim_boost(1.0 + speed * 0.4)
                 .style_mode(eff_style)
                 .tint(0.0, 0.0, 1.0, is_light_f32)
-                .element_type(29.0)
+                .element_type(27.0)
                 .pointer_pos(
                     if self.hover_effects && self.is_hovered {
                         self.cursor_pos[0]

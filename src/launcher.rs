@@ -1881,8 +1881,8 @@ impl LauncherWidget {
 
     fn open_motion(&self) -> (f32, f32) {
         let t = self.open_spring.value.clamp(0.0, 1.0);
-        // The spring already eases the position. Let it drive the slide directly.
-        (t, (1.0 - t) * 20.0)
+        let smooth = t * t * (3.0 - 2.0 * t);
+        (smooth, (1.0 - smooth) * 16.0)
     }
 
     fn static_state_key(&self) -> u64 {

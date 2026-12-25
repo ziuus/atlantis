@@ -726,7 +726,7 @@ impl PowerMenuWidget {
                 .fresnel(0.65)
                 .rim_boost(1.15)
                 .style_mode(self.style_mode)
-                .element_type(29.0)
+                .element_type(27.0)
                 .deformation(0.0)
                 .pointer_pos(px, py);
             let _ = renderer.render(&[card]);

@@ -2440,8 +2440,9 @@ fn main() {
         let osd_active = app.osd.update_physics(dt);
         let dock_active = app.dock.update_physics(dt);
         let launcher_active = app.launcher.update_physics(dt);
-        if app.center_hero.hidden_by_launcher != app.launcher.is_open {
-            app.center_hero.hidden_by_launcher = app.launcher.is_open;
+        let hide_hero = app.launcher.is_open || app.launcher.open_spring.value > 0.08;
+        if app.center_hero.hidden_by_launcher != hide_hero {
+            app.center_hero.hidden_by_launcher = hide_hero;
             app.center_hero.needs_redraw = true;
         }
         let ripple_active = app.ripple.update_physics();
