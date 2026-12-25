@@ -1564,15 +1564,14 @@ impl IslandWidget {
                     }
 
                     let in_cc_slider = self.mode == IslandMode::ControlCenter
-                        && self.press_pos[1] >= self.current_y + 76.0
-                        && self.press_pos[1] <= self.current_y + 138.0;
+                        && self.press_pos[1] >= self.current_y + 84.0
+                        && self.press_pos[1] <= self.current_y + 166.0;
                     if in_cc_slider {
                         let island_cx = (self.width as f32) * 0.5;
-                        let slider_left = island_cx - self.current_w * 0.5 + 54.0;
-                        let slider_right = island_cx + self.current_w * 0.5 - 66.0;
-                        let slider_w = (slider_right - slider_left).max(80.0);
+                        let slider_left = island_cx - 212.0;
+                        let slider_w = 424.0f32;
                         let ratio = ((lx - slider_left) / slider_w).clamp(0.0, 1.0);
-                        if (self.press_pos[1] - (self.current_y + 92.0)).abs() <= 14.0 {
+                        if (self.press_pos[1] - (self.current_y + 103.0)).abs() <= 19.0 {
                             let pct = (ratio * 100.0).round() as u32;
                             if pct != self.sys_stats.vol_pct {
                                 let arg = format!("{}%", pct);
@@ -1583,7 +1582,7 @@ impl IslandWidget {
                                 self.sys_stats.last_poll = Instant::now();
                                 self.needs_redraw = true;
                             }
-                        } else if (self.press_pos[1] - (self.current_y + 122.0)).abs() <= 14.0 {
+                        } else if (self.press_pos[1] - (self.current_y + 145.0)).abs() <= 19.0 {
                             let pct = (ratio * 100.0).round().max(5.0) as u32;
                             if pct != self.sys_stats.brightness_pct {
                                 let arg = format!("{}%", pct);
@@ -1750,12 +1749,16 @@ impl IslandWidget {
                         } else {
                             (vertical.absolute as f32) / 90.0
                         };
+                        let base_h = if self.mode == IslandMode::ControlCenter {
+                            Tokens::ISLAND_EXPANDED_H + 16.0
+                        } else {
+                            Tokens::ISLAND_EXPANDED_H
+                        };
                         if (step > 0.0 && self.control_expand_t < 1.0)
                             || (step < 0.0 && self.control_expand_t > 0.0)
                         {
                             self.control_expand_t = (self.control_expand_t + step).clamp(0.0, 1.0);
-                            self.target_h =
-                                Tokens::ISLAND_EXPANDED_H + extra_h * self.control_expand_t;
+                            self.target_h = base_h + extra_h * self.control_expand_t;
                             self.animating = true;
                             self.needs_redraw = true;
                             self.needs_input_region_update = true;
@@ -1875,7 +1878,7 @@ impl IslandWidget {
                 self.target_w = Tokens::ISLAND_EXPANDED_W;
                 self.target_h = match new_mode {
                     IslandMode::ControlCenter => {
-                        Tokens::ISLAND_EXPANDED_H + 84.0 * self.control_expand_t
+                        Tokens::ISLAND_EXPANDED_H + 16.0 + 84.0 * self.control_expand_t
                     }
                     IslandMode::Notifications => {
                         Tokens::ISLAND_EXPANDED_H + 90.0 * self.control_expand_t
@@ -3644,16 +3647,54 @@ impl IslandWidget {
                     return;
                 }
                 if let Some(active_idx) = Self::page_index(self.mode) {
-                    Self::draw_page_dots(
-                        buf,
-                        self.width,
-                        self.height,
-                        island_cx,
-                        island_top,
-                        island_w,
-                        is_light,
-                        active_idx,
-                    );
+                    if self.mode == IslandMode::ControlCenter {
+                        let dot_start_x = island_cx + 212.0 - 62.0;
+                        let dot_y = island_top + 11.0;
+                        for i in 0..6 {
+                            let dx = dot_start_x + (i as f32) * 11.0;
+                            let (half_r, col) = if i == active_idx {
+                                (
+                                    3.0f32,
+                                    if is_light {
+                                        [12, 16, 24, 255]
+                                    } else {
+                                        [255, 255, 255, 255]
+                                    },
+                                )
+                            } else {
+                                (
+                                    2.0f32,
+                                    if is_light {
+                                        [140, 150, 165, 180]
+                                    } else {
+                                        [255, 255, 255, 95]
+                                    },
+                                )
+                            };
+                            UIFont::draw_rounded_rect_fill(
+                                buf,
+                                self.width,
+                                self.height,
+                                dx,
+                                dot_y,
+                                half_r,
+                                half_r,
+                                half_r,
+                                col,
+                            );
+                        }
+                    } else {
+                        Self::draw_page_dots(
+                            buf,
+                            self.width,
+                            self.height,
+                            island_cx,
+                            island_top,
+                            island_w,
+                            is_light,
+                            active_idx,
+                        );
+                    }
                 }
 
                 if let Some(from_mode) = self.transition_from_mode {
@@ -4612,44 +4653,127 @@ impl IslandWidget {
                 }
             }
             IslandMode::ControlCenter => {
-                self.font.draw_text(
-                    buf,
-                    self.width,
-                    self.height,
-                    "CONTROL",
-                    cx - island_w * 0.5 + 28.0,
-                    island_top + 24.0,
-                    14.0,
-                    col_ink,
-                    FontWeight::SemiBold,
-                );
-
+                // macOS 26 floating modular Control Center:
+                // Drawn directly over individual refracting GlassSurface lenses (no wireframe wrapper box).
+                let left = cx - 212.0;
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
                 let cur_ly = self.cursor_pos[1] * (self.height as f32);
+                let cc_accent = [58, 163, 255, 255];
+                let row1_cy = island_top + 50.0;
+                let dim_sub = if is_light {
+                    [28, 36, 52, 190]
+                } else {
+                    [225, 232, 242, 190]
+                };
 
-                let toggles = [
+                // Two capsule tiles (Wi-Fi, Bluetooth) with circular status badge + primary/subtitle text
+                let wide_tiles = [
                     (
+                        left,
+                        145.0f32,
                         "Wi-Fi",
+                        if self.sys_stats.wifi_enabled {
+                            "On"
+                        } else {
+                            "Off"
+                        },
                         self.sys_stats.wifi_enabled,
                         glass_core::font::icons::ICON_WIFI,
                     ),
                     (
-                        "BT",
+                        left + 155.0,
+                        145.0f32,
+                        "Bluetooth",
+                        if self.sys_stats.bt_enabled {
+                            "On"
+                        } else {
+                            "Off"
+                        },
                         self.sys_stats.bt_enabled,
                         glass_core::font::icons::ICON_BLUETOOTH,
                     ),
+                ];
+                for (tx, tw, title, sub, is_on, icon) in wide_tiles {
+                    let badge_cx = tx + 26.0;
+                    let badge_r = 17.0f32;
+                    let hovered = self.is_hovered
+                        && cur_lx >= tx
+                        && cur_lx <= tx + tw
+                        && (cur_ly - row1_cy).abs() <= 26.0;
+                    let badge_bg = if is_on {
+                        cc_accent
+                    } else if hovered {
+                        if is_light {
+                            [0, 0, 0, 42]
+                        } else {
+                            [255, 255, 255, 48]
+                        }
+                    } else if is_light {
+                        [0, 0, 0, 24]
+                    } else {
+                        [255, 255, 255, 30]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        badge_cx,
+                        row1_cy,
+                        badge_r,
+                        badge_r,
+                        badge_r,
+                        badge_bg,
+                    );
+                    let icon_col = if is_on { [255, 255, 255, 255] } else { col_ink };
+                    glass_core::font::icons::draw_vector_icon(
+                        buf,
+                        self.width,
+                        self.height,
+                        badge_cx,
+                        row1_cy,
+                        15.0,
+                        1.7,
+                        icon_col,
+                        icon,
+                    );
+                    self.font.draw_text_centered_y(
+                        buf,
+                        self.width,
+                        self.height,
+                        title,
+                        tx + 51.0,
+                        row1_cy - 7.5,
+                        13.5,
+                        col_ink,
+                        col_shadow,
+                        FontWeight::SemiBold,
+                    );
+                    self.font.draw_text_centered_y(
+                        buf,
+                        self.width,
+                        self.height,
+                        sub,
+                        tx + 51.0,
+                        row1_cy + 8.5,
+                        11.8,
+                        dim_sub,
+                        col_shadow,
+                        FontWeight::Medium,
+                    );
+                }
+
+                // Two circular toggle lenses (Ambient Audio, Sound Mute)
+                let circ_tiles = [
                     (
-                        "Audio",
+                        left + 310.0 + 26.0,
                         self.wp_music_enabled,
+                        false,
                         glass_core::font::icons::ICON_MUSIC,
                     ),
                     (
-                        if self.sys_stats.vol_muted {
-                            "Muted"
-                        } else {
-                            "Sound"
-                        },
+                        left + 372.0 + 26.0,
                         !self.sys_stats.vol_muted,
+                        self.sys_stats.vol_muted,
                         if self.sys_stats.vol_muted {
                             glass_core::font::icons::ICON_VOLUME_OFF
                         } else {
@@ -4657,99 +4781,91 @@ impl IslandWidget {
                         },
                     ),
                 ];
-                let tog_w = (island_w - 56.0) / 4.0;
-                let tog_start_x = cx - island_w * 0.5 + 28.0 + tog_w * 0.5;
-                let tog_y = island_top + 56.0;
-
-                for (idx, (label, is_on, icon)) in toggles.iter().enumerate() {
-                    let tx = tog_start_x + (idx as f32) * tog_w;
-                    let half_w = (tog_w - 8.0) * 0.5;
+                for (ccx, is_on, is_alert, icon) in circ_tiles {
                     let hovered = self.is_hovered
-                        && (cur_lx - tx).abs() <= half_w
-                        && (cur_ly - tog_y).abs() <= 13.0;
-                    let bg = if *is_on {
-                        if is_light {
-                            [0, 0, 0, if hovered { 26 } else { 16 }]
-                        } else {
-                            [255, 255, 255, if hovered { 34 } else { 22 }]
-                        }
+                        && ((cur_lx - ccx).powi(2) + (cur_ly - row1_cy).powi(2)).sqrt() <= 26.0;
+                    if is_alert {
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            ccx,
+                            row1_cy,
+                            24.0,
+                            24.0,
+                            24.0,
+                            [255, 69, 58, 240],
+                        );
+                    } else if is_on {
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            ccx,
+                            row1_cy,
+                            24.0,
+                            24.0,
+                            24.0,
+                            if is_light {
+                                [20, 26, 38, 235]
+                            } else {
+                                [248, 250, 255, 238]
+                            },
+                        );
                     } else if hovered {
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            ccx,
+                            row1_cy,
+                            24.0,
+                            24.0,
+                            24.0,
+                            if is_light {
+                                [0, 0, 0, 26]
+                            } else {
+                                [255, 255, 255, 32]
+                            },
+                        );
+                    }
+                    let icon_col = if is_alert {
+                        [255, 255, 255, 255]
+                    } else if is_on {
                         if is_light {
-                            Tokens::INNER_TILE_BG_HOVER_LIGHT
+                            [250, 252, 255, 255]
                         } else {
-                            Tokens::INNER_TILE_BG_HOVER_DARK
+                            [18, 24, 34, 255]
                         }
-                    } else if is_light {
-                        [0, 0, 0, 6]
                     } else {
-                        [255, 255, 255, 8]
-                    };
-                    UIFont::draw_glass_pill(
-                        buf,
-                        self.width,
-                        self.height,
-                        tx,
-                        tog_y,
-                        half_w,
-                        13.0,
-                        13.0,
-                        bg,
-                        is_light,
-                        *is_on || hovered,
-                    );
-                    let txt_col = if *is_on {
                         col_ink
-                    } else if self.pure_bw {
-                        col_dim
-                    } else if is_light {
-                        [18, 24, 34, 195]
-                    } else {
-                        [240, 245, 255, 215]
                     };
-                    let icon_sz = 13.5f32;
-                    let gap = 5.0f32;
-                    let lbl_w = self.font.measure_text(label, 13.8, FontWeight::SemiBold);
-                    let total_w = icon_sz + gap + lbl_w;
-                    let icon_cx = tx - total_w * 0.5 + icon_sz * 0.5;
                     glass_core::font::icons::draw_vector_icon(
                         buf,
                         self.width,
                         self.height,
-                        icon_cx,
-                        tog_y,
-                        icon_sz,
-                        1.5,
-                        txt_col,
+                        ccx,
+                        row1_cy,
+                        18.5,
+                        1.7,
+                        icon_col,
                         icon,
-                    );
-                    self.font.draw_text_centered_y(
-                        buf,
-                        self.width,
-                        self.height,
-                        label,
-                        tx - total_w * 0.5 + icon_sz + gap,
-                        tog_y,
-                        13.8,
-                        txt_col,
-                        col_shadow,
-                        FontWeight::SemiBold,
                     );
                 }
 
-                let slider_left = cx - island_w * 0.5 + 54.0;
-                let slider_right = cx + island_w * 0.5 - 66.0;
-                let slider_w = (slider_right - slider_left).max(80.0);
-                let slider_cx = (slider_left + slider_right) * 0.5;
-
+                // Chunky macOS 26 capsule sliders (Sound + Display) with luminous filled track
+                let slider_w = 424.0f32;
+                let slider_h = 34.0f32;
+                let slider_r = 17.0f32;
                 let sliders = [
                     (
-                        island_top + 92.0,
+                        island_top + 103.0,
                         self.sys_stats.vol_pct as f32 / 100.0,
                         format!("{}%", self.sys_stats.vol_pct),
                         true,
                     ),
                     (
-                        island_top + 122.0,
+                        island_top + 145.0,
                         self.sys_stats.brightness_pct as f32 / 100.0,
                         format!("{}%", self.sys_stats.brightness_pct),
                         false,
@@ -4757,7 +4873,31 @@ impl IslandWidget {
                 ];
 
                 for (sy, ratio, pct_str, is_vol) in sliders {
-                    let icon_x = cx - island_w * 0.5 + 34.0;
+                    let clamped = ratio.clamp(0.0, 1.0);
+                    let fill_w = (slider_w * clamped).max(slider_h);
+                    let fill_cx = left + fill_w * 0.5;
+                    let fill_col = if is_light {
+                        [22, 28, 40, 224]
+                    } else {
+                        [248, 250, 255, 232]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        fill_cx,
+                        sy,
+                        fill_w * 0.5,
+                        slider_h * 0.5,
+                        slider_r,
+                        fill_col,
+                    );
+                    let icon_col = if is_light {
+                        [248, 250, 255, 255]
+                    } else {
+                        [20, 26, 38, 245]
+                    };
+                    let icon_x = left + 19.0;
                     if is_vol {
                         Self::draw_speaker_icon(
                             buf,
@@ -4765,7 +4905,7 @@ impl IslandWidget {
                             self.height,
                             icon_x,
                             sy,
-                            col_ink,
+                            icon_col,
                             !self.sys_stats.vol_muted && self.sys_stats.vol_pct > 0,
                         );
                     } else {
@@ -4775,77 +4915,28 @@ impl IslandWidget {
                             self.height,
                             icon_x,
                             sy,
-                            col_ink,
+                            icon_col,
                         );
                     }
-
-                    let track_bg = if is_light {
-                        [0, 0, 0, 28]
-                    } else {
-                        [255, 255, 255, 34]
-                    };
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        slider_cx,
-                        sy,
-                        slider_w * 0.5,
-                        2.0,
-                        2.0,
-                        track_bg,
-                    );
-
-                    let clamped = ratio.clamp(0.0, 1.0);
-                    let fill_w = (slider_w * clamped).max(4.0);
-                    let fill_cx = slider_left + fill_w * 0.5;
-                    let fill_col = if is_light {
-                        [24, 30, 42, 220]
-                    } else {
-                        [255, 255, 255, 225]
-                    };
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        fill_cx,
-                        sy,
-                        fill_w * 0.5,
-                        2.0,
-                        2.0,
-                        fill_col,
-                    );
-                    let knob_x = slider_left + slider_w * clamped;
-                    UIFont::draw_glass_pill(
-                        buf,
-                        self.width,
-                        self.height,
-                        knob_x,
-                        sy,
-                        5.8,
-                        5.8,
-                        5.8,
-                        fill_col,
-                        is_light,
-                        true,
-                    );
-
+                    let pct_w = self.font.measure_text(&pct_str, 12.5, FontWeight::SemiBold);
+                    let pct_col = if clamped > 0.86 { icon_col } else { col_ink };
                     self.font.draw_text_centered_y(
                         buf,
                         self.width,
                         self.height,
                         &pct_str,
-                        slider_right + 14.0,
+                        left + slider_w - pct_w - 14.0,
                         sy,
-                        13.5,
-                        col_dim,
+                        12.5,
+                        pct_col,
                         col_shadow,
                         FontWeight::SemiBold,
                     );
                 }
 
+                // Scroll-expanded drawer pills (rendered cleanly over their own floating GlassSurfaces)
                 let drawer_t =
-                    ((self.current_h - Tokens::ISLAND_EXPANDED_H) / 84.0).clamp(0.0, 1.0);
+                    ((self.current_h - (Tokens::ISLAND_EXPANDED_H + 16.0)) / 84.0).clamp(0.0, 1.0);
                 if drawer_t > 0.15 {
                     let row_alpha = ((drawer_t - 0.15) / 0.85).clamp(0.0, 1.0);
                     let pill_ink = [
@@ -4854,9 +4945,7 @@ impl IslandWidget {
                         col_ink[2],
                         (col_ink[3] as f32 * row_alpha) as u8,
                     ];
-
-                    // Drawer row 1: FX, Splash, Eco/Full, DND/Alert, BG: Glass/Solid
-                    let r1_y = island_top + 132.0 + 24.0 * drawer_t;
+                    let r1_y = island_top + 162.0 + 27.0 * drawer_t;
                     let r1_items = [
                         (
                             if self.hover_effects { "FX" } else { "Still" },
@@ -4880,45 +4969,23 @@ impl IslandWidget {
                             self.app_backdrop_solid,
                         ),
                     ];
-                    let r1_w = (island_w - 56.0) / 5.0;
-                    let r1_start_x = cx - island_w * 0.5 + 28.0 + r1_w * 0.5;
+                    let r1_gap = 6.0f32;
+                    let r1_pw = (slider_w - r1_gap * 4.0) / 5.0;
                     for (idx, (lbl, active)) in r1_items.iter().enumerate() {
-                        let px_c = r1_start_x + (idx as f32) * r1_w;
-                        let hw = (r1_w - 6.0) * 0.5;
-                        let hovered = self.is_hovered
-                            && (cur_lx - px_c).abs() <= hw
-                            && (cur_ly - r1_y).abs() <= 12.0;
-                        let bg = if *active {
-                            [
-                                64,
-                                156,
-                                255,
-                                ((if hovered { 54.0 } else { 36.0 }) * row_alpha) as u8,
-                            ]
-                        } else if hovered {
-                            if is_light {
-                                [0, 0, 0, (24.0 * row_alpha) as u8]
-                            } else {
-                                [255, 255, 255, (28.0 * row_alpha) as u8]
-                            }
-                        } else if is_light {
-                            [0, 0, 0, (6.0 * row_alpha) as u8]
-                        } else {
-                            [255, 255, 255, (8.0 * row_alpha) as u8]
-                        };
-                        UIFont::draw_glass_pill(
-                            buf,
-                            self.width,
-                            self.height,
-                            px_c,
-                            r1_y,
-                            hw,
-                            12.0,
-                            12.0,
-                            bg,
-                            is_light,
-                            *active || hovered,
-                        );
+                        let px_c = left + r1_pw * 0.5 + idx as f32 * (r1_pw + r1_gap);
+                        if *active {
+                            UIFont::draw_rounded_rect_fill(
+                                buf,
+                                self.width,
+                                self.height,
+                                px_c,
+                                r1_y,
+                                r1_pw * 0.5,
+                                15.0,
+                                15.0,
+                                [58, 163, 255, (72.0 * row_alpha) as u8],
+                            );
+                        }
                         self.font.draw_text_centered(
                             buf,
                             self.width,
@@ -4926,15 +4993,14 @@ impl IslandWidget {
                             lbl,
                             px_c,
                             r1_y,
-                            13.0,
+                            12.0,
                             pill_ink,
                             col_shadow,
-                            FontWeight::Medium,
+                            FontWeight::SemiBold,
                         );
                     }
 
-                    // Drawer row 2: Style, Theme, Hide, Edge
-                    let row_y = island_top + 132.0 + 58.0 * drawer_t;
+                    let row_y = island_top + 162.0 + 65.0 * drawer_t;
                     let style_lbl = if self.style_mode >= 1.5 {
                         "Liquid"
                     } else if self.style_mode >= 0.5 {
@@ -4958,38 +5024,10 @@ impl IslandWidget {
                         IslandDockMode::AttachedCurved => "Notch",
                     };
                     let extra_pills = [style_lbl, theme_lbl, hide_lbl, edge_lbl];
-                    let ep_w = (island_w - 56.0) / 4.0;
-                    let ep_start_x = cx - island_w * 0.5 + 28.0 + ep_w * 0.5;
+                    let r2_gap = 8.0f32;
+                    let r2_pw = (slider_w - r2_gap * 3.0) / 4.0;
                     for (idx, lbl) in extra_pills.iter().enumerate() {
-                        let ex = ep_start_x + (idx as f32) * ep_w;
-                        let hw = (ep_w - 8.0) * 0.5;
-                        let hovered = self.is_hovered
-                            && (cur_lx - ex).abs() <= hw
-                            && (cur_ly - row_y).abs() <= 13.0;
-                        let bg = if hovered {
-                            if is_light {
-                                [0, 0, 0, (24.0 * row_alpha) as u8]
-                            } else {
-                                [255, 255, 255, (28.0 * row_alpha) as u8]
-                            }
-                        } else if is_light {
-                            [0, 0, 0, (6.0 * row_alpha) as u8]
-                        } else {
-                            [255, 255, 255, (8.0 * row_alpha) as u8]
-                        };
-                        UIFont::draw_glass_pill(
-                            buf,
-                            self.width,
-                            self.height,
-                            ex,
-                            row_y,
-                            hw,
-                            13.0,
-                            13.0,
-                            bg,
-                            is_light,
-                            hovered,
-                        );
+                        let ex = left + r2_pw * 0.5 + idx as f32 * (r2_pw + r2_gap);
                         self.font.draw_text_centered(
                             buf,
                             self.width,
@@ -4997,10 +5035,10 @@ impl IslandWidget {
                             lbl,
                             ex,
                             row_y,
-                            13.5,
+                            12.5,
                             pill_ink,
                             col_shadow,
-                            FontWeight::Medium,
+                            FontWeight::SemiBold,
                         );
                     }
                 }
@@ -5627,10 +5665,18 @@ impl IslandWidget {
         }
         match self.mode {
             IslandMode::ControlCenter => {
-                if (ly - (top + 56.0)).abs() <= 16.0 {
-                    let tog_w = (self.current_w - 52.0) / 4.0;
-                    let idx = ((lx - (left + 26.0)) / tog_w).floor() as i32;
-                    200 + idx.clamp(0, 3)
+                let left = cx - 212.0;
+                if (ly - (top + 50.0)).abs() <= 28.0 {
+                    let idx = if lx < left + 150.0 {
+                        0
+                    } else if lx < left + 305.0 {
+                        1
+                    } else if lx < left + 367.0 {
+                        2
+                    } else {
+                        3
+                    };
+                    200 + idx
                 } else {
                     210
                 }
@@ -5784,6 +5830,86 @@ impl IslandWidget {
             let dynamic_dispersion = 0.12 + motion_speed * 0.08;
             let dynamic_rim = 1.0 + motion_speed * 0.55;
 
+            let ptr = if self.hover_effects && self.is_hovered {
+                self.cursor_pos
+            } else {
+                [-10.0, -10.0]
+            };
+
+            if self.mode == IslandMode::ControlCenter
+                && self.transition_from_mode.is_none()
+                && smooth_t > 0.30
+            {
+                let sw = self.width as f32;
+                let sh = self.height as f32;
+                let left = sw * 0.5 - 212.0;
+                let top = self.current_y;
+                let a = self.current_alpha * ((smooth_t - 0.30) / 0.70).clamp(0.0, 1.0);
+                let lens = |x: f32, y: f32, w: f32, h: f32, r: f32, alpha: f32| {
+                    GlassSurface::new()
+                        .material(Material::LiquidGlass)
+                        .shape(Shape::RoundedRectangle { radius: r })
+                        .bounds(x / sw, y / sh, w / sw, h / sh)
+                        .curvature(r.min(18.0))
+                        .bevel(12.0 + motion_speed * 4.0)
+                        .refraction(16.0 + motion_speed * 10.0)
+                        .dispersion(dynamic_dispersion)
+                        .blur(self.blur_radius)
+                        .specular(dynamic_specular)
+                        .fresnel(0.65)
+                        .rim_boost(dynamic_rim)
+                        .style_mode(eff_style)
+                        .tint(0.0, 0.0, alpha, is_light)
+                        .element_type(24.0)
+                        .deformation(0.0)
+                        .pointer_pos(ptr[0], ptr[1])
+                };
+                let mut surfaces = vec![
+                    // Row 1: Wi-Fi capsule, Bluetooth capsule, Ambient Audio circle, Mute circle
+                    lens(left, top + 24.0, 145.0, 52.0, 26.0, a),
+                    lens(left + 155.0, top + 24.0, 145.0, 52.0, 26.0, a),
+                    lens(left + 310.0, top + 24.0, 52.0, 52.0, 26.0, a),
+                    lens(left + 372.0, top + 24.0, 52.0, 52.0, 26.0, a),
+                    // Row 2 & 3: Chunky capsule sliders (Sound, Display)
+                    lens(left, top + 86.0, 424.0, 34.0, 17.0, a),
+                    lens(left, top + 128.0, 424.0, 34.0, 17.0, a),
+                ];
+                // Scroll-expanded drawer pills
+                let drawer_t =
+                    ((self.current_h - (Tokens::ISLAND_EXPANDED_H + 16.0)) / 84.0).clamp(0.0, 1.0);
+                if drawer_t > 0.15 {
+                    let row_a = a * ((drawer_t - 0.15) / 0.85).clamp(0.0, 1.0);
+                    let r1_top = top + 162.0 + 27.0 * drawer_t - 15.0;
+                    let r1_gap = 6.0f32;
+                    let r1_pw = (424.0 - r1_gap * 4.0) / 5.0;
+                    for idx in 0..5 {
+                        surfaces.push(lens(
+                            left + idx as f32 * (r1_pw + r1_gap),
+                            r1_top,
+                            r1_pw,
+                            30.0,
+                            15.0,
+                            row_a,
+                        ));
+                    }
+                    let r2_top = top + 162.0 + 65.0 * drawer_t - 15.0;
+                    let r2_gap = 8.0f32;
+                    let r2_pw = (424.0 - r2_gap * 3.0) / 4.0;
+                    for idx in 0..4 {
+                        surfaces.push(lens(
+                            left + idx as f32 * (r2_pw + r2_gap),
+                            r2_top,
+                            r2_pw,
+                            30.0,
+                            15.0,
+                            row_a,
+                        ));
+                    }
+                }
+                let _ = renderer.render(&surfaces);
+                return self.animating;
+            }
+
             let island = GlassSurface::new()
                 .material(Material::LiquidGlass)
                 .shape(island_shape)
@@ -5805,18 +5931,7 @@ impl IslandWidget {
                 )
                 .element_type(27.0)
                 .deformation(self.dock_mode.deformation())
-                .pointer_pos(
-                    if self.hover_effects && self.is_hovered {
-                        self.cursor_pos[0]
-                    } else {
-                        -10.0
-                    },
-                    if self.hover_effects && self.is_hovered {
-                        self.cursor_pos[1]
-                    } else {
-                        -10.0
-                    },
-                );
+                .pointer_pos(ptr[0], ptr[1]);
 
             let _ = renderer.render(&[island]);
             self.animating
@@ -5893,8 +6008,11 @@ impl IslandWidget {
         self.last_click_pos = [lx, ly];
 
         // Page dot clicks across all 6 expanded modes
-        let dot_start_x = island_cx + island_w * 0.5 - 86.0;
-        let dot_y = island_top + 22.0;
+        let (dot_start_x, dot_y) = if self.mode == IslandMode::ControlCenter {
+            (island_cx + 212.0 - 62.0, island_top + 11.0)
+        } else {
+            (island_cx + island_w * 0.5 - 86.0, island_top + 22.0)
+        };
         if ly >= dot_y - 12.0
             && ly <= dot_y + 12.0
             && lx >= dot_start_x - 8.0
@@ -6029,12 +6147,16 @@ impl IslandWidget {
                 self.set_mode(return_mode);
             }
             IslandMode::ControlCenter => {
-                if self.control_expand_t > 0.5 && (ly - (island_top + 156.0)).abs() <= 14.0 {
-                    let r1_w = (island_w - 56.0) / 5.0;
-                    let r1_start_x = island_cx - island_w * 0.5 + 28.0 + r1_w * 0.5;
+                let left = island_cx - 212.0;
+                let slider_w = 424.0f32;
+                let drawer_t =
+                    ((self.current_h - (Tokens::ISLAND_EXPANDED_H + 16.0)) / 84.0).clamp(0.0, 1.0);
+                if drawer_t > 0.5 && (ly - (island_top + 162.0 + 27.0 * drawer_t)).abs() <= 16.0 {
+                    let r1_gap = 6.0f32;
+                    let r1_pw = (slider_w - r1_gap * 4.0) / 5.0;
                     for idx in 0..5 {
-                        let px_c = r1_start_x + (idx as f32) * r1_w;
-                        if (lx - px_c).abs() <= r1_w * 0.5 {
+                        let px_c = left + r1_pw * 0.5 + idx as f32 * (r1_pw + r1_gap);
+                        if (lx - px_c).abs() <= r1_pw * 0.5 {
                             match idx {
                                 0 => {
                                     self.hover_effects = !self.hover_effects;
@@ -6061,12 +6183,12 @@ impl IslandWidget {
                         }
                     }
                 }
-                if self.control_expand_t > 0.5 && (ly - (island_top + 190.0)).abs() <= 15.0 {
-                    let ep_w = (island_w - 56.0) / 4.0;
-                    let ep_start_x = island_cx - island_w * 0.5 + 28.0 + ep_w * 0.5;
+                if drawer_t > 0.5 && (ly - (island_top + 162.0 + 65.0 * drawer_t)).abs() <= 16.0 {
+                    let r2_gap = 8.0f32;
+                    let r2_pw = (slider_w - r2_gap * 3.0) / 4.0;
                     for idx in 0..4 {
-                        let ex = ep_start_x + (idx as f32) * ep_w;
-                        if (lx - ex).abs() <= ep_w * 0.5 {
+                        let ex = left + r2_pw * 0.5 + idx as f32 * (r2_pw + r2_gap);
+                        if (lx - ex).abs() <= r2_pw * 0.5 {
                             match idx {
                                 0 => {
                                     self.style_mode = if self.style_mode >= 1.5 {
@@ -6095,77 +6217,77 @@ impl IslandWidget {
                         }
                     }
                 }
-                let tog_w = (island_w - 52.0) / 4.0;
-                let tog_start_x = island_cx - island_w * 0.5 + 26.0 + tog_w * 0.5;
-                let tog_y = island_top + 56.0;
-                if (ly - tog_y).abs() <= 15.0 {
-                    for idx in 0..4 {
-                        let tx = tog_start_x + (idx as f32) * tog_w;
-                        if (lx - tx).abs() <= (tog_w - 8.0) * 0.5 {
-                            match idx {
-                                0 => {
-                                    let target = if self.sys_stats.wifi_enabled {
-                                        "off"
-                                    } else {
-                                        "on"
-                                    };
-                                    let _ = Command::new("nmcli")
-                                        .args(["radio", "wifi", target])
+                if (ly - (island_top + 50.0)).abs() <= 28.0 {
+                    let hit = if lx >= left && lx <= left + 145.0 {
+                        Some(0)
+                    } else if lx >= left + 155.0 && lx <= left + 300.0 {
+                        Some(1)
+                    } else if lx >= left + 310.0 && lx <= left + 362.0 {
+                        Some(2)
+                    } else if lx >= left + 372.0 && lx <= left + 424.0 {
+                        Some(3)
+                    } else {
+                        None
+                    };
+                    if let Some(idx) = hit {
+                        match idx {
+                            0 => {
+                                let target = if self.sys_stats.wifi_enabled {
+                                    "off"
+                                } else {
+                                    "on"
+                                };
+                                let _ = Command::new("nmcli")
+                                    .args(["radio", "wifi", target])
+                                    .spawn();
+                                self.sys_stats.wifi_enabled = !self.sys_stats.wifi_enabled;
+                            }
+                            1 => {
+                                let target = if self.sys_stats.bt_enabled {
+                                    "off"
+                                } else {
+                                    "on"
+                                };
+                                let _ =
+                                    Command::new("bluetoothctl").args(["power", target]).spawn();
+                                self.sys_stats.bt_enabled = !self.sys_stats.bt_enabled;
+                            }
+                            2 => {
+                                self.wp_music_enabled = !self.wp_music_enabled;
+                                self.save_config();
+                                let _ = Command::new("pkill")
+                                    .args(["-f", "/tmp/atlantis_wp_music.sock"])
+                                    .status();
+                                if self.wp_music_enabled && !self.wp_music_path.is_empty() {
+                                    let vol_arg = format!("--volume={}", self.wp_volume.min(100));
+                                    let _ = Command::new("mpv")
+                                        .args([
+                                            "--no-video",
+                                            "--loop-playlist=inf",
+                                            "--really-quiet",
+                                            "--input-ipc-server=/tmp/atlantis_wp_music.sock",
+                                            &vol_arg,
+                                            &self.wp_music_path,
+                                        ])
                                         .spawn();
-                                    self.sys_stats.wifi_enabled = !self.sys_stats.wifi_enabled;
-                                }
-                                1 => {
-                                    let target = if self.sys_stats.bt_enabled {
-                                        "off"
-                                    } else {
-                                        "on"
-                                    };
-                                    let _ = Command::new("bluetoothctl")
-                                        .args(["power", target])
-                                        .spawn();
-                                    self.sys_stats.bt_enabled = !self.sys_stats.bt_enabled;
-                                }
-                                2 => {
-                                    self.wp_music_enabled = !self.wp_music_enabled;
-                                    self.save_config();
-                                    let _ = Command::new("pkill")
-                                        .args(["-f", "/tmp/atlantis_wp_music.sock"])
-                                        .status();
-                                    if self.wp_music_enabled && !self.wp_music_path.is_empty() {
-                                        let vol_arg =
-                                            format!("--volume={}", self.wp_volume.min(100));
-                                        let _ = Command::new("mpv")
-                                            .args([
-                                                "--no-video",
-                                                "--loop-playlist=inf",
-                                                "--really-quiet",
-                                                "--input-ipc-server=/tmp/atlantis_wp_music.sock",
-                                                &vol_arg,
-                                                &self.wp_music_path,
-                                            ])
-                                            .spawn();
-                                    }
-                                }
-                                _ => {
-                                    let _ = Command::new("wpctl")
-                                        .args(["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
-                                        .spawn();
-                                    self.sys_stats.vol_muted = !self.sys_stats.vol_muted;
                                 }
                             }
-                            self.sys_stats.last_poll = Instant::now();
-                            self.needs_redraw = true;
-                            return;
+                            _ => {
+                                let _ = Command::new("wpctl")
+                                    .args(["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+                                    .spawn();
+                                self.sys_stats.vol_muted = !self.sys_stats.vol_muted;
+                            }
                         }
+                        self.sys_stats.last_poll = Instant::now();
+                        self.needs_redraw = true;
+                        return;
                     }
                 }
 
-                let slider_left = island_cx - island_w * 0.5 + 54.0;
-                let slider_right = island_cx + island_w * 0.5 - 66.0;
-                let slider_w = (slider_right - slider_left).max(80.0);
-                if lx >= slider_left - 10.0 && lx <= slider_right + 10.0 {
-                    let ratio = ((lx - slider_left) / slider_w).clamp(0.0, 1.0);
-                    if (ly - (island_top + 92.0)).abs() <= 14.0 {
+                if lx >= left && lx <= left + slider_w {
+                    let ratio = ((lx - left) / slider_w).clamp(0.0, 1.0);
+                    if (ly - (island_top + 103.0)).abs() <= 19.0 {
                         let pct = (ratio * 100.0).round() as u32;
                         let arg = format!("{}%", pct);
                         let _ = Command::new("wpctl")
@@ -6173,7 +6295,7 @@ impl IslandWidget {
                             .spawn();
                         self.sys_stats.vol_pct = pct;
                         self.needs_redraw = true;
-                    } else if (ly - (island_top + 122.0)).abs() <= 14.0 {
+                    } else if (ly - (island_top + 145.0)).abs() <= 19.0 {
                         let pct = (ratio * 100.0).round().max(5.0) as u32;
                         let arg = format!("{}%", pct);
                         let _ = Command::new("brightnessctl").args(["set", &arg]).spawn();
