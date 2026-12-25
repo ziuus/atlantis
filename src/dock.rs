@@ -222,6 +222,7 @@ pub struct DockWidget {
 
     pub items: Vec<DockItem>,
     pub item_scales: Vec<f32>,
+    pub icon_cache: std::collections::HashMap<String, Option<Vec<u8>>>,
     pub last_client_poll: Instant,
     pub pressed_item: Option<usize>,
 
@@ -352,6 +353,7 @@ impl DockWidget {
 
             items: DockItem::defaults(),
             item_scales: vec![1.0; DockItem::defaults().len()],
+            icon_cache: std::collections::HashMap::new(),
             last_client_poll: Instant::now(),
             pressed_item: None,
 
@@ -366,15 +368,38 @@ impl DockWidget {
 
         widget.load_config();
         widget.check_window_overlap();
+        widget.warm_icons();
         if widget.is_compact {
             widget.size_spring.snap_to_target();
             let t = widget.size_spring.value.clamp(0.0, 1.0);
             let target_y = widget.dock_mode.expanded_y();
-            widget.current_w = widget.compact_w + (DOCK_EXPANDED_W - widget.compact_w) * t;
+            let exp_w = widget.active_expanded_w();
+            widget.current_w = widget.compact_w + (exp_w - widget.compact_w) * t;
             widget.current_h = widget.compact_h + (DOCK_EXPANDED_H - widget.compact_h) * t;
             widget.current_y = DOCK_COMPACT_Y + (target_y - DOCK_COMPACT_Y) * t;
+        } else {
+            widget.current_w = widget.active_expanded_w();
         }
         widget
+    }
+
+    /// Snug capsule width scaled to the pinned icon count so 5 icons don't float in an empty bar.
+    pub fn active_expanded_w(&self) -> f32 {
+        (self.items.len() as f32 * 64.0 + 36.0).clamp(180.0, DOCK_EXPANDED_W)
+    }
+
+    fn warm_icons(&mut self) {
+        const DOCK_ICON_SZ: u32 = 64;
+        for item in &self.items {
+            if self.icon_cache.contains_key(&item.icon) {
+                continue;
+            }
+            let decoded = crate::icons::decode_first_icon_rgba(
+                &[&item.icon, &item.class, &item.command],
+                DOCK_ICON_SZ,
+            );
+            self.icon_cache.insert(item.icon.clone(), decoded);
+        }
     }
 
     pub fn force_next_window_check(&mut self) {
@@ -387,7 +412,7 @@ impl DockWidget {
         }
         self.last_window_check = Instant::now();
 
-        let check_w = DOCK_EXPANDED_W as i32;
+        let check_w = self.active_expanded_w() as i32;
         let check_x = 960 - check_w / 2;
         let dock_top_mon = self.pos_y + (self.dock_mode.expanded_y() as i32);
         let check_y = (dock_top_mon - 12).min(1080 - 92);
@@ -720,7 +745,7 @@ impl DockWidget {
                 && py >= DOCK_COMPACT_Y
                 && py <= (self.height as f32)
         } else {
-            let half_w = DOCK_EXPANDED_W * 0.5;
+            let half_w = self.active_expanded_w() * 0.5;
             let top = self.dock_mode.expanded_y().max(0.0);
             let bottom = self.height as f32;
             px >= (cx - half_w) && px <= (cx + half_w) && py >= top && py <= bottom
@@ -750,7 +775,7 @@ impl DockWidget {
             let pill_y = DOCK_COMPACT_Y as i32;
             region.add(pill_x, pill_y, pill_w, pill_h);
         } else {
-            let card_w = DOCK_EXPANDED_W as i32;
+            let card_w = self.active_expanded_w() as i32;
             let exp_y = self.dock_mode.expanded_y() as i32;
             let card_h = (self.height as i32 - exp_y).max(10);
             let card_x = cx - card_w / 2;
@@ -866,10 +891,11 @@ impl DockWidget {
 
                 // Detect item click against target layout slots
                 let cx = (self.width as f32) * 0.5;
-                let dock_left = cx - DOCK_EXPANDED_W * 0.5;
+                let exp_w = self.active_expanded_w();
+                let dock_left = cx - exp_w * 0.5;
                 let item_count = self.items.len();
                 if item_count > 0 {
-                    let total_avail = DOCK_EXPANDED_W - 32.0;
+                    let total_avail = exp_w - 32.0;
                     let slot_w = total_avail / (item_count as f32);
                     let start_x = dock_left + 16.0 + slot_w * 0.5;
 
@@ -904,9 +930,10 @@ impl DockWidget {
                 if let Some(idx) = self.pressed_item.take() {
                     if idx < self.items.len() {
                         let cx = (self.width as f32) * 0.5;
-                        let dock_left = cx - DOCK_EXPANDED_W * 0.5;
+                        let exp_w = self.active_expanded_w();
+                        let dock_left = cx - exp_w * 0.5;
                         let item_count = self.items.len();
-                        let total_avail = DOCK_EXPANDED_W - 32.0;
+                        let total_avail = exp_w - 32.0;
                         let slot_w = total_avail / (item_count as f32);
                         let item_cx = dock_left + 16.0 + slot_w * 0.5 + (idx as f32) * slot_w;
                         let item_cy = self.dock_mode.expanded_y() + DOCK_EXPANDED_H * 0.5;
@@ -954,7 +981,8 @@ impl DockWidget {
             }
             let t = self.size_spring.value.clamp(0.0, 1.0);
             let target_y = self.dock_mode.expanded_y();
-            self.current_w = self.compact_w + (DOCK_EXPANDED_W - self.compact_w) * t;
+            let exp_w = self.active_expanded_w();
+            self.current_w = self.compact_w + (exp_w - self.compact_w) * t;
             self.current_h = self.compact_h + (DOCK_EXPANDED_H - self.compact_h) * t;
             self.current_y = DOCK_COMPACT_Y + (target_y - DOCK_COMPACT_Y) * t;
             if changed || !self.size_spring.is_at_rest() {
@@ -977,7 +1005,8 @@ impl DockWidget {
 
         let t = self.size_spring.value.clamp(0.0, 1.0);
         let target_y = self.dock_mode.expanded_y();
-        self.current_w = self.compact_w + (DOCK_EXPANDED_W - self.compact_w) * t;
+        let exp_w = self.active_expanded_w();
+        self.current_w = self.compact_w + (exp_w - self.compact_w) * t;
         self.current_h = self.compact_h + (DOCK_EXPANDED_H - self.compact_h) * t;
         self.current_y = DOCK_COMPACT_Y + (target_y - DOCK_COMPACT_Y) * t;
 
@@ -1145,35 +1174,72 @@ impl DockWidget {
             // highlight with the same spring that magnifies the icon.
             let hover = ((scale - 1.0) / 0.25).clamp(0.0, 1.0);
             let emphasis = hover.max(if item.is_focused { 0.35 } else { 0.0 });
-            if emphasis > 0.0 {
-                let fill = if item_is_light {
-                    [0, 0, 0, (22.0 * emphasis) as u8]
+            if let Some(Some(rgba)) = self.icon_cache.get(&item.icon) {
+                let draw_sz = 40.0 * scale;
+                let press_alpha = if self.pressed_item == Some(idx) {
+                    0.78
                 } else {
-                    [255, 255, 255, (34.0 * emphasis) as u8]
+                    1.0
                 };
-                UIFont::draw_rounded_rect_fill(
+                if emphasis > 0.0 {
+                    let fill = if item_is_light {
+                        [0, 0, 0, (18.0 * emphasis) as u8]
+                    } else {
+                        [255, 255, 255, (28.0 * emphasis) as u8]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        item_cx,
+                        item_cy,
+                        23.0 * scale,
+                        23.0 * scale,
+                        12.0 * scale,
+                        fill,
+                    );
+                }
+                crate::icons::blit_rgba_rounded_scaled(
+                    buf,
+                    (self.width, self.height),
+                    rgba,
+                    (64, 64),
+                    (item_cx, item_cy),
+                    draw_sz,
+                    draw_sz * 0.22,
+                    press_alpha,
+                );
+            } else {
+                if emphasis > 0.0 {
+                    let fill = if item_is_light {
+                        [0, 0, 0, (22.0 * emphasis) as u8]
+                    } else {
+                        [255, 255, 255, (34.0 * emphasis) as u8]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        item_cx,
+                        item_cy,
+                        18.0 * scale,
+                        18.0 * scale,
+                        12.0 * scale,
+                        fill,
+                    );
+                }
+
+                UIFont::draw_dock_icon_scaled(
                     buf,
                     self.width,
                     self.height,
                     item_cx,
                     item_cy,
-                    18.0 * scale,
-                    18.0 * scale,
-                    12.0 * scale,
-                    fill,
+                    scale * 1.15,
+                    icon_col,
+                    item.icon.as_str(),
                 );
             }
-
-            UIFont::draw_dock_icon_scaled(
-                buf,
-                self.width,
-                self.height,
-                item_cx,
-                item_cy,
-                scale * 1.15,
-                icon_col,
-                item.icon.as_str(),
-            );
 
             // Running status dot / pill
             let dot_y = dock_top + dock_h - 7.0;

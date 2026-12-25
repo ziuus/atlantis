@@ -492,13 +492,6 @@ impl CenterHeroClock {
             COL_DATE_BASE_LIGHT,
             COL_DATE_BASE_DARK,
         );
-        // On its capsule the date always sits on toned glass, so it takes light ink.
-        let (col_date, col_date_shadow, col_date_halo) = if self.show_time && !self.show_glass_card
-        {
-            (COL_DATE_BASE_DARK, [0; 4], None)
-        } else {
-            (col_date, col_date_shadow, col_date_halo)
-        };
         let (period, period_shadow, period_halo) = self.zone_text_styling(
             profile.map(|p| &p.numeral_zone),
             COL_AMPM_BASE_LIGHT,
@@ -802,31 +795,8 @@ impl CenterHeroClock {
 
                     let _ = renderer.render(&[hero_card, liquid_text]);
                 } else {
-                    let date = now.format("%a, %b %-d").to_string();
-                    let text_w = self.font.measure_text(&date, 30.0, FontWeight::SemiBold);
-                    let (w, h) = (self.width as f32, self.height as f32);
-                    let (pill_w, pill_h) = (text_w + 40.0, 46.0);
-                    let date_pill = GlassSurface::new()
-                        .material(Material::LiquidGlass)
-                        .shape(Shape::Capsule)
-                        .bounds(
-                            (w - pill_w) * 0.5 / w,
-                            (h * 0.5 - 66.0 - pill_h * 0.5) / h,
-                            pill_w / w,
-                            pill_h / h,
-                        )
-                        .curvature(14.0)
-                        .bevel(10.0)
-                        .refraction(12.0)
-                        .dispersion(0.10)
-                        .blur(14.0)
-                        .specular(0.9)
-                        .fresnel(0.5)
-                        .style_mode(2.0)
-                        .tint(0.0, 0.0, 1.0, 0.0)
-                        .element_type(24.0)
-                        .deformation(0.0);
-                    let _ = renderer.render(&[date_pill, liquid_text]);
+                    // Float date cleanly above the Tahoe-style frosted glass numerals (no box).
+                    let _ = renderer.render(&[liquid_text]);
                 }
             } else if self.show_glass_card {
                 let card_w = 980.0f32;

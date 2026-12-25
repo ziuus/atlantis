@@ -27,6 +27,7 @@ mod center_clock;
 mod clock;
 mod compositor;
 mod dock;
+mod icons;
 mod ipc;
 mod island;
 mod launcher;
