@@ -37,6 +37,7 @@ mod pacing;
 mod power_menu;
 mod right_cc;
 mod ripple;
+mod settings;
 mod theme;
 mod todo;
 use center_clock::CenterHeroClock;
@@ -48,6 +49,7 @@ use osd::{OsdKind, OsdWidget};
 use power_menu::PowerMenuWidget;
 use right_cc::{ControlAction, ControlCenterWidget};
 use ripple::RippleOverlay;
+use settings::{SettingsAction, SettingsWidget};
 use todo::TodoWidget;
 
 struct ShellApp {
@@ -77,6 +79,7 @@ struct ShellApp {
     todo: TodoWidget,
     control_center: ControlCenterWidget,
     power_menu: PowerMenuWidget,
+    settings: SettingsWidget,
     dock: DockWidget,
     center_hero: CenterHeroClock,
     launcher: LauncherWidget,
@@ -144,6 +147,8 @@ impl OutputHandler for ShellApp {
             self.todo.set_screen_geometry(w, h);
             self.dock.set_screen_geometry(w, h);
             self.control_center.set_screen_geometry(w, h);
+            self.power_menu.set_screen_geometry(w, h);
+            self.settings.set_screen_geometry(w, h);
             self.center_hero.set_screen_geometry(w, h);
             self.launcher.set_screen_geometry(w, h);
             self.ripple.set_screen_geometry(w, h);
@@ -172,6 +177,8 @@ impl OutputHandler for ShellApp {
             self.todo.set_screen_geometry(w, h);
             self.dock.set_screen_geometry(w, h);
             self.control_center.set_screen_geometry(w, h);
+            self.power_menu.set_screen_geometry(w, h);
+            self.settings.set_screen_geometry(w, h);
             self.center_hero.set_screen_geometry(w, h);
             self.launcher.set_screen_geometry(w, h);
             self.ripple.set_screen_geometry(w, h);
@@ -242,6 +249,14 @@ impl LayerShellHandler for ShellApp {
                     .apply_input_region(&self.compositor_state, _qh);
             }
             self.power_menu.draw();
+        } else if sid == self.settings.surface_id() {
+            self.settings.configure(configure);
+            if self.settings.renderer.is_none() {
+                self.settings.init_gpu(&self.gpu);
+                self.settings
+                    .apply_input_region(&self.compositor_state, _qh);
+            }
+            self.settings.draw();
         } else if sid == self.osd.surface_id() {
             self.osd.configure(configure);
             if self.osd.renderer.is_none() {
@@ -513,8 +528,11 @@ impl PointerHandler for ShellApp {
                         self.clock.needs_redraw = true;
                     }
                     HubAction::OpenPowerMenu => self.power_menu.open(),
+                    HubAction::OpenSettings => {
+                        self.sync_settings_panel();
+                        self.settings.open();
+                    }
                     HubAction::OpenLauncher => self.launcher.open(),
-                    HubAction::TriggerRipple(pos) => self.trigger_ripple(Some(pos)),
                     HubAction::None => {}
                 }
             } else if sid == self.island.surface_id() {
@@ -619,6 +637,11 @@ impl PointerHandler for ShellApp {
                 if self.power_menu.on_pointer_event(event) {
                     self.power_menu.needs_redraw = true;
                 }
+            } else if sid == self.settings.surface_id() {
+                if self.settings.on_pointer_event(event) {
+                    self.settings.needs_redraw = true;
+                }
+                self.handle_settings_action();
             } else if sid == self.dock.surface_id() {
                 if self.dock.on_pointer_event(event) {
                     self.dock.needs_redraw = true;
@@ -784,6 +807,11 @@ impl ShellApp {
                 self.island.needs_redraw = false;
                 return;
             }
+            if self.settings.dismiss_with_escape() {
+                self.settings.draw();
+                self.settings.needs_redraw = false;
+                return;
+            }
             if self.clock.dismiss_with_escape() {
                 self.clock.draw();
                 self.clock.needs_redraw = false;
@@ -803,6 +831,184 @@ impl ShellApp {
         if self.todo.on_keyboard_event(event, mods) {
             self.todo.draw();
             self.todo.needs_redraw = false;
+        }
+    }
+
+    fn sync_settings_panel(&mut self) {
+        self.settings.style_mode = self.island.style_mode;
+        self.settings.theme_mode = self.island.theme_mode;
+        self.settings.accent_color = self.island.accent_color;
+        self.settings.blur_radius = self.island.blur_radius;
+        self.settings.power_save = self.island.power_save;
+        self.settings.hover_effects = self.island.hover_effects;
+        self.settings.app_backdrop_solid = self.island.app_backdrop_solid;
+        self.settings.dock_icon_style = self.dock.icon_style;
+        self.settings.dock_mode = self.dock.dock_mode;
+        self.settings.edge_position = self.clock.edge_position;
+        self.settings.font_scale = glass_core::font::UIFont::global_scale();
+        self.settings.overlay_dirty = true;
+    }
+
+    fn persist_config_patch<F: FnOnce(&mut serde_json::Value)>(&self, f: F) {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let conf_path = format!("{}/.config/atlantis/config.json", home);
+        let mut val = std::fs::read_to_string(&conf_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
+        f(&mut val);
+        if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+            let _ = std::fs::write(&conf_path, pretty);
+        }
+    }
+
+    fn handle_settings_action(&mut self) {
+        match self.settings.take_action() {
+            SettingsAction::None => {}
+            SettingsAction::SetTheme(t) => {
+                self.clock.theme_mode = t;
+                self.osd.theme_mode = t;
+                self.island.theme_mode = t;
+                self.todo.theme_mode = t;
+                self.control_center.theme_mode = t;
+                self.power_menu.theme_mode = t;
+                self.settings.theme_mode = t;
+                self.dock.theme_mode = t;
+                self.launcher.theme_mode = t;
+                self.center_hero.theme_mode = t;
+                self.persist_config_patch(|v| {
+                    v["theme_mode"] = serde_json::json!(t);
+                });
+                self.clock.needs_redraw = true;
+                self.todo.needs_redraw = true;
+                self.control_center.needs_redraw = true;
+                self.dock.needs_redraw = true;
+                self.island.needs_redraw = true;
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::SetStyle(sm) => {
+                let s = sm as f32;
+                self.clock.style_mode = s;
+                self.osd.style_mode = s;
+                self.island.style_mode = s;
+                self.todo.style_mode = s;
+                self.control_center.style_mode = s;
+                self.power_menu.style_mode = s;
+                self.settings.style_mode = s;
+                self.dock.style_mode = s;
+                self.launcher.style_mode = s;
+                self.center_hero.style_mode = s;
+                self.persist_config_patch(|v| {
+                    v["style_mode"] = serde_json::json!(s);
+                });
+                self.clock.needs_redraw = true;
+                self.todo.needs_redraw = true;
+                self.control_center.needs_redraw = true;
+                self.dock.needs_redraw = true;
+                self.island.needs_redraw = true;
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::SetDockIcons(st) => {
+                self.dock.set_icon_style(st);
+                self.settings.dock_icon_style = st;
+                self.dock.needs_redraw = true;
+                self.settings.overlay_dirty = true;
+            }
+            SettingsAction::SetDockMode(m) => {
+                self.dock.dock_mode = m;
+                self.dock.save_config();
+                self.dock.overlay_dirty = true;
+                self.dock.needs_redraw = true;
+                self.settings.dock_mode = m;
+                self.settings.overlay_dirty = true;
+            }
+            SettingsAction::SetEdgePosition(pos) => {
+                self.clock.set_edge_position(pos);
+                self.todo.set_edge_position(pos);
+                self.settings.edge_position = pos;
+                self.persist_config_patch(|v| {
+                    for sec in ["clock", "todo"] {
+                        if let Some(o) = v.get_mut(sec).and_then(|s| s.as_object_mut()) {
+                            o.insert("edge_position".to_string(), serde_json::json!(pos.as_str()));
+                        }
+                    }
+                });
+                self.settings.overlay_dirty = true;
+            }
+            SettingsAction::ToggleEco => {
+                let ps = !self.island.power_save;
+                self.island.power_save = ps;
+                self.clock.power_save = ps;
+                self.osd.power_save = ps;
+                self.settings.power_save = ps;
+                self.persist_config_patch(|v| {
+                    v["power_save"] = serde_json::json!(ps);
+                });
+                self.island.overlay_dirty = true;
+                self.island.needs_redraw = true;
+                self.settings.overlay_dirty = true;
+            }
+            SettingsAction::ToggleHover => {
+                let he = !self.island.hover_effects;
+                self.island.hover_effects = he;
+                self.clock.hover_effects = he;
+                self.todo.hover_effects = he;
+                self.control_center.hover_effects = he;
+                self.power_menu.hover_effects = he;
+                self.settings.hover_effects = he;
+                self.dock.hover_effects = he;
+                self.launcher.hover_effects = he;
+                self.persist_config_patch(|v| {
+                    v["hover_effects"] = serde_json::json!(he);
+                });
+                self.settings.overlay_dirty = true;
+            }
+            SettingsAction::ToggleAppBackdrop => {
+                let ab = !self.island.app_backdrop_solid;
+                self.island.app_backdrop_solid = ab;
+                self.clock.app_backdrop_solid = ab;
+                self.todo.app_backdrop_solid = ab;
+                self.control_center.app_backdrop_solid = ab;
+                self.dock.app_backdrop_solid = ab;
+                self.launcher.app_backdrop_solid = ab;
+                self.settings.app_backdrop_solid = ab;
+                self.persist_config_patch(|v| {
+                    v["app_backdrop_solid"] = serde_json::json!(ab);
+                });
+                self.clock.needs_redraw = true;
+                self.todo.needs_redraw = true;
+                self.dock.needs_redraw = true;
+                self.island.needs_redraw = true;
+                self.settings.overlay_dirty = true;
+            }
+            SettingsAction::SetFontScale(fs) => {
+                glass_core::font::UIFont::set_global_scale(fs);
+                self.settings.font_scale = fs;
+                self.persist_config_patch(|v| {
+                    v["font_scale"] = serde_json::json!(fs);
+                });
+                self.clock.overlay_dirty = true;
+                self.todo.overlay_dirty = true;
+                self.control_center.overlay_dirty = true;
+                self.island.overlay_dirty = true;
+                self.launcher.overlay_dirty = true;
+                self.settings.overlay_dirty = true;
+                self.clock.needs_redraw = true;
+                self.todo.needs_redraw = true;
+                self.control_center.needs_redraw = true;
+                self.island.needs_redraw = true;
+            }
+            SettingsAction::OpenWallpaper => self.launcher.open_with_query(">wall "),
+            SettingsAction::OpenClipboard => self.launcher.open_with_query(">clip "),
+            SettingsAction::ReloadConfig => {
+                let home = std::env::var("HOME").unwrap_or_default();
+                let conf_path = format!("{}/.config/atlantis/config.json", home);
+                self.reload_config(&conf_path);
+                self.sync_settings_panel();
+            }
+            SettingsAction::OpenSession => self.power_menu.open(),
         }
     }
 
@@ -1301,6 +1507,7 @@ fn print_cli_help() {
            osd <vol|mute|bright> <0..100> Show floating Liquid Glass OSD HUD\n  \
            dock-icons <color|glass|app|cycle>\n                                 Switch Dock icon style (Color, Glass, App)\n  \
            edges <middle|bottom|toggle>   Move Left Hub & Tasks to side middle or bottom corners\n  \
+           settings                       Open in-shell Liquid Glass Settings panel\n  \
            notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
            overview                       Open System Overview + workspace switcher\n  \
            workspace <1..5>               Switch active workspace (alias: ws)\n  \
@@ -1854,6 +2061,7 @@ fn main() {
     let mut control_center =
         ControlCenterWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut power_menu = PowerMenuWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
+    let mut settings = SettingsWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut dock = DockWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut center_hero = CenterHeroClock::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut launcher = LauncherWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
@@ -1970,6 +2178,15 @@ fn main() {
         );
         power_menu.update_wallpaper(pm_crop);
 
+        let set_crop = WallpaperManager::get_wallpaper_crop(
+            cache,
+            settings.pos_x.max(0) as u32,
+            settings.pos_y.max(0) as u32,
+            settings.width,
+            settings.height,
+        );
+        settings.update_wallpaper(set_crop);
+
         let dock_crop = WallpaperManager::get_wallpaper_crop(
             cache,
             dock.pos_x.max(0) as u32,
@@ -2004,6 +2221,7 @@ fn main() {
         todo.accent_color = auto_accent;
         control_center.accent_color = auto_accent;
         power_menu.accent_color = auto_accent;
+        settings.accent_color = auto_accent;
         dock.accent_color = auto_accent;
         launcher.accent_color = auto_accent;
     }
@@ -2033,6 +2251,7 @@ fn main() {
         todo,
         control_center,
         power_menu,
+        settings,
         dock,
         center_hero,
 
@@ -2212,6 +2431,12 @@ fn main() {
             app.island.pending_toggle_tools = false;
             app.clock.open_tools_tab();
             app.clock.draw();
+        }
+        if app.island.pending_toggle_settings {
+            app.island.pending_toggle_settings = false;
+            app.sync_settings_panel();
+            app.settings.toggle();
+            app.settings.draw();
         }
         if let Some((kind_id, val)) = app.island.pending_osd.take() {
             let kind = match kind_id {
@@ -2535,6 +2760,7 @@ fn main() {
         let todo_active = app.todo.update_physics(dt);
         let cc_active = app.control_center.update_physics(dt);
         let pm_active = app.power_menu.update_physics(dt);
+        let set_active = app.settings.update_physics(dt);
         let clock_active = app.clock.update_physics(dt);
         let osd_active = app.osd.update_physics(dt);
         let dock_active = app.dock.update_physics(dt);
@@ -2623,6 +2849,17 @@ fn main() {
                 app.power_menu.draw();
                 app.power_menu.needs_redraw = false;
 
+                let set_w = WallpaperManager::get_wallpaper_crop(
+                    cache,
+                    app.settings.pos_x.max(0) as u32,
+                    app.settings.pos_y.max(0) as u32,
+                    app.settings.width,
+                    app.settings.height,
+                );
+                app.settings.update_wallpaper(set_w);
+                app.settings.draw();
+                app.settings.needs_redraw = false;
+
                 let d = WallpaperManager::get_wallpaper_crop(
                     cache,
                     app.dock.pos_x.max(0) as u32,
@@ -2703,6 +2940,7 @@ fn main() {
             app.todo.needs_redraw |= todo_active;
             app.control_center.needs_redraw |= cc_active;
             app.power_menu.needs_redraw |= pm_active;
+            app.settings.needs_redraw |= set_active;
             app.dock.needs_redraw |= dock_active;
             app.launcher.needs_redraw |= launcher_active;
             app.ripple.needs_redraw |= ripple_active;
@@ -2757,6 +2995,7 @@ fn main() {
             paced!(app.todo, todo_active);
             paced!(app.control_center, cc_active);
             paced!(app.power_menu, pm_active);
+            paced!(app.settings, set_active);
             paced!(app.dock, dock_active);
             paced!(app.launcher, launcher_active);
             paced!(app.ripple, ripple_active);
@@ -2784,6 +3023,10 @@ fn main() {
         if app.power_menu.needs_input_region_update && !app.power_menu.needs_redraw {
             app.power_menu
                 .apply_input_region(&app.compositor_state, &qh);
+            region_committed = true;
+        }
+        if app.settings.needs_input_region_update && !app.settings.needs_redraw {
+            app.settings.apply_input_region(&app.compositor_state, &qh);
             region_committed = true;
         }
         if app.clock.needs_input_region_update && !app.clock.needs_redraw {
@@ -2822,6 +3065,7 @@ fn main() {
             || app.todo.needs_redraw
             || app.control_center.needs_redraw
             || app.power_menu.needs_redraw
+            || app.settings.needs_redraw
             || app.osd.needs_redraw
             || app.clock.needs_redraw
             || app.dock.needs_redraw
@@ -2843,6 +3087,7 @@ fn main() {
                 todo,
                 control_center,
                 power_menu,
+                settings,
                 osd,
                 clock,
                 dock,

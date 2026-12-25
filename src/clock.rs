@@ -89,8 +89,8 @@ pub enum HubAction {
     TogglePowerSave,
     ToggleHoverEffects,
     OpenPowerMenu,
+    OpenSettings,
     OpenLauncher,
-    TriggerRipple([f32; 2]),
 }
 
 pub struct WaylandWindow {
@@ -796,9 +796,8 @@ impl ClockWidget {
                         self.pending_action = HubAction::ToggleHoverEffects
                     }
                     Some(HitTarget::FooterRipple) => {
-                        let mon_x = self.pos_x as f32 + px;
-                        let mon_y = self.pos_y as f32 + py;
-                        self.pending_action = HubAction::TriggerRipple([mon_x, mon_y]);
+                        self.pending_action = HubAction::OpenSettings;
+                        self.collapse();
                     }
                     None => {}
                 }
@@ -1754,9 +1753,9 @@ impl ClockWidget {
             );
         }
 
-        // Footer: Ripple & Session
+        // Footer: Settings & Session
         let foot = [
-            (left + 97.0, HitTarget::FooterRipple, "Ripple"),
+            (left + 97.0, HitTarget::FooterRipple, "Settings"),
             (left + 263.0, HitTarget::FooterSession, "Session Menu"),
         ];
         for (cx, target, label) in foot {

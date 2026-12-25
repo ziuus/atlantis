@@ -1,0 +1,1054 @@
+//! In-shell Liquid Glass Settings Panel (centered `Layer::Overlay`).
+//! Gives instant visual control over Theme, Glass Style, Dock Icons, Dock Mode,
+//! Edge Hub Position (`middle`/`bottom`), Font Scale, Eco Mode, Hover FX, and
+//! solid app backdrop — applying live to every widget and persisting to `config.json`.
+
+use crate::clock::EdgePosition;
+use crate::dock::BottomDockMode;
+use crate::glass_icons::DockIconStyle;
+use glass_core::font::{FontWeight, QuicksandFont, UIFont};
+use glass_core::geometry::Shape;
+use glass_core::{GlassRenderer, GlassSurface, Material, SharedGpu, Spring, SpringParams, Tokens};
+use glass_platform::WallpaperManager;
+use raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle,
+    RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle, WindowHandle,
+};
+use smithay_client_toolkit::compositor::{CompositorState, SurfaceData};
+use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind};
+use smithay_client_toolkit::shell::wlr_layer::{
+    Anchor, KeyboardInteractivity, Layer, LayerShell, LayerSurface, LayerSurfaceConfigure,
+    LayerSurfaceData,
+};
+use smithay_client_toolkit::shell::WaylandSurface;
+use std::sync::Arc;
+use wayland_backend::client::ObjectId;
+use wayland_client::protocol::{wl_region, wl_surface};
+use wayland_client::{Dispatch, Proxy, QueueHandle};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
+
+pub const SET_W: u32 = 588;
+pub const SET_H: u32 = 500;
+const CARD_W: f32 = 540.0;
+const CARD_H: f32 = 452.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SettingsAction {
+    None,
+    SetTheme(u32),
+    SetStyle(u8),
+    SetDockIcons(DockIconStyle),
+    SetDockMode(BottomDockMode),
+    SetEdgePosition(EdgePosition),
+    ToggleEco,
+    ToggleHover,
+    ToggleAppBackdrop,
+    SetFontScale(f32),
+    OpenWallpaper,
+    OpenClipboard,
+    ReloadConfig,
+    OpenSession,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hit {
+    Close,
+    Theme(u32),
+    Style(u8),
+    DockIcon(u8),
+    DockMode(u8),
+    EdgePos(u8),
+    Eco,
+    Hover,
+    AppBg,
+    FontMinus,
+    FontPlus,
+    Wallpaper,
+    Clipboard,
+    Reload,
+    Session,
+}
+
+struct SettingsWindow {
+    surface: wl_surface::WlSurface,
+    display: *mut std::ffi::c_void,
+}
+
+unsafe impl Send for SettingsWindow {}
+unsafe impl Sync for SettingsWindow {}
+
+impl HasWindowHandle for SettingsWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let ptr = std::ptr::NonNull::new(self.surface.id().as_ptr() as *mut _).unwrap();
+        let handle = WaylandWindowHandle::new(ptr);
+        unsafe { Ok(WindowHandle::borrow_raw(RawWindowHandle::Wayland(handle))) }
+    }
+}
+
+impl HasDisplayHandle for SettingsWindow {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        let ptr = std::ptr::NonNull::new(self.display).unwrap();
+        let handle = WaylandDisplayHandle::new(ptr);
+        unsafe { Ok(DisplayHandle::borrow_raw(RawDisplayHandle::Wayland(handle))) }
+    }
+}
+
+pub struct SettingsWidget {
+    #[allow(dead_code)]
+    pub layer_surface: Option<LayerSurface>,
+    pub surface: wl_surface::WlSurface,
+    pub renderer: Option<GlassRenderer>,
+    window_wrapper: Arc<SettingsWindow>,
+
+    pub width: u32,
+    pub height: u32,
+    pub pos_x: i32,
+    pub pos_y: i32,
+
+    pub is_open: bool,
+    pub open_spring: Spring,
+    pub cursor_pos: [f32; 2],
+    pub is_hovered: bool,
+    hovered: Option<Hit>,
+
+    pub style_mode: f32,
+    pub theme_mode: u32,
+    pub accent_color: [u8; 3],
+    pub blur_radius: f32,
+    pub power_save: bool,
+    pub hover_effects: bool,
+    pub app_backdrop_solid: bool,
+    pub dock_icon_style: DockIconStyle,
+    pub dock_mode: BottomDockMode,
+    pub edge_position: EdgePosition,
+    pub font_scale: f32,
+
+    pub wallpaper_crop: Option<Vec<u8>>,
+    pub is_wallpaper_light: bool,
+    pub overlay_buffer: Vec<u8>,
+    pub overlay_dirty: bool,
+    pub last_overlay_key: u64,
+    pub needs_redraw: bool,
+    pub needs_input_region_update: bool,
+    pub pending_action: SettingsAction,
+    font: QuicksandFont,
+}
+
+impl SettingsWidget {
+    pub fn new<D>(
+        qh: &QueueHandle<D>,
+        compositor: &CompositorState,
+        layer_shell: &LayerShell,
+        display_ptr: *mut std::ffi::c_void,
+    ) -> Self
+    where
+        D: Dispatch<wl_surface::WlSurface, SurfaceData>
+            + Dispatch<ZwlrLayerSurfaceV1, LayerSurfaceData>
+            + 'static,
+    {
+        let (mw, mh) = crate::compositor::monitor_size();
+        let pos_x = (mw - SET_W as i32) / 2;
+        let pos_y = (mh - SET_H as i32) / 2;
+
+        let surface = compositor.create_surface(qh);
+        let layer_surface = layer_shell.create_layer_surface(
+            qh,
+            surface.clone(),
+            Layer::Overlay,
+            Some("liquid-glass-settings"),
+            None,
+        );
+        layer_surface.set_anchor(Anchor::empty());
+        layer_surface.set_size(SET_W, SET_H);
+        layer_surface.set_exclusive_zone(0);
+        layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer_surface.commit();
+
+        let window_wrapper = Arc::new(SettingsWindow {
+            surface: surface.clone(),
+            display: display_ptr,
+        });
+
+        Self {
+            layer_surface: Some(layer_surface),
+            surface,
+            renderer: None,
+            window_wrapper,
+            width: SET_W,
+            height: SET_H,
+            pos_x,
+            pos_y,
+            is_open: false,
+            open_spring: Spring::with_params(
+                0.0,
+                SpringParams {
+                    stiffness: 250.0,
+                    damping: 25.0,
+                    mass: 0.9,
+                    initial_velocity: 0.0,
+                    epsilon: 0.002,
+                },
+            ),
+            cursor_pos: [-10.0, -10.0],
+            is_hovered: false,
+            hovered: None,
+            style_mode: 2.0,
+            theme_mode: 0,
+            accent_color: [18, 108, 224],
+            blur_radius: 0.0,
+            power_save: false,
+            hover_effects: true,
+            app_backdrop_solid: false,
+            dock_icon_style: DockIconStyle::Color,
+            dock_mode: BottomDockMode::Floating,
+            edge_position: EdgePosition::Middle,
+            font_scale: 1.08,
+            wallpaper_crop: None,
+            is_wallpaper_light: false,
+            overlay_buffer: Vec::new(),
+            overlay_dirty: true,
+            last_overlay_key: 0,
+            needs_redraw: false,
+            needs_input_region_update: true,
+            pending_action: SettingsAction::None,
+            font: QuicksandFont::new(),
+        }
+    }
+
+    pub fn surface_id(&self) -> ObjectId {
+        self.surface.id()
+    }
+
+    pub fn take_action(&mut self) -> SettingsAction {
+        std::mem::replace(&mut self.pending_action, SettingsAction::None)
+    }
+
+    pub fn set_screen_geometry(&mut self, w: u32, h: u32) {
+        self.pos_x = (w as i32 - self.width as i32) / 2;
+        self.pos_y = (h as i32 - self.height as i32) / 2;
+    }
+
+    pub fn effective_is_light(&self) -> bool {
+        match self.theme_mode {
+            1 => false,
+            2 => true,
+            _ => self.is_wallpaper_light,
+        }
+    }
+
+    pub fn init_gpu(&mut self, gpu: &SharedGpu) {
+        let mut r = gpu
+            .create_renderer(self.window_wrapper.clone(), self.width, self.height)
+            .expect("Failed to create GlassRenderer for settings");
+        if let Some(crop) = &self.wallpaper_crop {
+            r.update_background(self.width, self.height, crop);
+        }
+        self.renderer = Some(r);
+    }
+
+    pub fn configure(&mut self, configure: LayerSurfaceConfigure) {
+        if configure.new_size.0 != 0 {
+            self.width = configure.new_size.0;
+        }
+        if configure.new_size.1 != 0 {
+            self.height = configure.new_size.1;
+        }
+        if let Some(r) = &mut self.renderer {
+            r.resize(self.width, self.height);
+            if let Some(crop) = &self.wallpaper_crop {
+                r.update_background(self.width, self.height, crop);
+            }
+        }
+        self.overlay_dirty = true;
+    }
+
+    pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
+        self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop);
+        if let Some(r) = &mut self.renderer {
+            r.update_background(self.width, self.height, &crop);
+        }
+        self.wallpaper_crop = Some(crop);
+        self.overlay_dirty = true;
+    }
+
+    pub fn open(&mut self) {
+        self.is_open = true;
+        self.open_spring.set_target(1.0);
+        if self.power_save {
+            self.open_spring.snap_to_target();
+        }
+        self.overlay_dirty = true;
+        self.needs_input_region_update = true;
+        self.needs_redraw = true;
+    }
+
+    pub fn close(&mut self) {
+        if !self.is_open {
+            return;
+        }
+        self.is_open = false;
+        self.hovered = None;
+        self.open_spring.set_target(0.0);
+        if self.power_save {
+            self.open_spring.snap_to_target();
+        }
+        self.needs_input_region_update = true;
+        self.needs_redraw = true;
+    }
+
+    pub fn toggle(&mut self) {
+        if self.is_open {
+            self.close();
+        } else {
+            self.open();
+        }
+    }
+
+    pub fn dismiss_with_escape(&mut self) -> bool {
+        if !self.is_open {
+            return false;
+        }
+        self.close();
+        true
+    }
+
+    pub fn apply_input_region<D>(&mut self, compositor: &CompositorState, qh: &QueueHandle<D>)
+    where
+        D: Dispatch<wl_region::WlRegion, ()> + 'static,
+    {
+        self.needs_input_region_update = false;
+        let region = compositor.wl_compositor().create_region(qh, ());
+        if self.is_open || self.open_spring.value > 0.05 {
+            let x = ((self.width as f32 - CARD_W) * 0.5) as i32;
+            let y = ((self.height as f32 - CARD_H) * 0.5) as i32;
+            region.add(x, y, CARD_W as i32, CARD_H as i32);
+        }
+        self.surface.set_input_region(Some(&region));
+        self.surface.commit();
+        region.destroy();
+    }
+
+    fn hit_test(&self, px: f32, py: f32) -> Option<Hit> {
+        let left = (self.width as f32 - CARD_W) * 0.5;
+        let top = (self.height as f32 - CARD_H) * 0.5;
+        let lx = px - left;
+        let ly = py - top;
+        if !(0.0..=CARD_W).contains(&lx) || !(0.0..=CARD_H).contains(&ly) {
+            return None;
+        }
+        // Close button top-right
+        if lx >= CARD_W - 56.0 && ly <= 58.0 {
+            return Some(Hit::Close);
+        }
+        // Segmented helper rows (label on left, 3 or 2 pills on right: x = 166..514)
+        if (166.0..=514.0).contains(&lx) {
+            let seg3 = || ((lx - 166.0) / (348.0 / 3.0)).floor().clamp(0.0, 2.0) as u8;
+            let seg2 = || ((lx - 166.0) / (348.0 / 2.0)).floor().clamp(0.0, 1.0) as u8;
+            if (84.0..=120.0).contains(&ly) {
+                return Some(Hit::Theme(seg3() as u32));
+            }
+            if (130.0..=166.0).contains(&ly) {
+                let s = match seg3() {
+                    0 => 2,
+                    1 => 1,
+                    _ => 0,
+                };
+                return Some(Hit::Style(s));
+            }
+            if (176.0..=212.0).contains(&ly) {
+                return Some(match seg3() {
+                    0 => Hit::Eco,
+                    1 => Hit::Hover,
+                    _ => Hit::AppBg,
+                });
+            }
+            if (234.0..=270.0).contains(&ly) {
+                return Some(Hit::DockIcon(seg3()));
+            }
+            if (280.0..=316.0).contains(&ly) {
+                return Some(Hit::DockMode(seg3()));
+            }
+            if (326.0..=362.0).contains(&ly) {
+                return Some(Hit::EdgePos(seg2()));
+            }
+            if (372.0..=406.0).contains(&ly) {
+                if lx < 276.0 {
+                    return Some(Hit::FontMinus);
+                }
+                if lx > 404.0 {
+                    return Some(Hit::FontPlus);
+                }
+            }
+        }
+        // Footer buttons (4 pills: y = 408..444 -> actually 416..444? Let's place y = 408..442)
+        if (406.0..=444.0).contains(&ly) && (26.0..=514.0).contains(&lx) {
+            let idx = ((lx - 26.0) / (488.0 / 4.0)).floor().clamp(0.0, 3.0) as u8;
+            return Some(match idx {
+                0 => Hit::Wallpaper,
+                1 => Hit::Clipboard,
+                2 => Hit::Reload,
+                _ => Hit::Session,
+            });
+        }
+        None
+    }
+
+    pub fn on_pointer_event(&mut self, event: &PointerEvent) -> bool {
+        if !self.is_open {
+            return false;
+        }
+        let (px, py) = (event.position.0 as f32, event.position.1 as f32);
+        match event.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                self.is_hovered = true;
+                self.cursor_pos = [px / self.width as f32, py / self.height as f32];
+                let hit = self.hit_test(px, py);
+                let changed = hit != self.hovered;
+                self.hovered = hit;
+                if changed {
+                    self.overlay_dirty = true;
+                }
+                changed || self.hover_effects
+            }
+            PointerEventKind::Leave { .. } => {
+                self.is_hovered = false;
+                self.hovered = None;
+                self.cursor_pos = [-10.0, -10.0];
+                self.overlay_dirty = true;
+                true
+            }
+            PointerEventKind::Press { button: 272, .. } => {
+                let Some(hit) = self.hit_test(px, py) else {
+                    self.close();
+                    return true;
+                };
+                match hit {
+                    Hit::Close => self.close(),
+                    Hit::Theme(t) => self.pending_action = SettingsAction::SetTheme(t),
+                    Hit::Style(s) => self.pending_action = SettingsAction::SetStyle(s),
+                    Hit::DockIcon(i) => {
+                        let st = match i {
+                            0 => DockIconStyle::Color,
+                            1 => DockIconStyle::Glass,
+                            _ => DockIconStyle::App,
+                        };
+                        self.pending_action = SettingsAction::SetDockIcons(st);
+                    }
+                    Hit::DockMode(i) => {
+                        let m = match i {
+                            0 => BottomDockMode::Floating,
+                            1 => BottomDockMode::AttachedStraight,
+                            _ => BottomDockMode::AttachedCurved,
+                        };
+                        self.pending_action = SettingsAction::SetDockMode(m);
+                    }
+                    Hit::EdgePos(i) => {
+                        let p = if i == 0 {
+                            EdgePosition::Middle
+                        } else {
+                            EdgePosition::Bottom
+                        };
+                        self.pending_action = SettingsAction::SetEdgePosition(p);
+                    }
+                    Hit::Eco => self.pending_action = SettingsAction::ToggleEco,
+                    Hit::Hover => self.pending_action = SettingsAction::ToggleHover,
+                    Hit::AppBg => self.pending_action = SettingsAction::ToggleAppBackdrop,
+                    Hit::FontMinus => {
+                        let s = (self.font_scale - 0.05).clamp(0.85, 1.35);
+                        self.pending_action = SettingsAction::SetFontScale(s);
+                    }
+                    Hit::FontPlus => {
+                        let s = (self.font_scale + 0.05).clamp(0.85, 1.35);
+                        self.pending_action = SettingsAction::SetFontScale(s);
+                    }
+                    Hit::Wallpaper => {
+                        self.pending_action = SettingsAction::OpenWallpaper;
+                        self.close();
+                    }
+                    Hit::Clipboard => {
+                        self.pending_action = SettingsAction::OpenClipboard;
+                        self.close();
+                    }
+                    Hit::Reload => self.pending_action = SettingsAction::ReloadConfig,
+                    Hit::Session => {
+                        self.pending_action = SettingsAction::OpenSession;
+                        self.close();
+                    }
+                }
+                self.overlay_dirty = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn update_physics(&mut self, dt: f32) -> bool {
+        if self.power_save {
+            let changed = !self.open_spring.is_at_rest();
+            self.open_spring.snap_to_target();
+            if changed {
+                self.needs_redraw = true;
+                self.needs_input_region_update = true;
+            }
+            return false;
+        }
+        if self.open_spring.is_at_rest() {
+            return false;
+        }
+        let eff_dt = dt.clamp(0.001, 0.05);
+        let steps = (eff_dt * 240.0).ceil().clamp(1.0, 12.0) as usize;
+        for _ in 0..steps {
+            self.open_spring.update(eff_dt / steps as f32);
+        }
+        if (self.open_spring.value - self.open_spring.target).abs() < 0.003
+            && self.open_spring.velocity.abs() < 0.02
+        {
+            self.open_spring.snap_to_target();
+        }
+        true
+    }
+
+    fn overlay_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.effective_is_light().hash(&mut h);
+        self.theme_mode.hash(&mut h);
+        (self.style_mode as i32).hash(&mut h);
+        (self.dock_icon_style as u8).hash(&mut h);
+        (self.dock_mode as u8).hash(&mut h);
+        (self.edge_position as u8).hash(&mut h);
+        self.power_save.hash(&mut h);
+        self.hover_effects.hash(&mut h);
+        self.app_backdrop_solid.hash(&mut h);
+        ((self.font_scale * 100.0) as i32).hash(&mut h);
+        self.accent_color.hash(&mut h);
+        if let Some(hit) = self.hovered {
+            std::mem::discriminant(&hit).hash(&mut h);
+        }
+        h.finish()
+    }
+
+    fn render_overlay(&mut self) {
+        let len = (self.width * self.height * 4) as usize;
+        if self.overlay_buffer.len() != len {
+            self.overlay_buffer.resize(len, 0);
+        }
+        self.overlay_buffer.fill(0);
+
+        let left = (self.width as f32 - CARD_W) * 0.5;
+        let top = (self.height as f32 - CARD_H) * 0.5;
+        let is_light = self.effective_is_light();
+        let ink = if is_light {
+            [14, 18, 26, 255]
+        } else {
+            [250, 252, 255, 255]
+        };
+        let sub = if is_light {
+            [40, 48, 64, 195]
+        } else {
+            [216, 224, 240, 185]
+        };
+        let tile = if is_light {
+            [0, 0, 0, 15]
+        } else {
+            [255, 255, 255, 18]
+        };
+        let tile_hi = if is_light {
+            [0, 0, 0, 26]
+        } else {
+            [255, 255, 255, 34]
+        };
+        let pill_on = if is_light {
+            [255, 255, 255, 210]
+        } else {
+            [255, 255, 255, 48]
+        };
+        let accent = [
+            self.accent_color[0],
+            self.accent_color[1],
+            self.accent_color[2],
+            255,
+        ];
+        let accent_ink = crate::theme::contrast_ink(self.accent_color);
+        let div = if is_light {
+            [0, 0, 0, 20]
+        } else {
+            [255, 255, 255, 22]
+        };
+        let buf = &mut self.overlay_buffer;
+
+        // Header
+        self.font.draw_text_centered_y(
+            buf,
+            self.width,
+            self.height,
+            "Atlantis Settings",
+            left + 28.0,
+            top + 32.0,
+            18.0,
+            ink,
+            [0, 0, 0, 0],
+            FontWeight::SemiBold,
+        );
+        self.font.draw_text_centered_y(
+            buf,
+            self.width,
+            self.height,
+            "Changes apply live and save automatically",
+            left + 28.0,
+            top + 54.0,
+            11.8,
+            sub,
+            [0, 0, 0, 0],
+            FontWeight::Medium,
+        );
+        let close_bg = if self.hovered == Some(Hit::Close) {
+            tile_hi
+        } else {
+            tile
+        };
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            self.width,
+            self.height,
+            left + CARD_W - 36.0,
+            top + 36.0,
+            14.0,
+            14.0,
+            9.0,
+            close_bg,
+        );
+        self.font.draw_text_centered(
+            buf,
+            self.width,
+            self.height,
+            "x",
+            left + CARD_W - 36.0,
+            top + 35.5,
+            14.0,
+            ink,
+            [0, 0, 0, 0],
+            FontWeight::SemiBold,
+        );
+        UIFont::draw_segment(
+            buf,
+            self.width,
+            self.height,
+            (left + 26.0, top + 72.0),
+            (left + CARD_W - 26.0, top + 72.0),
+            1.0,
+            div,
+        );
+
+        let seg_row = |buf: &mut [u8], y: f32, label: &str, opts: &[(&str, bool, Hit)]| {
+            self.font.draw_text_centered_y(
+                buf,
+                self.width,
+                self.height,
+                label,
+                left + 28.0,
+                top + y,
+                13.0,
+                sub,
+                [0, 0, 0, 0],
+                FontWeight::SemiBold,
+            );
+            let n = opts.len() as f32;
+            let track_x = left + 166.0;
+            let track_w = 348.0;
+            let sw = track_w / n;
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                self.width,
+                self.height,
+                track_x + track_w * 0.5,
+                top + y,
+                track_w * 0.5,
+                16.5,
+                10.0,
+                tile,
+            );
+            for (i, &(text, active, hit)) in opts.iter().enumerate() {
+                let scx = track_x + sw * (i as f32 + 0.5);
+                if active {
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        scx,
+                        top + y,
+                        sw * 0.5 - 3.0,
+                        13.5,
+                        8.0,
+                        pill_on,
+                    );
+                } else if self.hovered == Some(hit) {
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        scx,
+                        top + y,
+                        sw * 0.5 - 3.0,
+                        13.5,
+                        8.0,
+                        tile_hi,
+                    );
+                }
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    text,
+                    scx,
+                    top + y,
+                    12.2,
+                    if active { ink } else { sub },
+                    [0, 0, 0, 0],
+                    FontWeight::SemiBold,
+                );
+            }
+        };
+
+        seg_row(
+            buf,
+            102.0,
+            "Theme",
+            &[
+                ("Auto", self.theme_mode == 0, Hit::Theme(0)),
+                ("Dark", self.theme_mode == 1, Hit::Theme(1)),
+                ("Light", self.theme_mode == 2, Hit::Theme(2)),
+            ],
+        );
+        seg_row(
+            buf,
+            148.0,
+            "Glass Style",
+            &[
+                ("Liquid", self.style_mode >= 1.5, Hit::Style(2)),
+                (
+                    "Frost",
+                    self.style_mode >= 0.5 && self.style_mode < 1.5,
+                    Hit::Style(1),
+                ),
+                ("Solid", self.style_mode < 0.5, Hit::Style(0)),
+            ],
+        );
+
+        // Toggle pills row
+        self.font.draw_text_centered_y(
+            buf,
+            self.width,
+            self.height,
+            "Behavior",
+            left + 28.0,
+            top + 194.0,
+            13.0,
+            sub,
+            [0, 0, 0, 0],
+            FontWeight::SemiBold,
+        );
+        let tw = 348.0 / 3.0;
+        for (i, (label, on, hit)) in [
+            ("Eco Mode", self.power_save, Hit::Eco),
+            ("Hover FX", self.hover_effects, Hit::Hover),
+            ("Solid on App", self.app_backdrop_solid, Hit::AppBg),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let cx = left + 166.0 + tw * (i as f32 + 0.5);
+            let bg = if *on {
+                accent
+            } else if self.hovered == Some(*hit) {
+                tile_hi
+            } else {
+                tile
+            };
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                self.width,
+                self.height,
+                cx,
+                top + 194.0,
+                tw * 0.5 - 4.0,
+                16.0,
+                10.0,
+                bg,
+            );
+            self.font.draw_text_centered(
+                buf,
+                self.width,
+                self.height,
+                label,
+                cx,
+                top + 194.0,
+                12.0,
+                if *on { accent_ink } else { ink },
+                [0, 0, 0, 0],
+                FontWeight::SemiBold,
+            );
+        }
+
+        UIFont::draw_segment(
+            buf,
+            self.width,
+            self.height,
+            (left + 26.0, top + 224.0),
+            (left + CARD_W - 26.0, top + 224.0),
+            1.0,
+            div,
+        );
+
+        seg_row(
+            buf,
+            252.0,
+            "Dock Icons",
+            &[
+                (
+                    "Color",
+                    self.dock_icon_style == DockIconStyle::Color,
+                    Hit::DockIcon(0),
+                ),
+                (
+                    "Glass",
+                    self.dock_icon_style == DockIconStyle::Glass,
+                    Hit::DockIcon(1),
+                ),
+                (
+                    "App",
+                    self.dock_icon_style == DockIconStyle::App,
+                    Hit::DockIcon(2),
+                ),
+            ],
+        );
+        seg_row(
+            buf,
+            298.0,
+            "Dock Mode",
+            &[
+                (
+                    "Floating",
+                    self.dock_mode == BottomDockMode::Floating,
+                    Hit::DockMode(0),
+                ),
+                (
+                    "Straight",
+                    self.dock_mode == BottomDockMode::AttachedStraight,
+                    Hit::DockMode(1),
+                ),
+                (
+                    "Curved",
+                    self.dock_mode == BottomDockMode::AttachedCurved,
+                    Hit::DockMode(2),
+                ),
+            ],
+        );
+        seg_row(
+            buf,
+            344.0,
+            "Edge Hubs",
+            &[
+                (
+                    "Middle",
+                    self.edge_position == EdgePosition::Middle,
+                    Hit::EdgePos(0),
+                ),
+                (
+                    "Bottom",
+                    self.edge_position == EdgePosition::Bottom,
+                    Hit::EdgePos(1),
+                ),
+            ],
+        );
+
+        // Font Scale stepper
+        self.font.draw_text_centered_y(
+            buf,
+            self.width,
+            self.height,
+            "Font Scale",
+            left + 28.0,
+            top + 388.0,
+            13.0,
+            sub,
+            [0, 0, 0, 0],
+            FontWeight::SemiBold,
+        );
+        let pct_str = format!("{}%", (self.font_scale * 100.0).round() as u32);
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            self.width,
+            self.height,
+            left + 220.0,
+            top + 388.0,
+            46.0,
+            15.0,
+            9.0,
+            if self.hovered == Some(Hit::FontMinus) {
+                tile_hi
+            } else {
+                tile
+            },
+        );
+        self.font.draw_text_centered(
+            buf,
+            self.width,
+            self.height,
+            "-",
+            left + 220.0,
+            top + 388.0,
+            16.0,
+            ink,
+            [0, 0, 0, 0],
+            FontWeight::SemiBold,
+        );
+        self.font.draw_text_centered(
+            buf,
+            self.width,
+            self.height,
+            &pct_str,
+            left + 340.0,
+            top + 388.0,
+            13.5,
+            ink,
+            [0, 0, 0, 0],
+            FontWeight::SemiBold,
+        );
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            self.width,
+            self.height,
+            left + 460.0,
+            top + 388.0,
+            46.0,
+            15.0,
+            9.0,
+            if self.hovered == Some(Hit::FontPlus) {
+                tile_hi
+            } else {
+                tile
+            },
+        );
+        self.font.draw_text_centered(
+            buf,
+            self.width,
+            self.height,
+            "+",
+            left + 460.0,
+            top + 388.0,
+            16.0,
+            ink,
+            [0, 0, 0, 0],
+            FontWeight::SemiBold,
+        );
+
+        // Footer quick actions
+        let fw = 488.0 / 4.0;
+        for (i, (label, hit)) in [
+            ("Wallpaper", Hit::Wallpaper),
+            ("Clipboard", Hit::Clipboard),
+            ("Reload", Hit::Reload),
+            ("Session", Hit::Session),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let cx = left + 26.0 + fw * (i as f32 + 0.5);
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                self.width,
+                self.height,
+                cx,
+                top + 426.0,
+                fw * 0.5 - 5.0,
+                15.0,
+                9.0,
+                if self.hovered == Some(*hit) {
+                    tile_hi
+                } else {
+                    tile
+                },
+            );
+            self.font.draw_text_centered(
+                buf,
+                self.width,
+                self.height,
+                label,
+                cx,
+                top + 426.0,
+                12.0,
+                ink,
+                [0, 0, 0, 0],
+                FontWeight::SemiBold,
+            );
+        }
+    }
+
+    pub fn draw(&mut self) -> bool {
+        let t = self.open_spring.value.clamp(0.0, 1.0);
+        if !self.is_open && t <= 0.005 {
+            if let Some(r) = &mut self.renderer {
+                self.overlay_buffer.fill(0);
+                r.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = true;
+                self.last_overlay_key = 0;
+                let _ = r.render(&[]);
+            }
+            return false;
+        }
+        let fade = t * t * (3.0 - 2.0 * t);
+        let key = self.overlay_key();
+        let upload = self.overlay_dirty || key != self.last_overlay_key;
+        if upload {
+            self.render_overlay();
+        }
+        let left = (self.width as f32 - CARD_W) * 0.5;
+        let top = (self.height as f32 - CARD_H) * 0.5 + (1.0 - fade) * 14.0;
+        let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
+
+        if let Some(r) = &mut self.renderer {
+            if upload {
+                r.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = false;
+                self.last_overlay_key = key;
+            }
+            let card = GlassSurface::new()
+                .material(Material::LiquidGlass)
+                .shape(Shape::RoundedRectangle {
+                    radius: Tokens::RADIUS_OUTER,
+                })
+                .bounds(
+                    left / self.width as f32,
+                    top / self.height as f32,
+                    CARD_W / self.width as f32,
+                    CARD_H / self.height as f32,
+                )
+                .curvature(20.0)
+                .bevel(14.0)
+                .refraction(16.0)
+                .dispersion(0.10)
+                .blur(self.blur_radius)
+                .specular(1.20)
+                .fresnel(0.65)
+                .rim_boost(1.10)
+                .style_mode(self.style_mode)
+                .tint(0.0, 0.0, fade, is_light_f32)
+                .element_type(27.0)
+                .pointer_pos(
+                    if self.hover_effects && self.is_hovered {
+                        self.cursor_pos[0]
+                    } else {
+                        -10.0
+                    },
+                    if self.hover_effects && self.is_hovered {
+                        self.cursor_pos[1]
+                    } else {
+                        -10.0
+                    },
+                );
+            let _ = r.render(&[card]);
+        }
+        !self.open_spring.is_at_rest()
+    }
+}

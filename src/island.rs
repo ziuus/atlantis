@@ -571,6 +571,7 @@ pub enum IslandIpcEvent {
     ShowOsd(u8, u32),
     SetDockIcons(u8),
     SetEdgePosition(u8),
+    ToggleSettings,
     ToggleAppDock,
     ToggleLauncher,
     Notification(NotificationData),
@@ -703,6 +704,7 @@ pub struct IslandWidget {
     pub pending_osd: Option<(u8, u32)>,
     pub pending_dock_icons: Option<u8>,
     pub pending_edge_position: Option<u8>,
+    pub pending_toggle_settings: bool,
 
     pub press_pos: [f32; 2],
     pub press_time: Instant,
@@ -1328,6 +1330,7 @@ impl IslandWidget {
             pending_osd: None,
             pending_dock_icons: None,
             pending_edge_position: None,
+            pending_toggle_settings: false,
 
             press_pos: [0.0, 0.0],
             press_time: Instant::now(),
@@ -2317,6 +2320,9 @@ impl IslandWidget {
                 }
                 IslandIpcEvent::SetEdgePosition(mode) => {
                     self.pending_edge_position = Some(mode);
+                }
+                IslandIpcEvent::ToggleSettings => {
+                    self.pending_toggle_settings = true;
                 }
                 IslandIpcEvent::ToggleAppDock => {
                     toggle_dock = true;
@@ -6611,6 +6617,12 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             send_evt(IslandIpcEvent::SetEdgePosition(mode));
                         } else if trimmed == "edges" || trimmed == "edge-pos" {
                             send_evt(IslandIpcEvent::SetEdgePosition(2u8));
+                        } else if trimmed == "settings"
+                            || trimmed == "prefs"
+                            || trimmed == "preferences"
+                            || trimmed == "config"
+                        {
+                            send_evt(IslandIpcEvent::ToggleSettings);
                         } else if trimmed == "launcher"
                             || trimmed == "launch"
                             || trimmed == "search"

@@ -173,6 +173,11 @@ impl PowerMenuWidget {
         self.surface.id()
     }
 
+    pub fn set_screen_geometry(&mut self, w: u32, h: u32) {
+        self.pos_x = (w as i32 - self.width as i32) / 2;
+        self.pos_y = (h as i32 - self.height as i32) / 2;
+    }
+
     pub fn init_gpu(&mut self, gpu: &SharedGpu) {
         let mut renderer = gpu
             .create_renderer(self.window_wrapper.clone(), self.width, self.height)
