@@ -514,6 +514,17 @@ impl TodoWidget {
         self.wallpaper_crop = Some(crop);
     }
 
+    fn sync_keyboard_interactivity(&self) {
+        if let Some(ls) = &self.layer_surface {
+            ls.set_keyboard_interactivity(if self.is_editing || self.is_cal_editing {
+                KeyboardInteractivity::OnDemand
+            } else {
+                KeyboardInteractivity::None
+            });
+            self.surface.commit();
+        }
+    }
+
     pub fn expand(&mut self) {
         if self.is_compact {
             self.is_compact = false;
@@ -637,18 +648,14 @@ impl TodoWidget {
             }
             PointerEventKind::Leave { .. } => {
                 self.is_hovered = false;
+                self.task_pressed_row = None;
+                self.is_sliding = false;
                 self.cursor_pos = [-10.0, -10.0];
                 self.last_hover_time = Instant::now();
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
-                if let Some(ls) = &self.layer_surface {
-                    ls.set_keyboard_interactivity(if self.is_editing || self.is_cal_editing {
-                        KeyboardInteractivity::OnDemand
-                    } else {
-                        KeyboardInteractivity::None
-                    });
-                }
-                if !self.is_compact {
+                self.sync_keyboard_interactivity();
+                if !self.is_compact && !self.is_editing && !self.is_cal_editing {
                     self.collapse();
                 }
                 true
@@ -689,8 +696,9 @@ impl TodoWidget {
                     return false;
                 }
 
-                // Right click toggles attachment mode: AttachedCurved -> AttachedStraight -> Floating
-                if button == 273 {
+                // Right click on compact pill cycles attachment mode;
+                // right click inside expanded card passes through to delete/config actions.
+                if button == 273 && self.is_compact {
                     self.dock_mode = self.dock_mode.next();
                     self.save_config();
                     self.needs_input_region_update = true;
@@ -751,8 +759,8 @@ impl TodoWidget {
                             }
                             self.slide_offsets.fill(0.0);
                         }
-                        self.is_sliding = false;
                     }
+                    self.is_sliding = false;
                 } else if let Some(row) = self.task_pressed_row.take() {
                     let visible = self.filtered_indices();
                     if row < visible.len() {
@@ -763,6 +771,8 @@ impl TodoWidget {
                         }
                     }
                 }
+                self.is_sliding = false;
+                self.overlay_dirty = true;
                 true
             }
             PointerEventKind::Axis {
@@ -843,14 +853,27 @@ impl TodoWidget {
                         let cfg_path = format!("{}/.local/state/calendar_config.json", home);
                         let json = serde_json::json!({ "ics_url": url });
                         let _ = std::fs::write(&cfg_path, json.to_string());
+                        let sync_script =
+                            format!("{}/.config/quickshell-todo-widget/calendar_sync.py", home);
+                        if std::path::Path::new(&sync_script).exists() {
+                            let _ = std::process::Command::new("python3")
+                                .arg(&sync_script)
+                                .spawn();
+                        }
+                        self.last_calendar_check =
+                            Instant::now() - std::time::Duration::from_secs(10);
                     }
                     self.is_cal_editing = false;
                     self.cal_input_buffer.clear();
+                    self.sync_keyboard_interactivity();
+                    self.overlay_dirty = true;
                     true
                 }
                 Keysym::Escape => {
                     self.is_cal_editing = false;
                     self.cal_input_buffer.clear();
+                    self.sync_keyboard_interactivity();
+                    self.overlay_dirty = true;
                     true
                 }
                 Keysym::BackSpace => {
@@ -902,11 +925,15 @@ impl TodoWidget {
                     }
                     self.is_editing = false;
                     self.input_buffer.clear();
+                    self.sync_keyboard_interactivity();
+                    self.overlay_dirty = true;
                     true
                 }
                 Keysym::Escape => {
                     self.is_editing = false;
                     self.input_buffer.clear();
+                    self.sync_keyboard_interactivity();
+                    self.overlay_dirty = true;
                     true
                 }
                 Keysym::BackSpace => {
@@ -1041,6 +1068,8 @@ impl TodoWidget {
 
         // Check Top Tabs & Header Settings Button (tab_y = -195.0, cy = 32.5)
         if (local_y - (-195.0)).abs() <= 22.0 {
+            self.task_pressed_row = None;
+            self.is_sliding = false;
             // Header Settings button on top-right (px > 310.0, local_x > 130.0)
             if local_x > 125.0 {
                 self.active_tab = 1;
@@ -1049,7 +1078,20 @@ impl TodoWidget {
                 if self.is_cal_editing {
                     self.cal_input_buffer.clear();
                     self.cal_edit_start_time = Instant::now();
+                    if let Ok(out) = std::process::Command::new("wl-paste")
+                        .arg("--no-newline")
+                        .output()
+                    {
+                        if let Ok(clip) = String::from_utf8(out.stdout) {
+                            let clean = clip.trim();
+                            if clean.starts_with("http") && clean.contains(".ics") {
+                                self.cal_input_buffer.push_str(clean);
+                            }
+                        }
+                    }
                 }
+                self.sync_keyboard_interactivity();
+                self.overlay_dirty = true;
                 self.draw();
                 return true;
             }
@@ -1057,6 +1099,7 @@ impl TodoWidget {
             if self.is_editing {
                 self.is_editing = false;
                 self.input_buffer.clear();
+                self.sync_keyboard_interactivity();
             }
             if local_x <= -26.0 {
                 self.active_tab = 0;
@@ -1065,12 +1108,16 @@ impl TodoWidget {
                 self.active_tab = 1;
                 self.tab_spring.set_target(1.0);
             }
+            self.target_h = self.get_card_height();
+            self.overlay_dirty = true;
             self.draw();
             return true;
         }
 
         // Check Filters (filt_y = -148.0, cy = 79.5)
         if self.active_tab == 0 && (local_y - (-148.0)).abs() <= 18.0 {
+            self.task_pressed_row = None;
+            self.is_sliding = false;
             if (local_x - 120.0).abs() <= 16.0 {
                 // Refresh icon: reset daily tasks
                 for t in &mut self.todos.tasks {
@@ -1119,6 +1166,8 @@ impl TodoWidget {
             self.is_editing = true;
             self.input_buffer.clear();
             self.edit_start_time = Instant::now();
+            self.sync_keyboard_interactivity();
+            self.overlay_dirty = true;
             self.draw();
             return true;
         }
@@ -1153,6 +1202,8 @@ impl TodoWidget {
                 }
                 self.is_cal_editing = false;
                 self.cal_input_buffer.clear();
+                self.sync_keyboard_interactivity();
+                self.overlay_dirty = true;
                 self.draw();
                 return true;
             }
@@ -1182,7 +1233,9 @@ impl TodoWidget {
                             }
                         }
                     }
+                    self.sync_keyboard_interactivity();
                 }
+                self.overlay_dirty = true;
                 self.draw();
                 return true;
             } else if local_x < -40.0 {
@@ -1206,6 +1259,8 @@ impl TodoWidget {
         if self.is_cal_editing {
             self.is_cal_editing = false;
             self.cal_input_buffer.clear();
+            self.sync_keyboard_interactivity();
+            self.overlay_dirty = true;
             self.draw();
             return true;
         }
@@ -1223,6 +1278,8 @@ impl TodoWidget {
             }
             self.is_editing = false;
             self.input_buffer.clear();
+            self.sync_keyboard_interactivity();
+            self.overlay_dirty = true;
             self.draw();
             return true;
         }
@@ -1230,12 +1287,18 @@ impl TodoWidget {
         false
     }
 
-    fn save_todos(&self) {
+    fn save_todos(&mut self) {
         let home = std::env::var("HOME").unwrap_or_default();
         let path = format!("{}/.local/state/todos.json", home);
         if let Ok(json) = serde_json::to_string_pretty(&self.todos) {
-            let _ = std::fs::write(&path, json);
+            if std::fs::write(&path, json).is_ok() {
+                self.last_todo_mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            }
         }
+        self.target_h = self.get_card_height();
+        self.needs_input_region_update = true;
+        self.overlay_dirty = true;
+        self.needs_redraw = true;
     }
 
     pub fn check_todos(&mut self) {
@@ -1253,10 +1316,27 @@ impl TodoWidget {
                     if let Ok(content) = std::fs::read_to_string(&path) {
                         if let Ok(st) = serde_json::from_str::<TodoState>(&content) {
                             self.todos = st;
+                            self.target_h = self.get_card_height();
+                            self.overlay_dirty = true;
                             self.draw();
                         }
                     }
                 }
+            }
+        }
+        // Auto-reset daily tasks whenever the local calendar date rolls over.
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        if self.todos.lastResetDate != today {
+            let mut changed = false;
+            for task in &mut self.todos.tasks {
+                if task.r#type == "daily" && task.done {
+                    task.done = false;
+                    changed = true;
+                }
+            }
+            self.todos.lastResetDate = today;
+            if changed || !self.todos.tasks.is_empty() {
+                self.save_todos();
             }
         }
     }
