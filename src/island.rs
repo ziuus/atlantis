@@ -570,6 +570,7 @@ pub enum IslandIpcEvent {
     ToggleTools,
     ShowOsd(u8, u32),
     SetDockIcons(u8),
+    SetEdgePosition(u8),
     ToggleAppDock,
     ToggleLauncher,
     Notification(NotificationData),
@@ -701,6 +702,7 @@ pub struct IslandWidget {
     pub pending_toggle_tools: bool,
     pub pending_osd: Option<(u8, u32)>,
     pub pending_dock_icons: Option<u8>,
+    pub pending_edge_position: Option<u8>,
 
     pub press_pos: [f32; 2],
     pub press_time: Instant,
@@ -1325,6 +1327,7 @@ impl IslandWidget {
             pending_toggle_tools: false,
             pending_osd: None,
             pending_dock_icons: None,
+            pending_edge_position: None,
 
             press_pos: [0.0, 0.0],
             press_time: Instant::now(),
@@ -2311,6 +2314,9 @@ impl IslandWidget {
                 }
                 IslandIpcEvent::SetDockIcons(mode) => {
                     self.pending_dock_icons = Some(mode);
+                }
+                IslandIpcEvent::SetEdgePosition(mode) => {
+                    self.pending_edge_position = Some(mode);
                 }
                 IslandIpcEvent::ToggleAppDock => {
                     toggle_dock = true;
@@ -6593,6 +6599,18 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             || trimmed == "dock icons"
                         {
                             send_evt(IslandIpcEvent::SetDockIcons(3u8));
+                        } else if let Some(rest) = trimmed
+                            .strip_prefix("edges ")
+                            .or_else(|| trimmed.strip_prefix("edge-pos "))
+                        {
+                            let mode = match rest.trim().to_ascii_lowercase().as_str() {
+                                "middle" | "mid" | "center" | "0" => 0u8,
+                                "bottom" | "bot" | "corner" | "corners" | "1" => 1u8,
+                                _ => 2u8, // toggle
+                            };
+                            send_evt(IslandIpcEvent::SetEdgePosition(mode));
+                        } else if trimmed == "edges" || trimmed == "edge-pos" {
+                            send_evt(IslandIpcEvent::SetEdgePosition(2u8));
                         } else if trimmed == "launcher"
                             || trimmed == "launch"
                             || trimmed == "search"

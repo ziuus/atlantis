@@ -167,6 +167,7 @@ pub struct TodoWidget {
     pub is_hidden_by_window: bool,
     pub needs_redraw: bool,
     pub dock_mode: crate::island::IslandDockMode,
+    pub edge_position: crate::clock::EdgePosition,
 }
 
 impl TodoWidget {
@@ -207,8 +208,9 @@ impl TodoWidget {
     {
         let width = (CARD_W + CARD_PAD * 2.0) as u32; // 408
         let height = (CARD_H + CARD_PAD * 2.0) as u32; // 503
-        let pos_x = 1920i32 - width as i32; // Anchored to right edge middle
-        let pos_y = (1080i32 - height as i32) / 2;
+        let (mw, mh) = crate::compositor::monitor_size();
+        let pos_x = mw - width as i32; // Anchored to right edge middle
+        let pos_y = (mh - height as i32) / 2;
 
         let surface = compositor.create_surface(qh);
         let layer_surface = layer_shell.create_layer_surface(
@@ -340,6 +342,7 @@ impl TodoWidget {
             is_hidden_by_window: false,
             needs_redraw: true,
             dock_mode: crate::island::IslandDockMode::AttachedCurved,
+            edge_position: crate::clock::EdgePosition::Middle,
         };
         widget.load_config();
         widget
@@ -405,22 +408,62 @@ impl TodoWidget {
         self.last_window_check = Instant::now() - Duration::from_secs(60);
     }
 
+    pub fn set_edge_position(&mut self, pos: crate::clock::EdgePosition) {
+        if self.edge_position == pos {
+            return;
+        }
+        self.edge_position = pos;
+        let (_, mh) = crate::compositor::monitor_size();
+        self.pos_y = match pos {
+            crate::clock::EdgePosition::Middle => (mh - self.height as i32) / 2,
+            crate::clock::EdgePosition::Bottom => (mh - self.height as i32 - 8).max(0),
+        };
+        if let Some(ls) = &self.layer_surface {
+            match pos {
+                crate::clock::EdgePosition::Middle => {
+                    ls.set_anchor(Anchor::RIGHT);
+                    ls.set_margin(0, 0, 0, 0);
+                }
+                crate::clock::EdgePosition::Bottom => {
+                    ls.set_anchor(Anchor::RIGHT | Anchor::BOTTOM);
+                    ls.set_margin(0, 0, 8, 0);
+                }
+            }
+            ls.commit();
+        }
+        self.needs_input_region_update = true;
+        self.overlay_dirty = true;
+        self.needs_redraw = true;
+    }
+
+    pub fn set_screen_geometry(&mut self, w: u32, h: u32) {
+        self.pos_x = w as i32 - self.width as i32;
+        self.pos_y = match self.edge_position {
+            crate::clock::EdgePosition::Middle => (h as i32 - self.height as i32) / 2,
+            crate::clock::EdgePosition::Bottom => (h as i32 - self.height as i32 - 8).max(0),
+        };
+        self.needs_input_region_update = true;
+        self.needs_redraw = true;
+    }
+
     pub fn check_window_overlap(&mut self) {
         if self.last_window_check.elapsed() < Duration::from_millis(150) {
             return;
         }
         self.last_window_check = Instant::now();
 
+        let (mw, _) = crate::compositor::monitor_size();
         let check_w = (self.current_w as i32).max(COMPACT_W as i32);
         let check_h = (self.current_h as i32).max(COMPACT_H as i32);
-        let check_x = (1920 - 10 - check_w).max(0);
-        let check_y = (1080 - check_h) / 2;
+        let check_x = (mw - 10 - check_w).max(0);
+        let pill_top = self.card_top_current() as i32;
+        let check_y = self.pos_y + pill_top;
 
         let compact_overlapping =
             crate::island::IslandWidget::query_hyprland_overlap(check_x, check_y, check_w, check_h);
         let expanded_overlapping = if !self.is_compact || self.size_spring.value > 0.1 {
             let exp_h = (self.current_h as i32).max(check_h);
-            let exp_y = (1080 - exp_h) / 2;
+            let exp_y = self.pos_y + self.card_top_expanded() as i32;
             crate::island::IslandWidget::query_hyprland_overlap(check_x, exp_y, check_w, exp_h)
         } else {
             false
@@ -439,10 +482,11 @@ impl TodoWidget {
         } else {
             // Window overlapping: wake when cursor touches right edge middle
             if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
-                let is_at_right_edge = cx >= 1908 && (cy - 540).abs() <= 48;
+                let wake_cy = check_y + check_h / 2;
+                let is_at_right_edge = cx >= (mw - 12) && (cy - wake_cy).abs() <= 48;
                 let inside_widget = !self.is_compact
                     && cx >= check_x - 12
-                    && cx <= 1920
+                    && cx <= mw
                     && cy >= self.pos_y + self.card_top_expanded() as i32 - 8
                     && cy <= self.pos_y + (self.card_top_expanded() + self.target_h) as i32 + 12;
                 if self.is_hovered && !self.is_compact && !inside_widget {
@@ -565,17 +609,31 @@ impl TodoWidget {
     }
 
     pub fn card_top_expanded(&self) -> f32 {
-        ((self.height as f32 - self.target_h) * 0.5).max(8.0)
+        match self.edge_position {
+            crate::clock::EdgePosition::Middle => {
+                ((self.height as f32 - self.target_h) * 0.5).max(8.0)
+            }
+            crate::clock::EdgePosition::Bottom => {
+                (self.height as f32 - 12.0 - self.target_h).max(8.0)
+            }
+        }
     }
 
     pub fn card_top_current(&self) -> f32 {
-        ((self.height as f32 - self.current_h) * 0.5).max(0.0)
+        match self.edge_position {
+            crate::clock::EdgePosition::Middle => {
+                ((self.height as f32 - self.current_h) * 0.5).max(0.0)
+            }
+            crate::clock::EdgePosition::Bottom => {
+                (self.height as f32 - 12.0 - self.current_h).max(0.0)
+            }
+        }
     }
 
     pub fn is_inside(&self, px: f32, py: f32) -> bool {
         let right = self.card_right();
         if self.is_compact {
-            let pill_top = ((self.height as f32) - COMPACT_H) * 0.5 - 6.0;
+            let pill_top = self.card_top_current() - 6.0;
             let pill_bot = pill_top + COMPACT_H + 12.0;
             px >= (right - COMPACT_W - 6.0)
                 && px <= self.width as f32
@@ -596,7 +654,10 @@ impl TodoWidget {
         let right = self.card_right() as i32;
         if self.is_hidden_by_window && self.is_compact {
             let pill_h = COMPACT_H as i32 + 12;
-            let pill_y = ((self.height as i32) - pill_h) / 2;
+            let pill_y = match self.edge_position {
+                crate::clock::EdgePosition::Middle => ((self.height as i32) - pill_h) / 2,
+                crate::clock::EdgePosition::Bottom => (self.height as i32 - 12 - pill_h).max(0),
+            };
             // 3px right-edge wake strip for immediate hover reveal
             region.add((self.width as i32 - 3).max(0), pill_y, 3, pill_h);
             self.surface.set_input_region(Some(&region));
@@ -607,7 +668,10 @@ impl TodoWidget {
         if self.is_compact {
             let pill_x = (right - COMPACT_W as i32 - 6).max(0);
             let pill_h = COMPACT_H as i32 + 12;
-            let pill_y = ((self.height as i32) - pill_h) / 2;
+            let pill_y = match self.edge_position {
+                crate::clock::EdgePosition::Middle => ((self.height as i32) - pill_h) / 2,
+                crate::clock::EdgePosition::Bottom => (self.height as i32 - 12 - pill_h).max(0),
+            };
             region.add(pill_x, pill_y, self.width as i32 - pill_x, pill_h);
         } else {
             let card_x = (right - CARD_W as i32 - 16).max(0);

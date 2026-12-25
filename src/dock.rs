@@ -324,8 +324,8 @@ impl DockWidget {
 
             width,
             height,
-            pos_x: 640,
-            pos_y: 1080 - DOCK_WIN_H as i32,
+            pos_x: (crate::compositor::monitor_size().0 - DOCK_WIN_W as i32) / 2,
+            pos_y: crate::compositor::monitor_size().1 - DOCK_WIN_H as i32,
 
             cursor_pos: [-10.0, -10.0],
             is_hovered: false,
@@ -446,17 +446,25 @@ impl DockWidget {
         self.last_window_check = Instant::now() - Duration::from_secs(60);
     }
 
+    pub fn set_screen_geometry(&mut self, w: u32, h: u32) {
+        self.pos_x = (w as i32 - self.width as i32) / 2;
+        self.pos_y = (h as i32 - self.height as i32).max(0);
+        self.needs_input_region_update = true;
+        self.needs_redraw = true;
+    }
+
     pub fn check_window_overlap(&mut self) {
         if self.last_window_check.elapsed() < Duration::from_millis(150) {
             return;
         }
         self.last_window_check = Instant::now();
 
+        let (mon_w, mon_h) = crate::compositor::monitor_size();
         let check_w = self.active_expanded_w() as i32;
-        let check_x = 960 - check_w / 2;
+        let check_x = mon_w / 2 - check_w / 2;
         let dock_top_mon = self.pos_y + (self.dock_mode.expanded_y() as i32);
-        let check_y = (dock_top_mon - 12).min(1080 - 92);
-        let check_h = 1080 - check_y;
+        let check_y = (dock_top_mon - 12).min(mon_h - 92);
+        let check_h = mon_h - check_y;
 
         let overlapping =
             crate::island::IslandWidget::query_hyprland_overlap(check_x, check_y, check_w, check_h);
@@ -476,8 +484,7 @@ impl DockWidget {
         } else {
             // Windows are overlapping underneath the dock
             if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
-                let mon_w = 1920i32;
-                let mon_h = 1080i32;
+                let (mon_w, mon_h) = crate::compositor::monitor_size();
                 let dock_w = if self.is_compact {
                     self.compact_w as i32
                 } else {

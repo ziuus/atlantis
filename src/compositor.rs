@@ -3,7 +3,27 @@
 //! so Atlantis runs seamlessly across Linux distributions without separate forks.
 
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
+
+static MONITOR_W: AtomicU32 = AtomicU32::new(1920);
+static MONITOR_H: AtomicU32 = AtomicU32::new(1080);
+
+/// Record the active output's logical dimensions so every widget positions itself dynamically.
+pub fn set_monitor_size(w: u32, h: u32) {
+    if w > 0 && h > 0 {
+        MONITOR_W.store(w, Ordering::Relaxed);
+        MONITOR_H.store(h, Ordering::Relaxed);
+    }
+}
+
+/// Read the active output's logical `(width, height)` in pixels.
+pub fn monitor_size() -> (i32, i32) {
+    (
+        MONITOR_W.load(Ordering::Relaxed) as i32,
+        MONITOR_H.load(Ordering::Relaxed) as i32,
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompositorBackend {

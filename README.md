@@ -111,6 +111,7 @@ atlantis wallpaper            # Open Launcher directly in wallpaper picker (>wal
 atlantis record               # Toggle screen recording (wf-recorder)
 atlantis osd vol 70           # Trigger bottom glass OSD (vol | mute | bright <0..100>)
 atlantis dock-icons cycle     # Switch Dock icons (color | glass | app | cycle)
+atlantis edges toggle         # Move Left Hub & Tasks (middle | bottom | toggle)
 
 # Aesthetics & Theme
 atlantis-ctl theme cycle      # Cycle Auto -> Dark -> Light

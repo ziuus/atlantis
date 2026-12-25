@@ -47,6 +47,37 @@ pub const CARD_H: f32 = 455.0;
 pub const COMPACT_W: f32 = 116.0;
 pub const COMPACT_H: f32 = 38.0;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EdgePosition {
+    Middle,
+    Bottom,
+}
+
+impl EdgePosition {
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "bottom" | "bottom-left" | "bottom-right" | "corner" | "corners" | "bot" => {
+                Self::Bottom
+            }
+            _ => Self::Middle,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Middle => "middle",
+            Self::Bottom => "bottom",
+        }
+    }
+
+    pub fn toggle(&self) -> Self {
+        match self {
+            Self::Middle => Self::Bottom,
+            Self::Bottom => Self::Middle,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HubAction {
     None,
@@ -155,6 +186,7 @@ pub struct ClockWidget {
     pub target_h: f32,
     pub size_spring: Spring,
     pub dock_mode: crate::island::IslandDockMode,
+    pub edge_position: EdgePosition,
     pub last_hover_time: Instant,
     pub needs_input_region_update: bool,
 
@@ -287,6 +319,7 @@ impl ClockWidget {
             target_h: COMPACT_H,
             size_spring: Spring::with_params(0.0, spring_params),
             dock_mode: crate::island::IslandDockMode::Floating,
+            edge_position: EdgePosition::Middle,
             last_hover_time: Instant::now() - Duration::from_secs(60),
             needs_input_region_update: true,
 
@@ -359,6 +392,43 @@ impl ClockWidget {
         self.overlay_dirty = true;
     }
 
+    pub fn set_edge_position(&mut self, pos: EdgePosition) {
+        if self.edge_position == pos {
+            return;
+        }
+        self.edge_position = pos;
+        let (_, mh) = crate::compositor::monitor_size();
+        self.pos_y = match pos {
+            EdgePosition::Middle => (mh - self.height as i32) / 2,
+            EdgePosition::Bottom => (mh - self.height as i32 - 8).max(0),
+        };
+        if let Some(ls) = &self.layer_surface {
+            match pos {
+                EdgePosition::Middle => {
+                    ls.set_anchor(Anchor::LEFT);
+                    ls.set_margin(0, 0, 0, 0);
+                }
+                EdgePosition::Bottom => {
+                    ls.set_anchor(Anchor::LEFT | Anchor::BOTTOM);
+                    ls.set_margin(0, 0, 8, 0);
+                }
+            }
+            ls.commit();
+        }
+        self.needs_input_region_update = true;
+        self.overlay_dirty = true;
+        self.needs_redraw = true;
+    }
+
+    pub fn set_screen_geometry(&mut self, _w: u32, h: u32) {
+        self.pos_y = match self.edge_position {
+            EdgePosition::Middle => (h as i32 - self.height as i32) / 2,
+            EdgePosition::Bottom => (h as i32 - self.height as i32 - 8).max(0),
+        };
+        self.needs_input_region_update = true;
+        self.needs_redraw = true;
+    }
+
     pub fn force_next_window_check(&mut self) {
         self.last_window_check = Instant::now() - Duration::from_secs(60);
     }
@@ -368,9 +438,10 @@ impl ClockWidget {
             return;
         }
         self.last_window_check = Instant::now();
+        let (_, pill_top_f, _, _) = self.card_rect();
         let compact_overlapping = crate::island::IslandWidget::query_hyprland_overlap(
             0,
-            self.pos_y + (self.height as i32 - COMPACT_H as i32) / 2 - 8,
+            self.pos_y + pill_top_f as i32 - 8,
             (CARD_PAD + COMPACT_W + 12.0) as i32,
             (COMPACT_H + 16.0) as i32,
         );
@@ -384,7 +455,8 @@ impl ClockWidget {
         if !compact_overlapping {
             self.is_hidden_by_window = false;
         } else if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
-            let at_left_edge = cx <= 12 && (cy - 540).abs() <= 48;
+            let wake_cy = self.pos_y + (pill_top_f + COMPACT_H * 0.5) as i32;
+            let at_left_edge = cx <= 12 && (cy - wake_cy).abs() <= 48;
             let (left, top, w, h) = self.card_rect();
             let inside = !self.is_compact
                 && cx >= (self.pos_x as f32 + left - 10.0) as i32
@@ -418,7 +490,10 @@ impl ClockWidget {
         let w = COMPACT_W + (CARD_W - COMPACT_W) * ease;
         let h = COMPACT_H + (CARD_H - COMPACT_H) * ease;
         let left = 12.0 + (CARD_PAD - 12.0) * ease;
-        let top = (self.height as f32 - h) * 0.5;
+        let top = match self.edge_position {
+            EdgePosition::Middle => (self.height as f32 - h) * 0.5,
+            EdgePosition::Bottom => (self.height as f32 - 12.0 - h).max(0.0),
+        };
         (left, top, w, h)
     }
 
@@ -494,7 +569,10 @@ impl ClockWidget {
         let region = compositor.wl_compositor().create_region(qh, ());
         if self.is_hidden_by_window && self.is_compact {
             let pill_h = COMPACT_H as i32 + 12;
-            let pill_y = ((self.height as i32) - pill_h) / 2;
+            let pill_y = match self.edge_position {
+                EdgePosition::Middle => ((self.height as i32) - pill_h) / 2,
+                EdgePosition::Bottom => (self.height as i32 - 12 - pill_h).max(0),
+            };
             // 3px left-edge wake strip mirrors todo.rs right-edge wake strip
             region.add(0, pill_y, 3, pill_h);
             self.surface.set_input_region(Some(&region));

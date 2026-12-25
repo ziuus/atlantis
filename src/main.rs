@@ -139,6 +139,11 @@ impl OutputHandler for ShellApp {
             } else {
                 (1920, 1080)
             };
+            compositor::set_monitor_size(w, h);
+            self.clock.set_screen_geometry(w, h);
+            self.todo.set_screen_geometry(w, h);
+            self.dock.set_screen_geometry(w, h);
+            self.control_center.set_screen_geometry(w, h);
             self.center_hero.set_screen_geometry(w, h);
             self.launcher.set_screen_geometry(w, h);
             self.ripple.set_screen_geometry(w, h);
@@ -162,6 +167,11 @@ impl OutputHandler for ShellApp {
             } else {
                 (1920, 1080)
             };
+            compositor::set_monitor_size(w, h);
+            self.clock.set_screen_geometry(w, h);
+            self.todo.set_screen_geometry(w, h);
+            self.dock.set_screen_geometry(w, h);
+            self.control_center.set_screen_geometry(w, h);
             self.center_hero.set_screen_geometry(w, h);
             self.launcher.set_screen_geometry(w, h);
             self.ripple.set_screen_geometry(w, h);
@@ -1015,6 +1025,14 @@ impl ShellApp {
                     if let Some(hov) = clk.get("hover_to_expand").and_then(|v| v.as_bool()) {
                         self.clock.hover_to_expand = hov;
                     }
+                    if let Some(pos) = clk
+                        .get("edge_position")
+                        .or_else(|| clk.get("position"))
+                        .and_then(|v| v.as_str())
+                    {
+                        self.clock
+                            .set_edge_position(crate::clock::EdgePosition::from_str(pos));
+                    }
                 }
 
                 if let Some(c) = val.get("center_hero").or_else(|| val.get("center_clock")) {
@@ -1073,6 +1091,14 @@ impl ShellApp {
                     }
                     if let Some(hov) = td.get("hover_to_expand").and_then(|v| v.as_bool()) {
                         self.todo.hover_to_expand = hov;
+                    }
+                    if let Some(pos) = td
+                        .get("edge_position")
+                        .or_else(|| td.get("position"))
+                        .and_then(|v| v.as_str())
+                    {
+                        self.todo
+                            .set_edge_position(crate::clock::EdgePosition::from_str(pos));
                     }
                 }
 
@@ -1274,6 +1300,7 @@ fn print_cli_help() {
            clipboard | record             Open Clipboard History or toggle Screen Record\n  \
            osd <vol|mute|bright> <0..100> Show floating Liquid Glass OSD HUD\n  \
            dock-icons <color|glass|app|cycle>\n                                 Switch Dock icon style (Color, Glass, App)\n  \
+           edges <middle|bottom|toggle>   Move Left Hub & Tasks to side middle or bottom corners\n  \
            notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
            overview                       Open System Overview + workspace switcher\n  \
            workspace <1..5>               Switch active workspace (alias: ws)\n  \
@@ -1948,7 +1975,9 @@ fn main() {
             launcher.height,
         );
         launcher.update_wallpaper(launcher_crop);
-        let auto_accent = theme::extract_wallpaper_accent(cache, 1920, 1080);
+        let (mw, mh) = compositor::monitor_size();
+        let auto_accent =
+            theme::extract_wallpaper_accent(cache, mw.max(1) as u32, mh.max(1) as u32);
         clock.accent_color = auto_accent;
         island.accent_color = auto_accent;
         todo.accent_color = auto_accent;
@@ -2180,6 +2209,55 @@ fn main() {
             };
             app.dock.set_icon_style(next);
             app.dock.draw();
+        }
+        if let Some(mode) = app.island.pending_edge_position.take() {
+            let next = match mode {
+                0 => clock::EdgePosition::Middle,
+                1 => clock::EdgePosition::Bottom,
+                _ => app.clock.edge_position.toggle(),
+            };
+            app.clock.set_edge_position(next);
+            app.todo.set_edge_position(next);
+            // Persist in config.json for next launch
+            let home = std::env::var("HOME").unwrap_or_default();
+            let conf_path = format!("{}/.config/atlantis/config.json", home);
+            if let Ok(content) = std::fs::read_to_string(&conf_path) {
+                if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&content) {
+                    for sec in ["clock", "todo"] {
+                        if let Some(obj) = val.get_mut(sec).and_then(|s| s.as_object_mut()) {
+                            obj.insert(
+                                "edge_position".to_string(),
+                                serde_json::Value::String(next.as_str().to_string()),
+                            );
+                        }
+                    }
+                    if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+                        let _ = std::fs::write(&conf_path, pretty);
+                    }
+                }
+            }
+            if let Some(cache) = app.wallpaper_mgr.cached_buffer() {
+                let c = WallpaperManager::get_wallpaper_crop(
+                    cache,
+                    app.clock.pos_x.max(0) as u32,
+                    app.clock.pos_y.max(0) as u32,
+                    app.clock.width,
+                    app.clock.height,
+                );
+                app.clock.update_wallpaper(c);
+                let t = WallpaperManager::get_wallpaper_crop(
+                    cache,
+                    app.todo.pos_x.max(0) as u32,
+                    app.todo.pos_y.max(0) as u32,
+                    app.todo.width,
+                    app.todo.height,
+                );
+                app.todo.update_wallpaper(t);
+            }
+            app.clock.apply_input_region(&app.compositor_state, &qh);
+            app.todo.apply_input_region(&app.compositor_state, &qh);
+            app.clock.draw();
+            app.todo.draw();
         }
         if toggle_clock {
             app.clock.toggle_expand();
@@ -2450,7 +2528,9 @@ fn main() {
         // Check wallpaper updates across all widgets
         if app.wallpaper_mgr.check_update() {
             if let Some(cache) = app.wallpaper_mgr.cached_buffer() {
-                let auto_accent = theme::extract_wallpaper_accent(cache, 1920, 1080);
+                let (mw, mh) = compositor::monitor_size();
+                let auto_accent =
+                    theme::extract_wallpaper_accent(cache, mw.max(1) as u32, mh.max(1) as u32);
                 app.clock.accent_color = auto_accent;
                 app.island.accent_color = auto_accent;
                 app.todo.accent_color = auto_accent;

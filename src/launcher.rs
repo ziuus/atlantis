@@ -200,7 +200,7 @@ impl LauncherWidget {
     {
         let width = LAUNCHER_W;
         let height = LAUNCHER_H;
-        let pos_x = (1920 - width as i32) / 2;
+        let pos_x = (crate::compositor::monitor_size().0 - width as i32) / 2;
         let pos_y = 200;
 
         let surface = compositor.create_surface(qh);

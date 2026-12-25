@@ -1474,13 +1474,20 @@ impl ControlCenterWidget {
         self.last_window_check = Instant::now() - Duration::from_secs(60);
     }
 
+    pub fn set_screen_geometry(&mut self, w: u32, _h: u32) {
+        self.pos_x = (w as i32 - self.width as i32 - 14).max(0);
+        self.needs_input_region_update = true;
+        self.needs_redraw = true;
+    }
+
     pub fn check_window_overlap(&mut self) {
         if self.last_window_check.elapsed() < Duration::from_millis(180) {
             return;
         }
         self.last_window_check = Instant::now();
+        let (mw, _) = crate::compositor::monitor_size();
         let check_w = self.current_w as i32;
-        let check_x = 1920 - 24 - check_w;
+        let check_x = mw - 24 - check_w;
         let check_h = (self.current_h as i32).max(50);
         let compact_overlapping =
             crate::island::IslandWidget::query_hyprland_overlap(check_x, 0, check_w, 50);
@@ -1499,10 +1506,10 @@ impl ControlCenterWidget {
         if !compact_overlapping {
             self.is_hidden_by_window = false;
         } else if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
-            let at_top_right = cx >= 1740 && cy <= 12;
+            let at_top_right = cx >= (mw - 180) && cy <= 12;
             let inside = !self.is_compact
                 && cx >= self.pos_x
-                && cx <= 1920
+                && cx <= mw
                 && cy >= 0
                 && cy <= self.current_h as i32 + 20;
             if self.is_hovered && !self.is_compact && !inside {
