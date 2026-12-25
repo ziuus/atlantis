@@ -207,7 +207,7 @@ impl TodoWidget {
     {
         let width = (CARD_W + CARD_PAD * 2.0) as u32; // 408
         let height = (CARD_H + CARD_PAD * 2.0) as u32; // 503
-        let pos_x = 0i32; // Anchored to left edge middle
+        let pos_x = 1920i32 - width as i32; // Anchored to right edge middle
         let pos_y = (1080i32 - height as i32) / 2;
 
         let surface = compositor.create_surface(qh);
@@ -219,7 +219,7 @@ impl TodoWidget {
             None,
         );
 
-        layer_surface.set_anchor(Anchor::LEFT);
+        layer_surface.set_anchor(Anchor::RIGHT);
         layer_surface.set_size(width, height);
         layer_surface.set_margin(0, 0, 0, 0);
         layer_surface.set_exclusive_zone(0);
@@ -413,7 +413,7 @@ impl TodoWidget {
 
         let check_w = (self.current_w as i32).max(COMPACT_W as i32);
         let check_h = (self.current_h as i32).max(COMPACT_H as i32);
-        let check_x = self.card_left() as i32;
+        let check_x = (1920 - 10 - check_w).max(0);
         let check_y = (1080 - check_h) / 2;
 
         let compact_overlapping =
@@ -437,18 +437,18 @@ impl TodoWidget {
             // Empty desktop: always show tasks pill on wallpaper
             self.is_hidden_by_window = false;
         } else {
-            // Window overlapping: wake when cursor touches left edge middle
+            // Window overlapping: wake when cursor touches right edge middle
             if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
-                let is_at_left_edge = cx <= 12 && (cy - 540).abs() <= 48;
+                let is_at_right_edge = cx >= 1908 && (cy - 540).abs() <= 48;
                 let inside_widget = !self.is_compact
-                    && cx >= 0
-                    && cx <= check_x + self.current_w as i32 + 12
+                    && cx >= check_x - 12
+                    && cx <= 1920
                     && cy >= self.pos_y + self.card_top_expanded() as i32 - 8
                     && cy <= self.pos_y + (self.card_top_expanded() + self.target_h) as i32 + 12;
                 if self.is_hovered && !self.is_compact && !inside_widget {
                     self.is_hovered = false;
                 }
-                if is_at_left_edge || self.is_hovered {
+                if is_at_right_edge || self.is_hovered {
                     self.is_hidden_by_window = false;
                     self.last_hover_time = Instant::now();
                 } else if !self.is_compact {
@@ -499,7 +499,7 @@ impl TodoWidget {
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
         let fallback = WallpaperManager::is_buffer_light(&crop);
-        let pill_cx = self.card_left() + COMPACT_W * 0.5;
+        let pill_cx = self.card_right() - COMPACT_W * 0.5;
         let pill_cy = (self.height as f32) * 0.5;
         self.is_wallpaper_light = crate::dock::DockWidget::region_is_light(
             Some(&crop),
@@ -540,12 +540,17 @@ impl TodoWidget {
         }
     }
 
-    pub fn card_left(&self) -> f32 {
-        match self.dock_mode {
+    pub fn card_right(&self) -> f32 {
+        let inset = match self.dock_mode {
             crate::island::IslandDockMode::Floating => 14.0,
             crate::island::IslandDockMode::AttachedStraight
             | crate::island::IslandDockMode::AttachedCurved => 10.0,
-        }
+        };
+        self.width as f32 - inset
+    }
+
+    pub fn card_left(&self) -> f32 {
+        self.card_right() - CARD_W
     }
 
     pub fn card_top_expanded(&self) -> f32 {
@@ -557,15 +562,17 @@ impl TodoWidget {
     }
 
     pub fn is_inside(&self, px: f32, py: f32) -> bool {
-        let left = self.card_left();
+        let right = self.card_right();
         if self.is_compact {
             let pill_top = ((self.height as f32) - COMPACT_H) * 0.5 - 6.0;
             let pill_bot = pill_top + COMPACT_H + 12.0;
-            (0.0..=(left + COMPACT_W + 6.0)).contains(&px) && (pill_top..=pill_bot).contains(&py)
+            px >= (right - COMPACT_W - 6.0)
+                && px <= self.width as f32
+                && (pill_top..=pill_bot).contains(&py)
         } else {
             let top = self.card_top_expanded() - 8.0;
             let bot = top + self.target_h + 24.0;
-            (0.0..=(left + CARD_W + 16.0)).contains(&px) && (top..=bot).contains(&py)
+            px >= (right - CARD_W - 16.0) && px <= self.width as f32 && (top..=bot).contains(&py)
         }
     }
 
@@ -575,27 +582,27 @@ impl TodoWidget {
     {
         self.needs_input_region_update = false;
         let region = compositor.wl_compositor().create_region(qh, ());
-        let left = self.card_left() as i32;
+        let right = self.card_right() as i32;
         if self.is_hidden_by_window && self.is_compact {
             let pill_h = COMPACT_H as i32 + 12;
             let pill_y = ((self.height as i32) - pill_h) / 2;
-            // 3px left-edge wake strip for immediate hover reveal
-            region.add(0, pill_y, 3, pill_h);
+            // 3px right-edge wake strip for immediate hover reveal
+            region.add((self.width as i32 - 3).max(0), pill_y, 3, pill_h);
             self.surface.set_input_region(Some(&region));
             region.destroy();
             self.surface.commit();
             return;
         }
         if self.is_compact {
-            let pill_w = left + COMPACT_W as i32 + 6;
+            let pill_x = (right - COMPACT_W as i32 - 6).max(0);
             let pill_h = COMPACT_H as i32 + 12;
             let pill_y = ((self.height as i32) - pill_h) / 2;
-            region.add(0, pill_y, pill_w, pill_h);
+            region.add(pill_x, pill_y, self.width as i32 - pill_x, pill_h);
         } else {
-            let card_w = (left + CARD_W as i32 + 16).min(self.width as i32);
+            let card_x = (right - CARD_W as i32 - 16).max(0);
             let card_y = (self.card_top_expanded() as i32 - 8).max(0);
             let card_h = (self.target_h as i32 + 24).min(self.height as i32 - card_y);
-            region.add(0, card_y, card_w, card_h);
+            region.add(card_x, card_y, self.width as i32 - card_x, card_h);
         }
         self.surface.set_input_region(Some(&region));
         region.destroy();
@@ -2426,7 +2433,9 @@ impl TodoWidget {
             Vec::new()
         };
 
-        let card_left = self.card_left();
+        let card_right = self.card_right();
+        let card_left_exp = self.card_left();
+        let card_left_cur = card_right - self.current_w;
         let card_top_cur = self.card_top_current();
         let card_top_exp = self.card_top_expanded();
 
@@ -2444,8 +2453,8 @@ impl TodoWidget {
             self.render_ui_overlay(&mut content_buf);
 
             let alpha_factor = ((t - 0.1) / 0.9).clamp(0.0, 1.0);
-            let slide_x = ((1.0 - t) * -20.0) as i32;
-            let dst_x = (card_left as i32 + slide_x).max(0) as usize;
+            let slide_x = ((1.0 - t) * 20.0) as i32;
+            let dst_x = (card_left_exp as i32 + slide_x).max(0) as usize;
             let stride_src = content_w * 4;
             let stride_dst = self.width as usize * 4;
 
@@ -2491,7 +2500,7 @@ impl TodoWidget {
             let shadow_col =
                 crate::dock::DockWidget::optical_shadow(is_light, is_liquid, comp_alpha);
 
-            let pill_cx = card_left + COMPACT_W * 0.5;
+            let pill_cx = card_right - COMPACT_W * 0.5;
             let pill_cy = (self.height as f32) * 0.5;
             UIFont::draw_check_icon(
                 &mut overlay_buf,
@@ -2570,7 +2579,7 @@ impl TodoWidget {
                 (-10.0, -10.0)
             };
 
-            let x_norm = card_left / (self.width as f32);
+            let x_norm = card_left_cur / (self.width as f32);
             let y_norm = card_top_cur / (self.height as f32);
             let w_norm = self.current_w / (self.width as f32);
             let h_norm = self.current_h / (self.height as f32);

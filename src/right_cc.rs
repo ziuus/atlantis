@@ -28,8 +28,8 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrL
 pub const CC_CARD_W: f32 = 360.0;
 pub const CC_CARD_H: f32 = 356.0;
 pub const CC_PAD: f32 = 24.0;
-pub const CC_COMPACT_W: f32 = 132.0;
-pub const CC_COMPACT_H: f32 = 36.0;
+pub const CC_COMPACT_W: f32 = 82.0;
+pub const CC_COMPACT_H: f32 = 34.0;
 
 /// Action returned to `ShellApp` when a shell-level toggle or Power trigger fires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1215,49 +1215,91 @@ impl ControlCenterWidget {
                 } else {
                     [255, 255, 255, (255.0 * comp_a) as u8]
                 };
+                let dim_ink = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.40) as u8];
                 let pill_cx = card_right - CC_COMPACT_W * 0.5;
                 let pill_cy = card_top + CC_COMPACT_H * 0.5;
-                UIFont::draw_settings_icon(
+
+                // Iconic macOS Control Center double-toggle glyph (no clunky "Controls" label)
+                let gx = pill_cx - 17.0;
+                // Top toggle capsule (outlined + right filled dot)
+                UIFont::draw_rounded_rect_stroke(
                     &mut self.overlay_buffer,
                     self.width,
                     self.height,
-                    pill_cx - 38.0,
-                    pill_cy,
+                    gx,
+                    pill_cy - 4.4,
+                    7.8,
+                    3.2,
+                    3.2,
+                    1.2,
                     ink,
                 );
-                self.font.draw_text_centered_y(
+                UIFont::draw_rounded_rect_fill(
                     &mut self.overlay_buffer,
                     self.width,
                     self.height,
-                    "Controls",
-                    pill_cx - 22.0,
-                    pill_cy,
-                    13.2,
+                    gx + 4.3,
+                    pill_cy - 4.4,
+                    2.2,
+                    2.2,
+                    2.2,
                     ink,
-                    [0, 0, 0, 0],
-                    FontWeight::SemiBold,
                 );
-                let wifi_col = if self.controls.wifi_on {
-                    [
-                        self.accent_color[0],
-                        self.accent_color[1],
-                        self.accent_color[2],
-                        (255.0 * comp_a) as u8,
-                    ]
+                // Bottom toggle capsule (filled pill + left contrast knob)
+                UIFont::draw_rounded_rect_fill(
+                    &mut self.overlay_buffer,
+                    self.width,
+                    self.height,
+                    gx,
+                    pill_cy + 4.4,
+                    7.8,
+                    3.2,
+                    3.2,
+                    ink,
+                );
+                let knob_col = if is_light {
+                    [245, 247, 252, (255.0 * comp_a) as u8]
                 } else {
-                    [ink[0], ink[1], ink[2], (110.0 * comp_a) as u8]
+                    [18, 22, 30, (255.0 * comp_a) as u8]
                 };
                 UIFont::draw_rounded_rect_fill(
                     &mut self.overlay_buffer,
                     self.width,
                     self.height,
-                    pill_cx + 46.0,
-                    pill_cy,
-                    4.0,
-                    4.0,
-                    4.0,
-                    wifi_col,
+                    gx - 4.1,
+                    pill_cy + 4.4,
+                    2.0,
+                    2.0,
+                    2.0,
+                    knob_col,
                 );
+
+                // Crisp Wi-Fi icon showing connectivity state at a glance
+                glass_core::font::icons::draw_vector_icon(
+                    &mut self.overlay_buffer,
+                    self.width,
+                    self.height,
+                    pill_cx + 12.0,
+                    pill_cy,
+                    14.5,
+                    1.6,
+                    if self.controls.wifi_on { ink } else { dim_ink },
+                    glass_core::font::icons::ICON_WIFI,
+                );
+                // Tiny muted dot only when volume is muted
+                if self.controls.vol_muted {
+                    UIFont::draw_rounded_rect_fill(
+                        &mut self.overlay_buffer,
+                        self.width,
+                        self.height,
+                        pill_cx + 27.0,
+                        pill_cy,
+                        2.8,
+                        2.8,
+                        2.8,
+                        [255, 69, 58, (255.0 * comp_a) as u8],
+                    );
+                }
             }
         }
 
