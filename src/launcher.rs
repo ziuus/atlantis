@@ -1275,6 +1275,20 @@ impl LauncherWidget {
     fn system_actions() -> Vec<DesktopApp> {
         vec![
             DesktopApp {
+                name: "Atlantis Settings".into(),
+                exec: "echo settings > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Open in-shell Liquid Glass Settings Studio".into(),
+                icon: "preferences-system".into(),
+                is_action: true,
+            },
+            DesktopApp {
+                name: "System Tray".into(),
+                exec: "echo tray > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Browse and activate background SNI tray apps".into(),
+                icon: "preferences-desktop-notification".into(),
+                is_action: true,
+            },
+            DesktopApp {
                 name: "Control Center".into(),
                 exec: "echo controls > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
                 comment: "Open Atlantis Control Center".into(),
@@ -1473,6 +1487,67 @@ impl LauncherWidget {
             .collect()
     }
 
+    fn tray_entries(filter: &str) -> Vec<DesktopApp> {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let path = format!("{home}/.local/state/atlantis_tray.json");
+        let mut items = Vec::new();
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if let Ok(serde_json::Value::Array(list)) = serde_json::from_str(&content) {
+                for v in list {
+                    let title = v
+                        .get("title")
+                        .and_then(|s| s.as_str())
+                        .or_else(|| v.get("id").and_then(|s| s.as_str()))
+                        .unwrap_or("Tray App")
+                        .to_string();
+                    if !filter.is_empty() && !title.to_lowercase().contains(filter) {
+                        continue;
+                    }
+                    let service = v
+                        .get("service")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let obj_path = v
+                        .get("path")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("/StatusNotifierItem")
+                        .to_string();
+                    let icon = v
+                        .get("icon_name")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("application-x-executable")
+                        .to_string();
+                    let status = v.get("status").and_then(|s| s.as_str()).unwrap_or("Active");
+                    if service.is_empty() {
+                        continue;
+                    }
+                    let svc_esc = service.replace('\'', "'\\''");
+                    let path_esc = obj_path.replace('\'', "'\\''");
+                    items.push(DesktopApp {
+                        name: title,
+                        exec: format!(
+                            "\"{home}/.local/bin/atlantis-tray.py\" activate '{svc_esc}' '{path_esc}'"
+                        ),
+                        comment: format!("{status} · Enter to activate"),
+                        icon,
+                        is_action: true,
+                    });
+                }
+            }
+        }
+        if items.is_empty() {
+            items.push(DesktopApp {
+                name: "No tray apps registered".into(),
+                exec: format!("\"{home}/.local/bin/atlantis-tray.py\" daemon &"),
+                comment: "Background SNI watcher active — start Discord/Steam/OBS".into(),
+                icon: "preferences-desktop-notification".into(),
+                is_action: true,
+            });
+        }
+        items
+    }
+
     fn refilter(&mut self) {
         self.filtered.clear();
         let q = self.query.trim().to_lowercase();
@@ -1498,6 +1573,14 @@ impl LauncherWidget {
             .or_else(|| if q == "wall" { Some("") } else { None })
         {
             for item in Self::wallpaper_entries(rest.trim()) {
+                self.filtered.push(SearchResult::App(item));
+            }
+        } else if let Some(rest) = q
+            .strip_prefix(">tray")
+            .or_else(|| q.strip_prefix("tray "))
+            .or_else(|| if q == "tray" { Some("") } else { None })
+        {
+            for item in Self::tray_entries(rest.trim()) {
                 self.filtered.push(SearchResult::App(item));
             }
         } else if let Some(cmd_q) = q.strip_prefix('>') {
@@ -1564,12 +1647,15 @@ impl LauncherWidget {
         let q = self.query.trim().to_lowercase();
         let is_clip = q.starts_with(">clip") || q == "clip" || q.starts_with("clip ");
         let is_wall = q.starts_with(">wall") || q == "wall" || q.starts_with("wall ");
+        let is_tray = q.starts_with(">tray") || q == "tray" || q.starts_with("tray ");
         let is_actions_mode = q.starts_with('>');
         let is_calc_mode = Self::eval_math(&self.query).is_some();
         let mode_label = if is_clip {
             "Clip"
         } else if is_wall {
             "Wall"
+        } else if is_tray {
+            "Tray"
         } else if is_actions_mode {
             "Actions"
         } else if is_calc_mode {

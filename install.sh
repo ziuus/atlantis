@@ -186,6 +186,9 @@ echo "==> Installing binaries to $BIN_DIR..."
 mkdir -p "$BIN_DIR"
 install -Dm755 "target/release/atlantis" "$BIN_DIR/atlantis"
 ln -sf atlantis "$BIN_DIR/liquid-shell"
+if [ -f "scripts/atlantis-tray.py" ]; then
+    install -Dm755 "scripts/atlantis-tray.py" "$BIN_DIR/atlantis-tray.py"
+fi
 
 if [ -f "bin/atlantis-ctl" ]; then
     install -Dm755 "bin/atlantis-ctl" "$BIN_DIR/atlantis-ctl"

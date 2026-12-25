@@ -1508,6 +1508,7 @@ fn print_cli_help() {
            dock-icons <color|glass|app|cycle>\n                                 Switch Dock icon style (Color, Glass, App)\n  \
            edges <middle|bottom|toggle>   Move Left Hub & Tasks to side middle or bottom corners\n  \
            settings                       Open in-shell Liquid Glass Settings panel\n  \
+           tray                           Open live StatusNotifierItem System Tray in Launcher\n  \
            notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
            overview                       Open System Overview + workspace switcher\n  \
            workspace <1..5>               Switch active workspace (alias: ws)\n  \
@@ -2041,6 +2042,20 @@ fn main() {
     let (wakeup_read_fd, wakeup_write_fd) = (pipe_fds[0], pipe_fds[1]);
 
     // Start async cold-cache wallpaper decode BEFORE GPU init so they overlap
+    // Launch optional lightweight SNI StatusNotifierWatcher helper (exits silently if another owns the bus).
+    {
+        let tray_home = std::env::var("HOME").unwrap_or_default();
+        let tray_script = format!("{}/.local/bin/atlantis-tray.py", tray_home);
+        if std::path::Path::new(&tray_script).exists() {
+            let _ = std::process::Command::new("python3")
+                .args([&tray_script, "daemon"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        }
+    }
+
     let mut wallpaper_mgr = WallpaperManager::new_async(Some(wakeup_write_fd));
     let mut hypr_socket2 = connect_hyprland_socket2();
     let mut hypr_event_buf = String::new();
@@ -2437,6 +2452,10 @@ fn main() {
             app.sync_settings_panel();
             app.settings.toggle();
             app.settings.draw();
+        }
+        if app.island.pending_toggle_tray {
+            app.island.pending_toggle_tray = false;
+            app.launcher.open_with_query(">tray ");
         }
         if let Some((kind_id, val)) = app.island.pending_osd.take() {
             let kind = match kind_id {
