@@ -569,6 +569,7 @@ pub enum IslandIpcEvent {
     ToggleRecord,
     ToggleTools,
     ShowOsd(u8, u32),
+    SetDockIcons(u8),
     ToggleAppDock,
     ToggleLauncher,
     Notification(NotificationData),
@@ -699,6 +700,7 @@ pub struct IslandWidget {
     pub pending_toggle_record: bool,
     pub pending_toggle_tools: bool,
     pub pending_osd: Option<(u8, u32)>,
+    pub pending_dock_icons: Option<u8>,
 
     pub press_pos: [f32; 2],
     pub press_time: Instant,
@@ -1322,6 +1324,7 @@ impl IslandWidget {
             pending_toggle_record: false,
             pending_toggle_tools: false,
             pending_osd: None,
+            pending_dock_icons: None,
 
             press_pos: [0.0, 0.0],
             press_time: Instant::now(),
@@ -2305,6 +2308,9 @@ impl IslandWidget {
                 }
                 IslandIpcEvent::ShowOsd(kind, val) => {
                     self.pending_osd = Some((kind, val));
+                }
+                IslandIpcEvent::SetDockIcons(mode) => {
+                    self.pending_dock_icons = Some(mode);
                 }
                 IslandIpcEvent::ToggleAppDock => {
                     toggle_dock = true;
@@ -6570,6 +6576,23 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                                 _ => 0u8,
                             };
                             send_evt(IslandIpcEvent::ShowOsd(kind_id, val_n));
+                        } else if let Some(rest) = trimmed
+                            .strip_prefix("dock-icons ")
+                            .or_else(|| trimmed.strip_prefix("dock_icons "))
+                            .or_else(|| trimmed.strip_prefix("dock icons "))
+                        {
+                            let mode = match rest.trim().to_ascii_lowercase().as_str() {
+                                "color" | "colour" | "vivid" | "0" => 0u8,
+                                "glass" | "liquid" | "crystal" | "1" => 1u8,
+                                "app" | "apps" | "original" | "xdg" | "2" => 2u8,
+                                _ => 3u8, // cycle
+                            };
+                            send_evt(IslandIpcEvent::SetDockIcons(mode));
+                        } else if trimmed == "dock-icons"
+                            || trimmed == "dock_icons"
+                            || trimmed == "dock icons"
+                        {
+                            send_evt(IslandIpcEvent::SetDockIcons(3u8));
                         } else if trimmed == "launcher"
                             || trimmed == "launch"
                             || trimmed == "search"

@@ -222,7 +222,10 @@ pub struct DockWidget {
 
     pub items: Vec<DockItem>,
     pub item_scales: Vec<f32>,
+    pub icon_style: crate::glass_icons::DockIconStyle,
     pub icon_cache: std::collections::HashMap<String, Option<Vec<u8>>>,
+    pub glass_icon_cache:
+        std::collections::HashMap<(String, crate::glass_icons::DockIconStyle, bool), Vec<u8>>,
     pub last_client_poll: Instant,
     pub pressed_item: Option<usize>,
 
@@ -353,7 +356,9 @@ impl DockWidget {
 
             items: DockItem::defaults(),
             item_scales: vec![1.0; DockItem::defaults().len()],
+            icon_style: crate::glass_icons::DockIconStyle::Color,
             icon_cache: std::collections::HashMap::new(),
+            glass_icon_cache: std::collections::HashMap::new(),
             last_client_poll: Instant::now(),
             pressed_item: None,
 
@@ -388,18 +393,51 @@ impl DockWidget {
         (self.items.len() as f32 * 64.0 + 36.0).clamp(180.0, DOCK_EXPANDED_W)
     }
 
-    fn warm_icons(&mut self) {
-        const DOCK_ICON_SZ: u32 = 64;
-        for item in &self.items {
-            if self.icon_cache.contains_key(&item.icon) {
-                continue;
-            }
-            let decoded = crate::icons::decode_first_icon_rgba(
-                &[&item.icon, &item.class, &item.command],
-                DOCK_ICON_SZ,
-            );
-            self.icon_cache.insert(item.icon.clone(), decoded);
+    pub fn set_icon_style(&mut self, style: crate::glass_icons::DockIconStyle) {
+        if self.icon_style != style {
+            self.icon_style = style;
+            self.warm_icons();
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
+            self.save_config();
         }
+    }
+
+    fn warm_icons(&mut self) {
+        if self.icon_style == crate::glass_icons::DockIconStyle::App {
+            const DOCK_ICON_SZ: u32 = 64;
+            for item in &self.items {
+                if self.icon_cache.contains_key(&item.icon) {
+                    continue;
+                }
+                let decoded = crate::icons::decode_first_icon_rgba(
+                    &[&item.icon, &item.class, &item.command],
+                    DOCK_ICON_SZ,
+                );
+                self.icon_cache.insert(item.icon.clone(), decoded);
+            }
+        } else {
+            let style = self.icon_style;
+            for item in &self.items {
+                for is_light in [false, true] {
+                    let key = (Self::glass_icon_key(item), style, is_light);
+                    self.glass_icon_cache.entry(key).or_insert_with(|| {
+                        crate::glass_icons::render_dock_icon_rgba(
+                            &item.icon,
+                            &item.name,
+                            &item.command,
+                            style,
+                            is_light,
+                        )
+                    });
+                }
+            }
+        }
+    }
+
+    #[inline]
+    fn glass_icon_key(item: &DockItem) -> String {
+        format!("{}|{}|{}", item.icon, item.name, item.command)
     }
 
     pub fn force_next_window_check(&mut self) {
@@ -512,6 +550,15 @@ impl DockWidget {
                     if let Some(h) = d.get("hover_to_expand").and_then(|v| v.as_bool()) {
                         self.hover_to_expand = h;
                     }
+                    if let Some(st) = d.get("icon_style").and_then(|v| v.as_str()) {
+                        self.icon_style = crate::glass_icons::DockIconStyle::from_str(st);
+                    } else if d
+                        .get("use_app_icons")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false)
+                    {
+                        self.icon_style = crate::glass_icons::DockIconStyle::App;
+                    }
                     if let Some(s) = d.get("style_mode").and_then(|v| v.as_f64()) {
                         self.style_mode = s as f32;
                     }
@@ -559,6 +606,10 @@ impl DockWidget {
                     dock_obj.insert(
                         "mode".to_string(),
                         serde_json::Value::String(self.dock_mode.as_str().to_string()),
+                    );
+                    dock_obj.insert(
+                        "icon_style".to_string(),
+                        serde_json::Value::String(self.icon_style.as_str().to_string()),
                     );
                     if let Ok(formatted) = serde_json::to_string_pretty(&val) {
                         let _ = std::fs::write(&conf_path, formatted);
@@ -1141,49 +1192,80 @@ impl DockWidget {
             // Use unified dock contrast so all dock icons switch cleanly together
             let _ = eff_style;
             let item_is_light = is_light;
-            let item_ink = if item_is_light {
-                if self.pure_bw {
-                    [0, 0, 0, 255]
-                } else {
-                    [14, 18, 26, 255]
-                }
-            } else {
-                [255, 255, 255, 255]
-            };
-            let item_dim = if item_is_light {
-                if self.pure_bw {
-                    [0, 0, 0, 255]
-                } else {
-                    [45, 55, 75, 230]
-                }
-            } else {
-                if self.pure_bw {
-                    [255, 255, 255, 255]
-                } else {
-                    [200, 215, 235, 230]
-                }
-            };
 
-            let icon_col = if self.pressed_item == Some(idx) {
-                item_dim
-            } else {
-                item_ink
-            };
-
-            // Keep idle icons directly on the lens. Ease in a single
-            // highlight with the same spring that magnifies the icon.
+            // Default: sculpted Liquid Glass squircle icons (no third-party app icons unless opted in).
             let hover = ((scale - 1.0) / 0.25).clamp(0.0, 1.0);
             let emphasis = hover.max(if item.is_focused { 0.35 } else { 0.0 });
-            if let Some(Some(rgba)) = self.icon_cache.get(&item.icon) {
-                let draw_sz = 40.0 * scale;
-                let press_alpha = if self.pressed_item == Some(idx) {
-                    0.78
+            let press_alpha = if self.pressed_item == Some(idx) {
+                0.78
+            } else {
+                1.0
+            };
+
+            if self.icon_style == crate::glass_icons::DockIconStyle::App {
+                if let Some(Some(rgba)) = self.icon_cache.get(&item.icon) {
+                    let draw_sz = 40.0 * scale;
+                    if emphasis > 0.0 {
+                        let fill = if item_is_light {
+                            [0, 0, 0, (18.0 * emphasis) as u8]
+                        } else {
+                            [255, 255, 255, (28.0 * emphasis) as u8]
+                        };
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            item_cx,
+                            item_cy,
+                            23.0 * scale,
+                            23.0 * scale,
+                            12.0 * scale,
+                            fill,
+                        );
+                    }
+                    crate::icons::blit_rgba_rounded_scaled(
+                        buf,
+                        (self.width, self.height),
+                        rgba,
+                        (64, 64),
+                        (item_cx, item_cy),
+                        draw_sz,
+                        draw_sz * 0.22,
+                        press_alpha,
+                    );
                 } else {
-                    1.0
-                };
-                if emphasis > 0.0 {
-                    let fill = if item_is_light {
-                        [0, 0, 0, (18.0 * emphasis) as u8]
+                    let icon_col = if item_is_light {
+                        [14, 18, 26, 255]
+                    } else {
+                        [255, 255, 255, 255]
+                    };
+                    UIFont::draw_dock_icon_scaled(
+                        buf,
+                        self.width,
+                        self.height,
+                        item_cx,
+                        item_cy,
+                        scale * 1.15,
+                        icon_col,
+                        item.icon.as_str(),
+                    );
+                }
+            } else {
+                let style = self.icon_style;
+                let gkey = (Self::glass_icon_key(item), style, item_is_light);
+                let glass_rgba = self.glass_icon_cache.entry(gkey).or_insert_with(|| {
+                    crate::glass_icons::render_dock_icon_rgba(
+                        &item.icon,
+                        &item.name,
+                        &item.command,
+                        style,
+                        item_is_light,
+                    )
+                });
+                // Subtle soft glass aura around hovered / focused icon (Apple Dock style)
+                if emphasis > 0.02 {
+                    let aura = if item_is_light {
+                        [0, 0, 0, (16.0 * emphasis) as u8]
                     } else {
                         [255, 255, 255, (28.0 * emphasis) as u8]
                     };
@@ -1193,51 +1275,20 @@ impl DockWidget {
                         self.height,
                         item_cx,
                         item_cy,
-                        23.0 * scale,
-                        23.0 * scale,
-                        12.0 * scale,
-                        fill,
+                        23.5 * scale,
+                        23.5 * scale,
+                        13.0 * scale,
+                        aura,
                     );
                 }
-                crate::icons::blit_rgba_rounded_scaled(
+                let draw_sz = 50.0 * scale;
+                crate::glass_icons::blit_icon_rgba(
                     buf,
                     (self.width, self.height),
-                    rgba,
-                    (64, 64),
+                    glass_rgba,
                     (item_cx, item_cy),
                     draw_sz,
-                    draw_sz * 0.22,
                     press_alpha,
-                );
-            } else {
-                if emphasis > 0.0 {
-                    let fill = if item_is_light {
-                        [0, 0, 0, (22.0 * emphasis) as u8]
-                    } else {
-                        [255, 255, 255, (34.0 * emphasis) as u8]
-                    };
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        item_cx,
-                        item_cy,
-                        18.0 * scale,
-                        18.0 * scale,
-                        12.0 * scale,
-                        fill,
-                    );
-                }
-
-                UIFont::draw_dock_icon_scaled(
-                    buf,
-                    self.width,
-                    self.height,
-                    item_cx,
-                    item_cy,
-                    scale * 1.15,
-                    icon_col,
-                    item.icon.as_str(),
                 );
             }
 
@@ -1307,25 +1358,9 @@ impl DockWidget {
                     10.5,
                     8.0,
                     if is_light {
-                        [248, 250, 255, 235]
+                        [248, 250, 255, 232]
                     } else {
-                        [18, 22, 30, 235]
-                    },
-                );
-                UIFont::draw_rounded_rect_stroke(
-                    buf,
-                    self.width,
-                    self.height,
-                    tip_cx,
-                    tip_cy,
-                    text_w * 0.5,
-                    10.5,
-                    8.0,
-                    0.9,
-                    if is_light {
-                        [0, 0, 0, 26]
-                    } else {
-                        [255, 255, 255, 20]
+                        [14, 18, 26, 224]
                     },
                 );
 
@@ -1350,8 +1385,9 @@ impl DockWidget {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.width.hash(&mut h);
         self.height.hash(&mut h);
-        ((t * 200.0) as i32).hash(&mut h);
+        ((t * 45.0) as i32).hash(&mut h);
         self.effective_is_light().hash(&mut h);
+        (self.icon_style as u8).hash(&mut h);
         (self.dock_mode as u32).hash(&mut h);
         self.items.len().hash(&mut h);
         let cur_lx = self.cursor_pos[0] * (self.width as f32);
@@ -1376,7 +1412,7 @@ impl DockWidget {
         }
         hover_idx.hash(&mut h);
         for s in &self.item_scales {
-            ((s * 200.0) as i32).hash(&mut h);
+            ((s * 45.0) as i32).hash(&mut h);
         }
         for item in &self.items {
             item.name.hash(&mut h);

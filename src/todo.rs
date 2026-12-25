@@ -1883,12 +1883,12 @@ impl TodoWidget {
                         && (cur_ly - cy).abs() <= 18.0;
 
                     if is_row_hover {
-                        let hover_stroke = if row_is_light {
-                            [0, 0, 0, 28]
+                        let hover_fill = if row_is_light {
+                            [0, 0, 0, 14]
                         } else {
-                            [255, 255, 255, 36]
+                            [255, 255, 255, 18]
                         };
-                        UIFont::draw_rounded_rect_stroke(
+                        UIFont::draw_rounded_rect_fill(
                             buf,
                             content_w,
                             content_h,
@@ -1897,8 +1897,7 @@ impl TodoWidget {
                             156.0,
                             18.0,
                             Tokens::RADIUS_INNER_TILE,
-                            1.0,
-                            hover_stroke,
+                            hover_fill,
                         );
                     }
 

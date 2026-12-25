@@ -27,27 +27,36 @@
 
 ## 🔮 Components
 
-1. **Liquid Dynamic Island**:
-   - Floating compact capsule expanding on hover or click with fluid RK4 spring physics.
-   - **Hardware HUD & Sliders**: Real-time curved glass volume & brightness popups (`wpctl` & `brightnessctl`) with speaker icon, percentage badge, and smooth glow rails.
-   - **Wheel-Scroll Volume**: Mouse wheel scroll directly over the compact capsule to instantly adjust audio volume with live HUD feedback.
-   - **Interactive Media Player**: Spinning vinyl disc, progress scrub bar, animated equalizer, and playback controls.
-   - **Audio Output Switcher**: Instant PipeWire sink cycle (`wpctl`) with live device toast notification.
-   - **Dynamic Status Metrics**: Real-time network connectivity indicator (emerald online, amber offline) and battery level.
-   - **System Overview**: Live CPU, RAM, Uptime, Battery telemetry with one-click `btop` launcher.
-   - **Quick Access Drawer**: Instant application launcher grid.
-   - **Safe Power Menu**: Hold-to-confirm reboot, shutdown, suspend, and lock actions.
+1. **Top-Left Telemetry & Dashboard (`clock`)**:
+   - Compact glass telemetry pill expanding into a clean 4-tile borderless dashboard (`Calendar`, `System`, `Battery`, `Launch`).
+   - One-click footer shortcut into the dedicated **Tools & Studio** menu.
 
-2. **Center Hero Clock**:
-   - Giant 3D liquid glass numerals rendered via pure physical Snell refraction.
-   - Crystalline optical contrast adapting dynamically to dark, light, and vibrant wallpapers.
-   - 360-degree Fresnel perimeter rim lighting with harmonic wallpaper light-guiding.
+2. **Top-Left Tools & Studio (`tools_hub`)**:
+   - Dedicated compact icon pill opening a 4-tile hub (`Capture`, `Pickers`, `Appearance`, `Studio`) for screenshots, screen recording, clipboard history, wallpaper picker, theme/style switching, and performance mode.
 
-3. **Liquid Glass App Dock**:
-   - Bottom-docked glassmorphism bar with pinned application launchers and launch-glow indicators.
+3. **Liquid Dynamic Island (`island`)**:
+   - Top-center capsule with fluid RK4 spring physics for **System Overview** (floating telemetry with live workspace switcher), **Notifications** (with Do Not Disturb sync), and **Interactive Media Player** (vinyl disc, scrub bar, playback controls, PipeWire sink switching).
 
-4. **Interactive Todo & Agenda Island**:
-   - Top-right floating glass island with live task management and calendar integration.
+4. **Top-Right Control Center (`right_cc`)**:
+   - Minimal double-toggle + Wi-Fi pill expanding into standalone quick toggles, thin glass rail Volume & Brightness sliders, utilities (`Record`, `Shot`, `Clip`), and Power menu trigger.
+
+5. **Right-Edge Tasks & Agenda Hub (`todo`)**:
+   - Docked along the right screen edge expanding leftward with daily auto-resetting tasks, keyboard-focused inline editing, slide-to-delete, and ICS calendar sync.
+
+6. **Standalone Session Menu (`power_menu`)**:
+   - Centered Liquid Glass overlay for `Lock`, `Sleep`, `Logout`, `Reboot`, and `Power Off`.
+
+7. **Floating OSD HUD (`osd`)**:
+   - Click-through bottom capsule displaying smooth Volume, Mute, and Brightness feedback from Control Center or IPC.
+
+8. **Center Hero Clock (`center_clock`)**:
+   - Giant 3D Liquid Glass numerals rendered via pure physical Snell refraction with adaptive per-pixel optical contrast.
+
+9. **Liquid Glass App Dock (`dock`)**:
+   - Bottom-floating glass dock featuring pre-rendered **96×96 sculpted squircle icons** in three configurable styles: vibrant full-color (`color`, default), translucent Liquid Glass (`glass`), or original third-party XDG icons (`app`). Switch live via `atlantis dock-icons <color|glass|app|cycle>` or set `"dock": { "icon_style": "color" }` in `~/.config/atlantis/config.json`.
+
+10. **Smart Launcher (`launcher`)**:
+    - App search, calculator, inline **Clipboard History** (`>clip` via `cliphist`), and **Wallpaper Picker** (`>wall` via `awww`/`swww`/`hyprpaper`).
 
 ---
 
@@ -97,9 +106,16 @@ atlantis-ctl sink             # Switch audio output device
 atlantis-ctl brightness-up    # Increase display brightness
 atlantis-ctl brightness-down  # Decrease display brightness
 
+# Utilities & OSD
+atlantis clipboard            # Open Launcher directly in clipboard history (>clip)
+atlantis wallpaper            # Open Launcher directly in wallpaper picker (>wall)
+atlantis record               # Toggle screen recording (wf-recorder)
+atlantis osd vol 70           # Trigger bottom glass OSD (vol | mute | bright <0..100>)
+atlantis dock-icons cycle     # Switch Dock icons (color | glass | app | cycle)
+
 # Aesthetics & Theme
 atlantis-ctl theme cycle      # Cycle Auto -> Dark -> Light
-atlantis-ctl style cycle      # Cycle Obsidian -> Frosted -> Liquid Glass
+atlantis-ctl style cycle      # Cycle Liquid Glass -> Frost -> Solid
 ```
 
 ---

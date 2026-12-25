@@ -27,6 +27,7 @@ mod center_clock;
 mod clock;
 mod compositor;
 mod dock;
+mod glass_icons;
 mod icons;
 mod ipc;
 mod island;
@@ -458,8 +459,14 @@ impl PointerHandler for ShellApp {
                 let prev_vol = self.control_center.controls.vol_pct;
                 let prev_mute = self.control_center.controls.vol_muted;
                 let prev_br = self.control_center.controls.bright_pct;
+                let prev_rec = self.control_center.controls.recording;
                 if self.control_center.on_pointer_event(event) {
                     self.control_center.needs_redraw = true;
+                }
+                if self.control_center.controls.recording != prev_rec {
+                    self.tools_hub.recording = self.control_center.controls.recording;
+                    self.tools_hub.overlay_dirty = true;
+                    self.tools_hub.needs_redraw = true;
                 }
                 if self.control_center.controls.vol_muted != prev_mute {
                     self.osd.show(
@@ -487,6 +494,8 @@ impl PointerHandler for ShellApp {
                             2.0
                         };
                         self.clock.style_mode = s;
+                        self.tools_hub.style_mode = s;
+                        self.osd.style_mode = s;
                         self.island.style_mode = s;
                         self.todo.style_mode = s;
                         self.control_center.style_mode = s;
@@ -495,6 +504,7 @@ impl PointerHandler for ShellApp {
                         self.launcher.style_mode = s;
                         self.center_hero.style_mode = s;
                         self.clock.needs_redraw = true;
+                        self.tools_hub.needs_redraw = true;
                         self.island.needs_redraw = true;
                         self.todo.needs_redraw = true;
                         self.control_center.needs_redraw = true;
@@ -503,6 +513,8 @@ impl PointerHandler for ShellApp {
                     ControlAction::CycleTheme => {
                         let t = (self.island.theme_mode + 1) % 3;
                         self.clock.theme_mode = t;
+                        self.tools_hub.theme_mode = t;
+                        self.osd.theme_mode = t;
                         self.island.theme_mode = t;
                         self.todo.theme_mode = t;
                         self.control_center.theme_mode = t;
@@ -511,6 +523,7 @@ impl PointerHandler for ShellApp {
                         self.launcher.theme_mode = t;
                         self.center_hero.theme_mode = t;
                         self.clock.needs_redraw = true;
+                        self.tools_hub.needs_redraw = true;
                         self.island.needs_redraw = true;
                         self.todo.needs_redraw = true;
                         self.control_center.needs_redraw = true;
@@ -518,6 +531,8 @@ impl PointerHandler for ShellApp {
                     }
                     ControlAction::TogglePowerSave => {
                         self.island.power_save = !self.island.power_save;
+                        self.tools_hub.power_save = self.island.power_save;
+                        self.osd.power_save = self.island.power_save;
                         self.island.overlay_dirty = true;
                         self.island.needs_redraw = true;
                     }
@@ -1303,6 +1318,7 @@ fn print_cli_help() {
            launcher | clock | tools | controls | session | todo | dock\n                                 Toggle widget panels\n  \
            clipboard | record             Open Clipboard History or toggle Screen Record\n  \
            osd <vol|mute|bright> <0..100> Show floating Liquid Glass OSD HUD\n  \
+           dock-icons <color|glass|app|cycle>\n                                 Switch Dock icon style (Color, Glass, App)\n  \
            notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
            overview                       Open System Overview + workspace switcher\n  \
            workspace <1..5>               Switch active workspace (alias: ws)\n  \
@@ -2216,6 +2232,16 @@ fn main() {
             };
             app.osd.show(kind, val);
         }
+        if let Some(mode) = app.island.pending_dock_icons.take() {
+            let next = match mode {
+                0 => glass_icons::DockIconStyle::Color,
+                1 => glass_icons::DockIconStyle::Glass,
+                2 => glass_icons::DockIconStyle::App,
+                _ => app.dock.icon_style.next(),
+            };
+            app.dock.set_icon_style(next);
+            app.dock.draw();
+        }
         if toggle_clock {
             app.clock.toggle_expand();
         }
@@ -2225,12 +2251,15 @@ fn main() {
         }
         if let Some(s) = new_style {
             app.clock.style_mode = s;
+            app.tools_hub.style_mode = s;
+            app.osd.style_mode = s;
             app.todo.style_mode = s;
             app.control_center.style_mode = s;
             app.power_menu.style_mode = s;
             app.dock.style_mode = s;
             app.launcher.style_mode = s;
             app.clock.draw();
+            app.tools_hub.draw();
             app.todo.draw();
             app.control_center.draw();
             app.dock.draw();
@@ -2238,12 +2267,15 @@ fn main() {
         }
         if let Some(t) = new_theme {
             app.clock.theme_mode = t;
+            app.tools_hub.theme_mode = t;
+            app.osd.theme_mode = t;
             app.todo.theme_mode = t;
             app.control_center.theme_mode = t;
             app.power_menu.theme_mode = t;
             app.dock.theme_mode = t;
             app.launcher.theme_mode = t;
             app.clock.draw();
+            app.tools_hub.draw();
             app.todo.draw();
             app.control_center.draw();
             app.dock.draw();
