@@ -832,10 +832,10 @@ impl ClockWidget {
             .position(|(_, b)| b.kind == ClockBoxKind::QuickActions)?;
         let (tx, ty) = self.box_center(slot, 0.0);
         let btns = [
-            (tx - 38.0, ty - 26.0),
-            (tx + 38.0, ty - 26.0),
-            (tx - 38.0, ty + 28.0),
-            (tx + 38.0, ty + 28.0),
+            (tx - 38.0, ty - 18.0),
+            (tx + 38.0, ty - 18.0),
+            (tx - 38.0, ty + 32.0),
+            (tx + 38.0, ty + 32.0),
         ];
         for (i, (bx, by)) in btns.iter().enumerate() {
             let dx = px - bx;
@@ -2195,10 +2195,10 @@ impl ClockWidget {
                             FontWeight::Medium,
                         );
                         let action_btns = [
-                            (tcx - 38.0, tcy - 26.0, 0),
-                            (tcx + 38.0, tcy - 26.0, 1),
-                            (tcx - 38.0, tcy + 28.0, 2),
-                            (tcx + 38.0, tcy + 28.0, 3),
+                            (tcx - 38.0, tcy - 18.0, 0),
+                            (tcx + 38.0, tcy - 18.0, 1),
+                            (tcx - 38.0, tcy + 32.0, 2),
+                            (tcx + 38.0, tcy + 32.0, 3),
                         ];
                         for (bx, by, b_idx) in action_btns {
                             let is_hover = self.hovered_btn == Some(b_idx);
@@ -2697,7 +2697,7 @@ impl ClockWidget {
                             buf,
                             self.width,
                             self.height,
-                            tcx + 40.0,
+                            tcx + 45.0,
                             tcy - 44.0,
                             24.0,
                             9.0,
@@ -2709,7 +2709,7 @@ impl ClockWidget {
                             self.width,
                             self.height,
                             "Splash",
-                            tcx + 40.0,
+                            tcx + 45.0,
                             tcy - 44.0,
                             12.0,
                             col_bp,
