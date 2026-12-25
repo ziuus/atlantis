@@ -32,6 +32,7 @@ mod ipc;
 mod island;
 mod launcher;
 mod pacing;
+mod power_menu;
 mod right_cc;
 mod ripple;
 mod theme;
@@ -41,6 +42,8 @@ use clock::ClockWidget;
 use dock::DockWidget;
 use island::IslandWidget;
 use launcher::LauncherWidget;
+use power_menu::PowerMenuWidget;
+use right_cc::{ControlAction, ControlCenterWidget};
 use ripple::RippleOverlay;
 use todo::TodoWidget;
 
@@ -68,6 +71,8 @@ struct ShellApp {
     clock: ClockWidget,
     island: IslandWidget,
     todo: TodoWidget,
+    control_center: ControlCenterWidget,
+    power_menu: PowerMenuWidget,
     dock: DockWidget,
     center_hero: CenterHeroClock,
     launcher: LauncherWidget,
@@ -206,6 +211,23 @@ impl LayerShellHandler for ShellApp {
             }
             self.todo.draw();
             self.first_configure_count += 1;
+        } else if sid == self.control_center.surface_id() {
+            self.control_center.configure(configure);
+            if self.control_center.renderer.is_none() {
+                self.control_center.init_gpu(&self.gpu);
+                self.control_center
+                    .apply_input_region(&self.compositor_state, _qh);
+            }
+            self.control_center.draw();
+            self.first_configure_count += 1;
+        } else if sid == self.power_menu.surface_id() {
+            self.power_menu.configure(configure);
+            if self.power_menu.renderer.is_none() {
+                self.power_menu.init_gpu(&self.gpu);
+                self.power_menu
+                    .apply_input_region(&self.compositor_state, _qh);
+            }
+            self.power_menu.draw();
         } else if sid == self.dock.surface_id() {
             self.dock.configure(configure);
             if self.dock.renderer.is_none() {
@@ -410,6 +432,63 @@ impl PointerHandler for ShellApp {
                 if self.todo.on_pointer_event(event) {
                     self.todo.needs_redraw = true;
                 }
+            } else if sid == self.control_center.surface_id() {
+                if self.control_center.on_pointer_event(event) {
+                    self.control_center.needs_redraw = true;
+                }
+                match self.control_center.take_action() {
+                    ControlAction::CycleStyle => {
+                        let s = if self.island.style_mode >= 1.5 {
+                            1.0
+                        } else if self.island.style_mode >= 0.5 {
+                            0.0
+                        } else {
+                            2.0
+                        };
+                        self.clock.style_mode = s;
+                        self.island.style_mode = s;
+                        self.todo.style_mode = s;
+                        self.control_center.style_mode = s;
+                        self.power_menu.style_mode = s;
+                        self.dock.style_mode = s;
+                        self.launcher.style_mode = s;
+                        self.center_hero.style_mode = s;
+                        self.clock.needs_redraw = true;
+                        self.island.needs_redraw = true;
+                        self.todo.needs_redraw = true;
+                        self.control_center.needs_redraw = true;
+                        self.dock.needs_redraw = true;
+                    }
+                    ControlAction::CycleTheme => {
+                        let t = (self.island.theme_mode + 1) % 3;
+                        self.clock.theme_mode = t;
+                        self.island.theme_mode = t;
+                        self.todo.theme_mode = t;
+                        self.control_center.theme_mode = t;
+                        self.power_menu.theme_mode = t;
+                        self.dock.theme_mode = t;
+                        self.launcher.theme_mode = t;
+                        self.center_hero.theme_mode = t;
+                        self.clock.needs_redraw = true;
+                        self.island.needs_redraw = true;
+                        self.todo.needs_redraw = true;
+                        self.control_center.needs_redraw = true;
+                        self.dock.needs_redraw = true;
+                    }
+                    ControlAction::TogglePowerSave => {
+                        self.island.power_save = !self.island.power_save;
+                        self.island.overlay_dirty = true;
+                        self.island.needs_redraw = true;
+                    }
+                    ControlAction::OpenPowerMenu => {
+                        self.power_menu.open();
+                    }
+                    ControlAction::ToggleDnd | ControlAction::None => {}
+                }
+            } else if sid == self.power_menu.surface_id() {
+                if self.power_menu.on_pointer_event(event) {
+                    self.power_menu.needs_redraw = true;
+                }
             } else if sid == self.dock.surface_id() {
                 if self.dock.on_pointer_event(event) {
                     self.dock.needs_redraw = true;
@@ -553,6 +632,11 @@ impl ShellApp {
 
     fn dispatch_key_input(&mut self, event: &KeyEvent) {
         let mods = self.key_modifiers;
+        if self.power_menu.on_keyboard_event(event) {
+            self.power_menu.draw();
+            self.power_menu.needs_redraw = false;
+            return;
+        }
         if (mods.ctrl && (mods.shift || mods.alt)) && matches!(event.keysym, Keysym::w | Keysym::W)
         {
             self.trigger_ripple(None);
@@ -573,6 +657,11 @@ impl ShellApp {
             if self.clock.dismiss_with_escape() {
                 self.clock.draw();
                 self.clock.needs_redraw = false;
+                return;
+            }
+            if self.control_center.dismiss_with_escape() {
+                self.control_center.draw();
+                self.control_center.needs_redraw = false;
                 return;
             }
             if self.dock.dismiss_with_escape() {
@@ -598,6 +687,8 @@ impl ShellApp {
                     self.clock.theme_mode = t;
                     self.island.theme_mode = t;
                     self.todo.theme_mode = t;
+                    self.control_center.theme_mode = t;
+                    self.power_menu.theme_mode = t;
                     self.dock.theme_mode = t;
                     self.center_hero.theme_mode = t;
                     self.launcher.theme_mode = t;
@@ -610,6 +701,8 @@ impl ShellApp {
                     self.clock.style_mode = s as f32;
                     self.island.style_mode = s as f32;
                     self.todo.style_mode = s as f32;
+                    self.control_center.style_mode = s as f32;
+                    self.power_menu.style_mode = s as f32;
                     self.dock.style_mode = s as f32;
                     self.center_hero.style_mode = s as f32;
                     self.launcher.style_mode = s as f32;
@@ -626,6 +719,12 @@ impl ShellApp {
                         r.set_power_save(ps);
                     }
                     if let Some(r) = &mut self.todo.renderer {
+                        r.set_power_save(ps);
+                    }
+                    if let Some(r) = &mut self.control_center.renderer {
+                        r.set_power_save(ps);
+                    }
+                    if let Some(r) = &mut self.power_menu.renderer {
                         r.set_power_save(ps);
                     }
                     if let Some(r) = &mut self.dock.renderer {
@@ -645,6 +744,7 @@ impl ShellApp {
                     self.clock.app_backdrop_solid = ab;
                     self.island.app_backdrop_solid = ab;
                     self.todo.app_backdrop_solid = ab;
+                    self.control_center.app_backdrop_solid = ab;
                     self.dock.app_backdrop_solid = ab;
                     self.launcher.app_backdrop_solid = ab;
                 }
@@ -655,6 +755,8 @@ impl ShellApp {
                 self.island.hover_effects = he;
                 self.clock.hover_effects = he;
                 self.todo.hover_effects = he;
+                self.control_center.hover_effects = he;
+                self.power_menu.hover_effects = he;
                 self.dock.hover_effects = he;
                 self.launcher.hover_effects = he;
                 let ld = val
@@ -669,6 +771,8 @@ impl ShellApp {
                 self.launcher.set_descriptions(ldesc, false);
                 self.clock.overlay_dirty = true;
                 self.todo.overlay_dirty = true;
+                self.control_center.overlay_dirty = true;
+                self.power_menu.overlay_dirty = true;
                 self.launcher.overlay_dirty = true;
                 // color_theme: "bw" (default pure #000/#fff), "slate"/"glass", or named accent ("ocean", "purple", "emerald", "crimson", "amber")
                 if let Some(ct) = val.get("color_theme").and_then(|v| v.as_str()) {
@@ -685,11 +789,15 @@ impl ShellApp {
                     self.clock.pure_bw = bw;
                     self.island.pure_bw = bw;
                     self.todo.pure_bw = bw;
+                    self.control_center.pure_bw = bw;
+                    self.power_menu.pure_bw = bw;
                     self.dock.pure_bw = bw;
                     self.launcher.pure_bw = bw;
                     self.clock.accent_color = ac;
                     self.island.accent_color = ac;
                     self.todo.accent_color = ac;
+                    self.control_center.accent_color = ac;
+                    self.power_menu.accent_color = ac;
                     self.dock.accent_color = ac;
                     self.launcher.accent_color = ac;
                 }
@@ -699,6 +807,8 @@ impl ShellApp {
                     self.clock.accent_color = ac;
                     self.island.accent_color = ac;
                     self.todo.accent_color = ac;
+                    self.control_center.accent_color = ac;
+                    self.power_menu.accent_color = ac;
                     self.dock.accent_color = ac;
                     self.launcher.accent_color = ac;
                 }
@@ -707,6 +817,8 @@ impl ShellApp {
                     self.clock.pure_bw = bw;
                     self.island.pure_bw = bw;
                     self.todo.pure_bw = bw;
+                    self.control_center.pure_bw = bw;
+                    self.power_menu.pure_bw = bw;
                     self.dock.pure_bw = bw;
                     self.launcher.pure_bw = bw;
                 }
@@ -729,6 +841,8 @@ impl ShellApp {
                     self.clock.blur_radius = b as f32;
                     self.island.blur_radius = b as f32;
                     self.todo.blur_radius = b as f32;
+                    self.control_center.blur_radius = b as f32;
+                    self.power_menu.blur_radius = b as f32;
                     self.dock.blur_radius = b as f32;
                     self.center_hero.blur_radius = b as f32;
                 }
@@ -860,6 +974,10 @@ impl ShellApp {
                 self.island.needs_redraw = false;
                 self.todo.draw();
                 self.todo.needs_redraw = false;
+                self.control_center.draw();
+                self.control_center.needs_redraw = false;
+                self.power_menu.draw();
+                self.power_menu.needs_redraw = false;
                 self.dock.draw();
                 self.dock.needs_redraw = false;
                 self.center_hero.draw();
@@ -1575,6 +1693,9 @@ fn main() {
         Some(wakeup_write_fd),
     );
     let mut todo = TodoWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
+    let mut control_center =
+        ControlCenterWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
+    let mut power_menu = PowerMenuWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut dock = DockWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut center_hero = CenterHeroClock::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut launcher = LauncherWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
@@ -1585,6 +1706,12 @@ fn main() {
     todo.style_mode = island.style_mode;
     todo.theme_mode = island.theme_mode;
     todo.blur_radius = island.blur_radius;
+    control_center.style_mode = island.style_mode;
+    control_center.theme_mode = island.theme_mode;
+    control_center.blur_radius = island.blur_radius;
+    power_menu.style_mode = island.style_mode;
+    power_menu.theme_mode = island.theme_mode;
+    power_menu.blur_radius = island.blur_radius;
     dock.style_mode = island.style_mode;
     dock.theme_mode = island.theme_mode;
     dock.blur_radius = island.blur_radius;
@@ -1634,6 +1761,24 @@ fn main() {
         );
         todo.update_wallpaper(todo_crop);
 
+        let cc_crop = WallpaperManager::get_wallpaper_crop(
+            cache,
+            control_center.pos_x.max(0) as u32,
+            control_center.pos_y.max(0) as u32,
+            control_center.width,
+            control_center.height,
+        );
+        control_center.update_wallpaper(cc_crop);
+
+        let pm_crop = WallpaperManager::get_wallpaper_crop(
+            cache,
+            power_menu.pos_x.max(0) as u32,
+            power_menu.pos_y.max(0) as u32,
+            power_menu.width,
+            power_menu.height,
+        );
+        power_menu.update_wallpaper(pm_crop);
+
         let dock_crop = WallpaperManager::get_wallpaper_crop(
             cache,
             dock.pos_x.max(0) as u32,
@@ -1664,6 +1809,8 @@ fn main() {
         clock.accent_color = auto_accent;
         island.accent_color = auto_accent;
         todo.accent_color = auto_accent;
+        control_center.accent_color = auto_accent;
+        power_menu.accent_color = auto_accent;
         dock.accent_color = auto_accent;
         launcher.accent_color = auto_accent;
     }
@@ -1690,6 +1837,8 @@ fn main() {
         clock,
         island,
         todo,
+        control_center,
+        power_menu,
         dock,
         center_hero,
 
@@ -1838,6 +1987,16 @@ fn main() {
             app.todo.toggle_expand();
             app.todo.draw();
         }
+        if app.island.pending_toggle_controls {
+            app.island.pending_toggle_controls = false;
+            app.control_center.toggle_expand();
+            app.control_center.draw();
+        }
+        if app.island.pending_toggle_power {
+            app.island.pending_toggle_power = false;
+            app.power_menu.toggle();
+            app.power_menu.draw();
+        }
         if toggle_clock {
             app.clock.toggle_expand();
         }
@@ -1848,30 +2007,39 @@ fn main() {
         if let Some(s) = new_style {
             app.clock.style_mode = s;
             app.todo.style_mode = s;
+            app.control_center.style_mode = s;
+            app.power_menu.style_mode = s;
             app.dock.style_mode = s;
             app.launcher.style_mode = s;
             app.clock.draw();
             app.todo.draw();
+            app.control_center.draw();
             app.dock.draw();
             app.island.draw();
         }
         if let Some(t) = new_theme {
             app.clock.theme_mode = t;
             app.todo.theme_mode = t;
+            app.control_center.theme_mode = t;
+            app.power_menu.theme_mode = t;
             app.dock.theme_mode = t;
             app.launcher.theme_mode = t;
             app.clock.draw();
             app.todo.draw();
+            app.control_center.draw();
             app.dock.draw();
             app.island.draw();
         }
         if let Some(b) = new_blur {
             app.clock.blur_radius = b;
             app.todo.blur_radius = b;
+            app.control_center.blur_radius = b;
+            app.power_menu.blur_radius = b;
             app.dock.blur_radius = b;
             app.launcher.blur_radius = b;
             app.clock.draw();
             app.todo.draw();
+            app.control_center.draw();
             app.dock.draw();
             app.island.draw();
         }
@@ -1934,6 +2102,12 @@ fn main() {
             if let Some(r) = &mut app.todo.renderer {
                 r.set_power_save(ps);
             }
+            if let Some(r) = &mut app.control_center.renderer {
+                r.set_power_save(ps);
+            }
+            if let Some(r) = &mut app.power_menu.renderer {
+                r.set_power_save(ps);
+            }
             if let Some(r) = &mut app.dock.renderer {
                 r.set_power_save(ps);
             }
@@ -1946,11 +2120,15 @@ fn main() {
             app.clock.power_save = ps;
             app.clock.overlay_dirty = true;
             app.todo.power_save = ps;
+            app.control_center.power_save = ps;
+            app.power_menu.power_save = ps;
             app.dock.power_save = ps;
             app.launcher.power_save = ps;
             app.island.needs_redraw = true;
             app.clock.needs_redraw = true;
             app.todo.needs_redraw = true;
+            app.control_center.needs_redraw = true;
+            app.power_menu.needs_redraw = true;
             app.dock.needs_redraw = true;
             app.center_hero.needs_redraw = true;
         }
@@ -1963,11 +2141,14 @@ fn main() {
             }
             app.clock.hover_effects = he;
             app.todo.hover_effects = he;
+            app.control_center.hover_effects = he;
+            app.power_menu.hover_effects = he;
             app.dock.hover_effects = he;
             app.launcher.hover_effects = he;
             app.island.needs_redraw = true;
             app.clock.needs_redraw = true;
             app.todo.needs_redraw = true;
+            app.control_center.needs_redraw = true;
             app.dock.needs_redraw = true;
             if app.launcher.is_open {
                 app.launcher.needs_redraw = true;
@@ -1977,22 +2158,27 @@ fn main() {
             let ab = app.island.app_backdrop_solid;
             app.clock.app_backdrop_solid = ab;
             app.todo.app_backdrop_solid = ab;
+            app.control_center.app_backdrop_solid = ab;
             app.dock.app_backdrop_solid = ab;
             app.launcher.app_backdrop_solid = ab;
             app.clock.overlay_dirty = true;
             app.launcher.overlay_dirty = true;
             app.clock.draw();
             app.todo.draw();
+            app.control_center.draw();
             app.dock.draw();
         }
         if app.clock.blur_radius != app.island.blur_radius {
             let b = app.island.blur_radius;
             app.clock.blur_radius = b;
             app.todo.blur_radius = b;
+            app.control_center.blur_radius = b;
+            app.power_menu.blur_radius = b;
             app.dock.blur_radius = b;
             app.launcher.blur_radius = b;
             app.clock.draw();
             app.todo.draw();
+            app.control_center.draw();
             app.dock.draw();
         }
         IslandWidget::set_hypr_events_active(hypr_socket2.is_some());
@@ -2023,6 +2209,7 @@ fn main() {
         app.dock.check_window_overlap();
         app.clock.check_window_overlap();
         app.todo.check_window_overlap();
+        app.control_center.check_window_overlap();
         app.launcher.check_window_overlap();
         app.todo.check_todos();
         app.todo.check_calendar();
@@ -2061,6 +2248,8 @@ fn main() {
 
         let island_active = app.island.update_physics(dt);
         let todo_active = app.todo.update_physics(dt);
+        let cc_active = app.control_center.update_physics(dt);
+        let pm_active = app.power_menu.update_physics(dt);
         let clock_active = app.clock.update_physics(dt);
         let dock_active = app.dock.update_physics(dt);
         let launcher_active = app.launcher.update_physics(dt);
@@ -2077,6 +2266,8 @@ fn main() {
                 app.clock.accent_color = auto_accent;
                 app.island.accent_color = auto_accent;
                 app.todo.accent_color = auto_accent;
+                app.control_center.accent_color = auto_accent;
+                app.power_menu.accent_color = auto_accent;
                 app.dock.accent_color = auto_accent;
                 app.launcher.accent_color = auto_accent;
                 let c = WallpaperManager::get_wallpaper_crop(
@@ -2111,6 +2302,28 @@ fn main() {
                 app.todo.update_wallpaper(t);
                 app.todo.draw();
                 app.todo.needs_redraw = false;
+
+                let cc_w = WallpaperManager::get_wallpaper_crop(
+                    cache,
+                    app.control_center.pos_x.max(0) as u32,
+                    app.control_center.pos_y.max(0) as u32,
+                    app.control_center.width,
+                    app.control_center.height,
+                );
+                app.control_center.update_wallpaper(cc_w);
+                app.control_center.draw();
+                app.control_center.needs_redraw = false;
+
+                let pm_w = WallpaperManager::get_wallpaper_crop(
+                    cache,
+                    app.power_menu.pos_x.max(0) as u32,
+                    app.power_menu.pos_y.max(0) as u32,
+                    app.power_menu.width,
+                    app.power_menu.height,
+                );
+                app.power_menu.update_wallpaper(pm_w);
+                app.power_menu.draw();
+                app.power_menu.needs_redraw = false;
 
                 let d = WallpaperManager::get_wallpaper_crop(
                     cache,
@@ -2153,6 +2366,8 @@ fn main() {
         let minute_changed = cur_min != last_minute;
         let any_active = island_active
             || todo_active
+            || cc_active
+            || pm_active
             || clock_active
             || dock_active
             || launcher_active
@@ -2162,7 +2377,8 @@ fn main() {
             || app.dock.hot_edge_dwell_start.is_some();
         // Input can wake poll before its timeout. Pace from the previous draw
         // start so frequent pointer events cannot force extra animation frames.
-        let other_motion = todo_active || clock_active || dock_active || launcher_active;
+        let other_motion =
+            todo_active || cc_active || pm_active || clock_active || dock_active || launcher_active;
         let frame_ms = if !other_motion
             && !ripple_active
             && app.island.music.is_playing
@@ -2180,6 +2396,8 @@ fn main() {
             app.island.needs_redraw |= island_active;
             app.clock.needs_redraw |= clock_active;
             app.todo.needs_redraw |= todo_active;
+            app.control_center.needs_redraw |= cc_active;
+            app.power_menu.needs_redraw |= pm_active;
             app.dock.needs_redraw |= dock_active;
             app.launcher.needs_redraw |= launcher_active;
             app.ripple.needs_redraw |= ripple_active;
@@ -2231,6 +2449,8 @@ fn main() {
             hero_pointer_dirty = false;
             paced!(app.island, island_active);
             paced!(app.todo, todo_active);
+            paced!(app.control_center, cc_active);
+            paced!(app.power_menu, pm_active);
             paced!(app.dock, dock_active);
             paced!(app.launcher, launcher_active);
             paced!(app.ripple, ripple_active);
@@ -2248,6 +2468,16 @@ fn main() {
         }
         if app.todo.needs_input_region_update && !app.todo.needs_redraw {
             app.todo.apply_input_region(&app.compositor_state, &qh);
+            region_committed = true;
+        }
+        if app.control_center.needs_input_region_update && !app.control_center.needs_redraw {
+            app.control_center
+                .apply_input_region(&app.compositor_state, &qh);
+            region_committed = true;
+        }
+        if app.power_menu.needs_input_region_update && !app.power_menu.needs_redraw {
+            app.power_menu
+                .apply_input_region(&app.compositor_state, &qh);
             region_committed = true;
         }
         if app.clock.needs_input_region_update && !app.clock.needs_redraw {
@@ -2275,6 +2505,8 @@ fn main() {
             app.island.needs_redraw |= settling(&app.island.renderer);
             app.clock.needs_redraw |= settling(&app.clock.renderer);
             app.todo.needs_redraw |= settling(&app.todo.renderer);
+            app.control_center.needs_redraw |= settling(&app.control_center.renderer);
+            app.power_menu.needs_redraw |= settling(&app.power_menu.renderer);
             app.dock.needs_redraw |= settling(&app.dock.renderer);
             app.launcher.needs_redraw |= settling(&app.launcher.renderer);
             hero_pointer_dirty |= settling(&app.center_hero.renderer);
@@ -2282,6 +2514,8 @@ fn main() {
         let pending_redraw = hero_pointer_dirty
             || app.island.needs_redraw
             || app.todo.needs_redraw
+            || app.control_center.needs_redraw
+            || app.power_menu.needs_redraw
             || app.clock.needs_redraw
             || app.dock.needs_redraw
             || app.launcher.needs_redraw
@@ -2297,7 +2531,17 @@ fn main() {
         }
         let blocked = pending_redraw
             && !any_dwelling
-            && !ready!(island, todo, clock, dock, launcher, center_hero, ripple);
+            && !ready!(
+                island,
+                todo,
+                control_center,
+                power_menu,
+                clock,
+                dock,
+                launcher,
+                center_hero,
+                ripple
+            );
 
         let base_timeout_ms = if blocked {
             50
@@ -2435,6 +2679,7 @@ fn main() {
                     app.dock.force_next_window_check();
                     app.clock.force_next_window_check();
                     app.todo.force_next_window_check();
+                    app.control_center.force_next_window_check();
                     if !app.dock.is_compact {
                         app.dock.last_client_poll = Instant::now() - Duration::from_secs(60);
                         app.dock.poll_hyprland_clients();

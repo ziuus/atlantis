@@ -1,12 +1,37 @@
-//! Vertical macOS 26 Control Center panel embedded inside the Right Corner hub (`todo.rs`).
-//! Keeps Control Center & quick settings anchored on the right edge of the screen,
-//! leaving the Center Dynamic Island focused on Overview, Notifications, and Media.
+//! Standalone Top-Right macOS 26 Control Center (`Anchor::TOP | Anchor::RIGHT`).
+//! Keeps quick settings, sleek glass rail sliders, appearance mode, and the Power menu trigger
+//! cleanly separated from both the Center Dynamic Island and the Left-Edge Tasks/Agenda hub.
 
 use glass_core::font::{FontWeight, QuicksandFont, UIFont};
+use glass_core::geometry::Shape;
+use glass_core::{GlassRenderer, GlassSurface, Material, SharedGpu, Spring, SpringParams, Tokens};
+use glass_platform::WallpaperManager;
+use raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle,
+    RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle, WindowHandle,
+};
+use smithay_client_toolkit::compositor::{CompositorState, SurfaceData};
+use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind};
+use smithay_client_toolkit::shell::wlr_layer::{
+    Anchor, KeyboardInteractivity, Layer, LayerShell, LayerSurface, LayerSurfaceConfigure,
+    LayerSurfaceData,
+};
+use smithay_client_toolkit::shell::WaylandSurface;
 use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wayland_backend::client::ObjectId;
+use wayland_client::protocol::{wl_region, wl_surface};
+use wayland_client::{Dispatch, Proxy, QueueHandle};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
-/// Action returned to `TodoWidget` / `ShellApp` when a shell-level toggle changes.
+pub const CC_CARD_W: f32 = 360.0;
+pub const CC_CARD_H: f32 = 356.0;
+pub const CC_PAD: f32 = 24.0;
+pub const CC_COMPACT_W: f32 = 132.0;
+pub const CC_COMPACT_H: f32 = 36.0;
+
+/// Action returned to `ShellApp` when a shell-level toggle or Power trigger fires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlAction {
     None,
@@ -14,6 +39,7 @@ pub enum ControlAction {
     CycleTheme,
     TogglePowerSave,
     ToggleDnd,
+    OpenPowerMenu,
 }
 
 pub struct RightControlState {
@@ -96,8 +122,8 @@ impl RightControlState {
         let full_w = 324.0f32;
         let y_rel = ly - card_top;
 
-        // Row 1: Wi-Fi & Bluetooth capsules (cy = 104, h = 62 -> y = 73..135)
-        if (y_rel - 104.0).abs() <= 31.0 {
+        // Row 1: Wi-Fi & Bluetooth capsules (cy = 74, h = 62 -> y = 43..105)
+        if (y_rel - 74.0).abs() <= 31.0 {
             if (x0..=x0 + 156.0).contains(&lx) {
                 let target = if self.wifi_on { "off" } else { "on" };
                 let _ = Command::new("nmcli")
@@ -114,8 +140,8 @@ impl RightControlState {
             }
         }
 
-        // Row 2: Mute circle, DND pill, Eco pill, Style pill (cy = 176, h = 50 -> y = 151..201)
-        if (y_rel - 176.0).abs() <= 25.0 && (x0..=x0 + full_w).contains(&lx) {
+        // Row 2: Mute, DND, Eco, Style (cy = 144, h = 50 -> y = 119..169)
+        if (y_rel - 144.0).abs() <= 25.0 && (x0..=x0 + full_w).contains(&lx) {
             let slot_w = (full_w - 30.0) / 4.0;
             let idx = ((lx - x0) / (slot_w + 10.0)).floor() as i32;
             match idx.clamp(0, 3) {
@@ -135,23 +161,28 @@ impl RightControlState {
             }
         }
 
-        // Row 3: Sound chunky capsule slider (cy = 244, h = 44)
-        if (x0..=x0 + full_w).contains(&lx) && (y_rel - 244.0).abs() <= 24.0 {
+        // Row 3: Sound glass rail slider (cy = 208, h = 46)
+        if (x0..=x0 + full_w).contains(&lx) && (y_rel - 208.0).abs() <= 24.0 {
             self.dragging = Some(0);
             self.apply_slider(0, lx);
             return (true, ControlAction::None);
         }
 
-        // Row 4: Display chunky capsule slider (cy = 300, h = 44)
-        if (x0..=x0 + full_w).contains(&lx) && (y_rel - 300.0).abs() <= 24.0 {
+        // Row 4: Display glass rail slider (cy = 264, h = 46)
+        if (x0..=x0 + full_w).contains(&lx) && (y_rel - 264.0).abs() <= 24.0 {
             self.dragging = Some(1);
             self.apply_slider(1, lx);
             return (true, ControlAction::None);
         }
 
-        // Row 5: Theme selector pill (cy = 356, h = 36)
-        if (x0..=x0 + full_w).contains(&lx) && (y_rel - 356.0).abs() <= 20.0 {
-            return (true, ControlAction::CycleTheme);
+        // Row 5: Appearance pill (left) + circular Power menu trigger (right) (cy = 318, h = 38)
+        if (y_rel - 318.0).abs() <= 21.0 {
+            if (x0 + full_w - 48.0..=x0 + full_w).contains(&lx) {
+                return (true, ControlAction::OpenPowerMenu);
+            }
+            if (x0..=x0 + full_w - 58.0).contains(&lx) {
+                return (true, ControlAction::CycleTheme);
+            }
         }
 
         (false, ControlAction::None)
@@ -226,7 +257,21 @@ impl RightControlState {
         let accent_rgba = [accent[0], accent[1], accent[2], 255];
         let accent_ink = crate::theme::contrast_ink(accent);
 
-        // ── Row 1: Wi-Fi & Bluetooth Capsules (cy = 104, h = 62) ──
+        // Header
+        font.draw_text_centered_y(
+            buf,
+            content_w,
+            content_h,
+            "Control Center",
+            x0 + 6.0,
+            24.0,
+            13.2,
+            col_sub,
+            col_shadow,
+            FontWeight::SemiBold,
+        );
+
+        // ── Row 1: Wi-Fi & Bluetooth Capsules (cy = 74, h = 62) ──
         let row1_tiles = [
             (
                 x0,
@@ -251,7 +296,7 @@ impl RightControlState {
                 content_w,
                 content_h,
                 tx + tw * 0.5,
-                104.0,
+                74.0,
                 tw * 0.5,
                 31.0,
                 22.0,
@@ -266,14 +311,14 @@ impl RightControlState {
                 [255, 255, 255, 32]
             };
             UIFont::draw_rounded_rect_fill(
-                buf, content_w, content_h, badge_cx, 104.0, 18.0, 18.0, 18.0, badge_bg,
+                buf, content_w, content_h, badge_cx, 74.0, 18.0, 18.0, 18.0, badge_bg,
             );
             glass_core::font::icons::draw_vector_icon(
                 buf,
                 content_w,
                 content_h,
                 badge_cx,
-                104.0,
+                74.0,
                 15.5,
                 1.7,
                 if is_on { accent_ink } else { col_ink },
@@ -285,7 +330,7 @@ impl RightControlState {
                 content_h,
                 title,
                 tx + 54.0,
-                96.0,
+                66.0,
                 13.5,
                 col_ink,
                 col_shadow,
@@ -297,7 +342,7 @@ impl RightControlState {
                 content_h,
                 sub,
                 tx + 54.0,
-                113.0,
+                83.0,
                 11.8,
                 col_sub,
                 col_shadow,
@@ -305,7 +350,7 @@ impl RightControlState {
             );
         }
 
-        // ── Row 2: Mute, DND, Eco, Style (cy = 176, h = 50) ──
+        // ── Row 2: Mute, DND, Eco, Style (cy = 144, h = 50) ──
         let style_lbl = if style_mode >= 1.5 {
             "Liquid"
         } else if style_mode >= 0.5 {
@@ -358,7 +403,7 @@ impl RightControlState {
                 content_w,
                 content_h,
                 cx,
-                176.0,
+                144.0,
                 slot_w * 0.5,
                 25.0,
                 18.0,
@@ -372,7 +417,7 @@ impl RightControlState {
                 col_ink
             };
             glass_core::font::icons::draw_vector_icon(
-                buf, content_w, content_h, cx, 167.0, 14.5, 1.6, fg, icon,
+                buf, content_w, content_h, cx, 135.0, 14.5, 1.6, fg, icon,
             );
             font.draw_text_centered(
                 buf,
@@ -380,7 +425,7 @@ impl RightControlState {
                 content_h,
                 lbl,
                 cx,
-                187.0,
+                155.0,
                 11.0,
                 fg,
                 col_shadow,
@@ -391,14 +436,14 @@ impl RightControlState {
         // ── Rows 3 & 4: Sleek macOS 26 Glass Rail Sliders (no heavy white slab overlay) ──
         let sliders = [
             (
-                244.0f32,
+                208.0f32,
                 "Sound",
                 self.vol_pct as f32 / 100.0,
                 format!("{}%", self.vol_pct),
                 true,
             ),
             (
-                300.0f32,
+                264.0f32,
                 "Display",
                 self.bright_pct as f32 / 100.0,
                 format!("{}%", self.bright_pct),
@@ -530,21 +575,22 @@ impl RightControlState {
             }
         }
 
-        // ── Row 5: Appearance Mode Pill (Auto / Dark / Light) ──
+        // ── Row 5: Appearance Mode Pill (left) + Power Menu Trigger (right) ──
         let mode_lbl = match theme_mode {
             1 => "Appearance: Dark",
             2 => "Appearance: Light",
             _ => "Appearance: Auto",
         };
+        let app_w = full_w - 58.0;
         UIFont::draw_rounded_rect_fill(
             buf,
             content_w,
             content_h,
-            x0 + full_w * 0.5,
-            356.0,
-            full_w * 0.5,
-            18.0,
-            14.0,
+            x0 + app_w * 0.5,
+            318.0,
+            app_w * 0.5,
+            19.0,
+            16.0,
             tile_bg,
         );
         font.draw_text_centered(
@@ -552,12 +598,716 @@ impl RightControlState {
             content_w,
             content_h,
             mode_lbl,
-            x0 + full_w * 0.5,
-            356.0,
+            x0 + app_w * 0.5,
+            318.0,
             12.2,
             col_ink,
             col_shadow,
             FontWeight::SemiBold,
         );
+        let pwr_cx = x0 + full_w - 23.0;
+        UIFont::draw_rounded_rect_fill(
+            buf, content_w, content_h, pwr_cx, 318.0, 22.0, 19.0, 19.0, tile_bg,
+        );
+        UIFont::draw_power_icon(buf, content_w, content_h, pwr_cx, 318.0, col_ink);
+    }
+}
+
+struct ControlWindow {
+    surface: wl_surface::WlSurface,
+    display: *mut std::ffi::c_void,
+}
+
+unsafe impl Send for ControlWindow {}
+unsafe impl Sync for ControlWindow {}
+
+impl HasWindowHandle for ControlWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let ptr = std::ptr::NonNull::new(self.surface.id().as_ptr() as *mut _).unwrap();
+        let handle = WaylandWindowHandle::new(ptr);
+        unsafe { Ok(WindowHandle::borrow_raw(RawWindowHandle::Wayland(handle))) }
+    }
+}
+
+impl HasDisplayHandle for ControlWindow {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        let ptr = std::ptr::NonNull::new(self.display).unwrap();
+        let handle = WaylandDisplayHandle::new(ptr);
+        unsafe { Ok(DisplayHandle::borrow_raw(RawDisplayHandle::Wayland(handle))) }
+    }
+}
+
+pub struct ControlCenterWidget {
+    #[allow(dead_code)]
+    pub layer_surface: Option<LayerSurface>,
+    pub surface: wl_surface::WlSurface,
+    pub renderer: Option<GlassRenderer>,
+    window_wrapper: Arc<ControlWindow>,
+
+    pub pos_x: i32,
+    pub pos_y: i32,
+    pub width: u32,
+    pub height: u32,
+
+    pub is_compact: bool,
+    pub is_hovered: bool,
+    pub is_hidden_by_window: bool,
+    pub is_window_overlapping: bool,
+    pub cursor_pos: [f32; 2],
+    pub current_w: f32,
+    pub current_h: f32,
+    pub size_spring: Spring,
+    pub last_hover_time: Instant,
+    pub last_window_check: Instant,
+
+    pub controls: RightControlState,
+    pub pending_action: ControlAction,
+
+    pub wallpaper_crop: Option<Vec<u8>>,
+    pub is_wallpaper_light: bool,
+    overlay_buffer: Vec<u8>,
+    content_buffer: Vec<u8>,
+    pub overlay_dirty: bool,
+    last_overlay_key: u64,
+    pub needs_redraw: bool,
+    pub needs_input_region_update: bool,
+
+    pub style_mode: f32,
+    pub theme_mode: u32,
+    pub accent_color: [u8; 3],
+    pub blur_radius: f32,
+    pub power_save: bool,
+    pub hover_effects: bool,
+    pub app_backdrop_solid: bool,
+    pub pure_bw: bool,
+    font: QuicksandFont,
+}
+
+impl ControlCenterWidget {
+    pub fn new<D>(
+        qh: &QueueHandle<D>,
+        compositor: &CompositorState,
+        layer_shell: &LayerShell,
+        display_ptr: *mut std::ffi::c_void,
+    ) -> Self
+    where
+        D: Dispatch<wl_surface::WlSurface, SurfaceData>
+            + Dispatch<ZwlrLayerSurfaceV1, LayerSurfaceData>
+            + 'static,
+    {
+        let width = (CC_CARD_W + CC_PAD * 2.0) as u32; // 408
+        let height = (CC_CARD_H + CC_PAD * 2.0) as u32; // 404
+        let pos_x = 1920i32 - width as i32 - 14;
+        let pos_y = 0i32;
+
+        let surface = compositor.create_surface(qh);
+        let layer_surface = layer_shell.create_layer_surface(
+            qh,
+            surface.clone(),
+            Layer::Overlay,
+            Some("liquid-glass-controls"),
+            None,
+        );
+        layer_surface.set_anchor(Anchor::TOP | Anchor::RIGHT);
+        layer_surface.set_size(width, height);
+        layer_surface.set_margin(pos_y, 14, 0, 0);
+        layer_surface.set_exclusive_zone(0);
+        layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer_surface.commit();
+
+        let window_wrapper = Arc::new(ControlWindow {
+            surface: surface.clone(),
+            display: display_ptr,
+        });
+
+        Self {
+            layer_surface: Some(layer_surface),
+            surface,
+            renderer: None,
+            window_wrapper,
+            pos_x,
+            pos_y,
+            width,
+            height,
+            is_compact: true,
+            is_hovered: false,
+            is_hidden_by_window: false,
+            is_window_overlapping: false,
+            cursor_pos: [-10.0, -10.0],
+            current_w: CC_COMPACT_W,
+            current_h: CC_COMPACT_H,
+            size_spring: Spring::with_params(
+                0.0,
+                SpringParams {
+                    stiffness: 205.0,
+                    damping: 22.0,
+                    mass: 1.0,
+                    initial_velocity: 0.0,
+                    epsilon: 0.001,
+                },
+            ),
+            last_hover_time: Instant::now() - Duration::from_secs(60),
+            last_window_check: Instant::now() - Duration::from_secs(60),
+            controls: RightControlState::new(),
+            pending_action: ControlAction::None,
+            wallpaper_crop: None,
+            is_wallpaper_light: false,
+            overlay_buffer: Vec::new(),
+            content_buffer: Vec::new(),
+            overlay_dirty: true,
+            last_overlay_key: 0,
+            needs_redraw: true,
+            needs_input_region_update: true,
+            style_mode: 2.0,
+            theme_mode: 0,
+            accent_color: [18, 108, 224],
+            blur_radius: 6.0,
+            power_save: false,
+            hover_effects: true,
+            app_backdrop_solid: true,
+            pure_bw: true,
+            font: QuicksandFont::new(),
+        }
+    }
+
+    pub fn surface_id(&self) -> ObjectId {
+        self.surface.id()
+    }
+
+    pub fn take_action(&mut self) -> ControlAction {
+        std::mem::replace(&mut self.pending_action, ControlAction::None)
+    }
+
+    pub fn init_gpu(&mut self, gpu: &SharedGpu) {
+        let mut renderer = gpu
+            .create_renderer(self.window_wrapper.clone(), self.width, self.height)
+            .expect("Failed to create GlassRenderer for control center");
+        if let Some(crop) = &self.wallpaper_crop {
+            renderer.update_background(self.width, self.height, crop);
+        }
+        self.renderer = Some(renderer);
+    }
+
+    pub fn configure(&mut self, configure: LayerSurfaceConfigure) {
+        if configure.new_size.0 != 0 {
+            self.width = configure.new_size.0;
+        }
+        if configure.new_size.1 != 0 {
+            self.height = configure.new_size.1;
+        }
+        if let Some(renderer) = &mut self.renderer {
+            renderer.resize(self.width, self.height);
+            if let Some(crop) = &self.wallpaper_crop {
+                renderer.update_background(self.width, self.height, crop);
+            }
+        }
+    }
+
+    pub fn effective_style_mode(&self) -> f32 {
+        if self.app_backdrop_solid && self.is_window_overlapping {
+            0.0
+        } else {
+            self.style_mode
+        }
+    }
+
+    pub fn effective_is_light(&self) -> bool {
+        match self.theme_mode {
+            1 => false,
+            2 => true,
+            _ => {
+                if self.is_compact || self.size_spring.value < 0.35 {
+                    self.is_wallpaper_light
+                } else {
+                    self.wallpaper_crop
+                        .as_deref()
+                        .map(WallpaperManager::is_buffer_light)
+                        .unwrap_or(self.is_wallpaper_light)
+                }
+            }
+        }
+    }
+
+    pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
+        let fallback = WallpaperManager::is_buffer_light(&crop);
+        let pill_cx = self.card_right() - CC_COMPACT_W * 0.5;
+        let pill_cy = self.card_top() + CC_COMPACT_H * 0.5;
+        self.is_wallpaper_light = crate::dock::DockWidget::region_is_light(
+            Some(&crop),
+            (self.width as usize, self.height as usize),
+            (pill_cx, pill_cy),
+            ((CC_COMPACT_W * 0.45) as i32, (CC_COMPACT_H * 0.45) as i32),
+            fallback,
+        );
+        if let Some(renderer) = &mut self.renderer {
+            renderer.update_background(self.width, self.height, &crop);
+        }
+        self.wallpaper_crop = Some(crop);
+        self.overlay_dirty = true;
+    }
+
+    fn card_top(&self) -> f32 {
+        8.0
+    }
+
+    fn card_right(&self) -> f32 {
+        self.width as f32 - 10.0
+    }
+
+    fn card_left_expanded(&self) -> f32 {
+        self.card_right() - CC_CARD_W
+    }
+
+    pub fn expand(&mut self) {
+        if self.is_compact {
+            self.is_compact = false;
+            self.controls.last_poll = Instant::now() - Duration::from_secs(60);
+            self.controls.poll();
+            self.size_spring.set_target(1.0);
+            self.last_hover_time = Instant::now();
+            self.needs_input_region_update = true;
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
+        }
+    }
+
+    pub fn collapse(&mut self) {
+        if !self.is_compact {
+            self.is_compact = true;
+            self.controls.release_drag();
+            self.size_spring.set_target(0.0);
+            self.needs_input_region_update = true;
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
+        }
+    }
+
+    pub fn toggle_expand(&mut self) {
+        if self.is_compact {
+            self.expand();
+        } else {
+            self.collapse();
+        }
+    }
+
+    pub fn dismiss_with_escape(&mut self) -> bool {
+        if !self.is_hovered && self.is_compact {
+            return false;
+        }
+        self.is_hovered = false;
+        self.collapse();
+        if self.is_window_overlapping {
+            self.is_hidden_by_window = true;
+        }
+        true
+    }
+
+    pub fn force_next_window_check(&mut self) {
+        self.last_window_check = Instant::now() - Duration::from_secs(60);
+    }
+
+    pub fn check_window_overlap(&mut self) {
+        if self.last_window_check.elapsed() < Duration::from_millis(180) {
+            return;
+        }
+        self.last_window_check = Instant::now();
+        let check_w = self.current_w as i32;
+        let check_x = 1920 - 24 - check_w;
+        let check_h = (self.current_h as i32).max(50);
+        let compact_overlapping =
+            crate::island::IslandWidget::query_hyprland_overlap(check_x, 0, check_w, 50);
+        let expanded_overlapping = if !self.is_compact || self.size_spring.value > 0.1 {
+            crate::island::IslandWidget::query_hyprland_overlap(check_x, 0, check_w, check_h)
+        } else {
+            false
+        };
+        let overlapping = compact_overlapping || expanded_overlapping;
+        if overlapping != self.is_window_overlapping {
+            self.is_window_overlapping = overlapping;
+            self.needs_input_region_update = true;
+            self.needs_redraw = true;
+        }
+        let was_hidden = self.is_hidden_by_window;
+        if !compact_overlapping {
+            self.is_hidden_by_window = false;
+        } else if let Some((cx, cy)) = crate::island::IslandWidget::query_hyprland_cursor() {
+            let at_top_right = cx >= 1740 && cy <= 12;
+            let inside = !self.is_compact
+                && cx >= self.pos_x
+                && cx <= 1920
+                && cy >= 0
+                && cy <= self.current_h as i32 + 20;
+            if self.is_hovered && !self.is_compact && !inside {
+                self.is_hovered = false;
+            }
+            if at_top_right || self.is_hovered || !self.is_compact {
+                self.is_hidden_by_window = false;
+                if at_top_right || self.is_hovered {
+                    self.last_hover_time = Instant::now();
+                }
+            } else if self.last_hover_time.elapsed() >= Duration::from_millis(1000) {
+                self.is_hidden_by_window = true;
+            }
+        } else if !self.is_hovered && self.is_compact {
+            self.is_hidden_by_window = true;
+        }
+        if was_hidden != self.is_hidden_by_window {
+            self.needs_input_region_update = true;
+            self.needs_redraw = true;
+        }
+    }
+
+    pub fn is_inside(&self, px: f32, py: f32) -> bool {
+        let right = self.card_right();
+        let top = self.card_top();
+        if self.is_compact {
+            px >= (right - CC_COMPACT_W - 8.0)
+                && px <= self.width as f32
+                && (0.0..=(top + CC_COMPACT_H + 6.0)).contains(&py)
+        } else {
+            px >= (self.card_left_expanded() - 12.0)
+                && px <= self.width as f32
+                && (0.0..=(top + CC_CARD_H + 16.0)).contains(&py)
+        }
+    }
+
+    pub fn apply_input_region<D>(&mut self, compositor: &CompositorState, qh: &QueueHandle<D>)
+    where
+        D: Dispatch<wl_region::WlRegion, ()> + 'static,
+    {
+        self.needs_input_region_update = false;
+        let region = compositor.wl_compositor().create_region(qh, ());
+        let top = self.card_top() as i32;
+        if self.is_hidden_by_window && self.is_compact {
+            let x = (self.card_right() - CC_COMPACT_W) as i32;
+            region.add(x, 0, CC_COMPACT_W as i32 + 10, 3);
+        } else if self.is_compact {
+            let x = (self.card_right() - CC_COMPACT_W - 6.0).max(0.0) as i32;
+            region.add(x, 0, self.width as i32 - x, top + CC_COMPACT_H as i32 + 6);
+        } else {
+            let x = (self.card_left_expanded() - 10.0).max(0.0) as i32;
+            region.add(
+                x,
+                0,
+                self.width as i32 - x,
+                (top + CC_CARD_H as i32 + 16).min(self.height as i32),
+            );
+        }
+        self.surface.set_input_region(Some(&region));
+        region.destroy();
+        self.surface.commit();
+    }
+
+    pub fn on_pointer_event(&mut self, event: &PointerEvent) -> bool {
+        match event.kind {
+            PointerEventKind::Enter { .. } => {
+                let px = event.position.0 as f32;
+                let py = event.position.1 as f32;
+                self.cursor_pos = [px / self.width as f32, py / self.height as f32];
+                self.is_hidden_by_window = false;
+                self.is_hovered = self.is_inside(px, py);
+                self.last_hover_time = Instant::now();
+                if self.is_hovered && self.is_compact {
+                    self.expand();
+                }
+                self.needs_redraw = true;
+                self.needs_input_region_update = true;
+                true
+            }
+            PointerEventKind::Leave { .. } => {
+                self.is_hovered = false;
+                self.cursor_pos = [-10.0, -10.0];
+                self.last_hover_time = Instant::now();
+                if !self.is_compact {
+                    self.collapse();
+                }
+                self.needs_redraw = true;
+                self.needs_input_region_update = true;
+                true
+            }
+            PointerEventKind::Motion { .. } => {
+                let px = event.position.0 as f32;
+                let py = event.position.1 as f32;
+                self.cursor_pos = [px / self.width as f32, py / self.height as f32];
+                self.last_hover_time = Instant::now();
+                self.is_hovered = self.is_inside(px, py);
+                if self.is_hovered && self.is_compact {
+                    self.expand();
+                }
+                if self.controls.dragging.is_some() {
+                    let lx = px - self.card_left_expanded();
+                    if self.controls.handle_drag(lx) {
+                        self.overlay_dirty = true;
+                        self.needs_redraw = true;
+                    }
+                }
+                true
+            }
+            PointerEventKind::Press { .. } => {
+                let px = event.position.0 as f32;
+                let py = event.position.1 as f32;
+                if !self.is_inside(px, py) {
+                    return false;
+                }
+                if self.is_compact {
+                    self.expand();
+                    return true;
+                }
+                self.last_hover_time = Instant::now();
+                let lx = px - self.card_left_expanded();
+                let (handled, action) = self.controls.handle_press(lx, py, self.card_top());
+                if action != ControlAction::None {
+                    self.pending_action = action;
+                    if action == ControlAction::OpenPowerMenu {
+                        self.collapse();
+                    }
+                }
+                if handled {
+                    self.overlay_dirty = true;
+                    self.needs_redraw = true;
+                }
+                true
+            }
+            PointerEventKind::Release { .. } => {
+                self.controls.release_drag();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn update_physics(&mut self, dt: f32) -> bool {
+        if self.power_save {
+            let changed = !self.size_spring.is_at_rest();
+            self.size_spring.snap_to_target();
+            let t = self.size_spring.value.clamp(0.0, 1.0);
+            self.current_w = CC_COMPACT_W + (CC_CARD_W - CC_COMPACT_W) * t;
+            self.current_h = CC_COMPACT_H + (CC_CARD_H - CC_COMPACT_H) * t;
+            if changed {
+                self.needs_redraw = true;
+                self.needs_input_region_update = true;
+            }
+            return false;
+        }
+        let eff_dt = dt.clamp(0.001, 0.033);
+        let was_active = !self.size_spring.is_at_rest();
+        self.size_spring.update(eff_dt);
+        if (self.size_spring.value - self.size_spring.target).abs() < 0.002
+            && self.size_spring.velocity.abs() < 0.01
+        {
+            self.size_spring.snap_to_target();
+        }
+        let t = self.size_spring.value.clamp(0.0, 1.0);
+        self.current_w = CC_COMPACT_W + (CC_CARD_W - CC_COMPACT_W) * t;
+        self.current_h = CC_COMPACT_H + (CC_CARD_H - CC_COMPACT_H) * t;
+        if !self.is_compact
+            && !self.is_hovered
+            && self.last_hover_time.elapsed().as_secs_f32() > 2.4
+        {
+            self.collapse();
+        }
+        if was_active && self.size_spring.is_at_rest() {
+            self.needs_input_region_update = true;
+            self.needs_redraw = true;
+        }
+        !self.size_spring.is_at_rest()
+    }
+
+    fn overlay_key(&self, t: f32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        ((t * 160.0) as i32).hash(&mut h);
+        self.controls.hash_into(&mut h);
+        self.effective_is_light().hash(&mut h);
+        self.style_mode.to_bits().hash(&mut h);
+        self.theme_mode.hash(&mut h);
+        self.power_save.hash(&mut h);
+        self.accent_color.hash(&mut h);
+        self.pure_bw.hash(&mut h);
+        h.finish()
+    }
+
+    pub fn draw(&mut self) -> bool {
+        if !self.is_compact && self.controls.poll() {
+            self.overlay_dirty = true;
+        }
+        if self.is_hidden_by_window && self.is_compact {
+            if let Some(renderer) = &mut self.renderer {
+                if !self.overlay_buffer.is_empty() && self.overlay_buffer.iter().any(|&b| b != 0) {
+                    self.overlay_buffer.fill(0);
+                    renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                }
+                let _ = renderer.render(&[]);
+            }
+            self.last_overlay_key = 0;
+            return false;
+        }
+
+        let t = self.size_spring.value.clamp(0.0, 1.0);
+        let key = self.overlay_key(t);
+        let needs_upload = self.overlay_dirty || key != self.last_overlay_key;
+        let card_top = self.card_top();
+        let card_right = self.card_right();
+
+        if needs_upload {
+            let req = (self.width * self.height * 4) as usize;
+            if self.overlay_buffer.len() != req {
+                self.overlay_buffer.resize(req, 0);
+            } else {
+                self.overlay_buffer.fill(0);
+            }
+            let is_light = self.effective_is_light();
+
+            if t > 0.05 {
+                let cw = CC_CARD_W as usize;
+                let ch = CC_CARD_H as usize;
+                let req_c = cw * ch * 4;
+                if self.content_buffer.len() != req_c {
+                    self.content_buffer.resize(req_c, 0);
+                } else {
+                    self.content_buffer.fill(0);
+                }
+                self.controls.render(
+                    &mut self.content_buffer,
+                    &self.font,
+                    CC_CARD_W as u32,
+                    CC_CARD_H as u32,
+                    0.0,
+                    is_light,
+                    self.accent_color,
+                    self.style_mode,
+                    self.theme_mode,
+                    self.power_save,
+                );
+                let alpha = ((t - 0.1) / 0.9).clamp(0.0, 1.0);
+                let slide_y = ((1.0 - t) * -16.0) as i32;
+                let dst_x = self.card_left_expanded() as usize;
+                let stride_src = cw * 4;
+                let stride_dst = self.width as usize * 4;
+                for row in 0..ch {
+                    let ty = (row as i32 + card_top as i32 + slide_y)
+                        .clamp(0, self.height as i32 - 1) as usize;
+                    let ss = row * stride_src;
+                    let ds = ty * stride_dst + dst_x * 4;
+                    if ds + stride_src <= self.overlay_buffer.len() {
+                        for i in 0..cw {
+                            let si = ss + i * 4;
+                            let di = ds + i * 4;
+                            let a = (self.content_buffer[si + 3] as f32 * alpha).round() as u8;
+                            if a > 0 {
+                                self.overlay_buffer[di] =
+                                    (self.content_buffer[si] as f32 * alpha).round() as u8;
+                                self.overlay_buffer[di + 1] =
+                                    (self.content_buffer[si + 1] as f32 * alpha).round() as u8;
+                                self.overlay_buffer[di + 2] =
+                                    (self.content_buffer[si + 2] as f32 * alpha).round() as u8;
+                                self.overlay_buffer[di + 3] = a;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if t < 0.35 {
+                let comp_a = ((0.35 - t) / 0.35).clamp(0.0, 1.0);
+                let ink = if is_light {
+                    [10, 14, 22, (255.0 * comp_a) as u8]
+                } else {
+                    [255, 255, 255, (255.0 * comp_a) as u8]
+                };
+                let pill_cx = card_right - CC_COMPACT_W * 0.5;
+                let pill_cy = card_top + CC_COMPACT_H * 0.5;
+                UIFont::draw_settings_icon(
+                    &mut self.overlay_buffer,
+                    self.width,
+                    self.height,
+                    pill_cx - 38.0,
+                    pill_cy,
+                    ink,
+                );
+                self.font.draw_text_centered_y(
+                    &mut self.overlay_buffer,
+                    self.width,
+                    self.height,
+                    "Controls",
+                    pill_cx - 22.0,
+                    pill_cy,
+                    13.2,
+                    ink,
+                    [0, 0, 0, 0],
+                    FontWeight::SemiBold,
+                );
+                let wifi_col = if self.controls.wifi_on {
+                    [
+                        self.accent_color[0],
+                        self.accent_color[1],
+                        self.accent_color[2],
+                        (255.0 * comp_a) as u8,
+                    ]
+                } else {
+                    [ink[0], ink[1], ink[2], (110.0 * comp_a) as u8]
+                };
+                UIFont::draw_rounded_rect_fill(
+                    &mut self.overlay_buffer,
+                    self.width,
+                    self.height,
+                    pill_cx + 46.0,
+                    pill_cy,
+                    4.0,
+                    4.0,
+                    4.0,
+                    wifi_col,
+                );
+            }
+        }
+
+        let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
+        let eff_style = self.effective_style_mode();
+        if let Some(renderer) = &mut self.renderer {
+            if needs_upload {
+                renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = false;
+                self.last_overlay_key = key;
+            }
+            let (px, py) = if self.hover_effects && self.is_hovered {
+                (self.cursor_pos[0], self.cursor_pos[1])
+            } else {
+                (-10.0, -10.0)
+            };
+            let card_left = card_right - self.current_w;
+            let cap = self.current_h * 0.5;
+            let smooth_t = t * t * (3.0 - 2.0 * t);
+            let shape = Shape::RoundedRectangle {
+                radius: cap + (Tokens::RADIUS_OUTER.min(cap) - cap) * smooth_t,
+            };
+            let motion_speed = (self.size_spring.velocity.abs() / 4.5).clamp(0.0, 1.0);
+            let surface = GlassSurface::new()
+                .material(Material::LiquidGlass)
+                .shape(shape)
+                .bounds(
+                    card_left / self.width as f32,
+                    card_top / self.height as f32,
+                    self.current_w / self.width as f32,
+                    self.current_h / self.height as f32,
+                )
+                .curvature(18.0)
+                .bevel(12.0 + motion_speed * 6.0)
+                .refraction(13.0 + motion_speed * 12.0)
+                .dispersion(0.08 + motion_speed * 0.08)
+                .blur(self.blur_radius)
+                .tint(0.0, 0.0, 1.0, is_light_f32)
+                .roughness(-1.0)
+                .specular(1.15 + motion_speed * 0.75)
+                .fresnel(0.60 + motion_speed * 0.25)
+                .rim_boost(1.0 + motion_speed * 0.5)
+                .style_mode(eff_style)
+                .element_type(28.0)
+                .deformation(0.0)
+                .pointer_pos(px, py);
+            let _ = renderer.render(&[surface]);
+            true
+        } else {
+            false
+        }
     }
 }

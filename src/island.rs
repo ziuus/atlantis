@@ -562,6 +562,8 @@ pub enum IslandIpcEvent {
     ShowMode(IslandMode),
     ToggleTodo,
     ToggleClock,
+    ToggleControls,
+    TogglePowerMenu,
     ToggleAppDock,
     ToggleLauncher,
     Notification(NotificationData),
@@ -685,6 +687,8 @@ pub struct IslandWidget {
     pub overlay_dirty: bool,
     pub last_overlay_key: u64,
     pub pending_ripple: Option<Option<[f32; 2]>>,
+    pub pending_toggle_controls: bool,
+    pub pending_toggle_power: bool,
 
     pub press_pos: [f32; 2],
     pub press_time: Instant,
@@ -1301,6 +1305,8 @@ impl IslandWidget {
             overlay_dirty: true,
             last_overlay_key: 0,
             pending_ripple: None,
+            pending_toggle_controls: false,
+            pending_toggle_power: false,
 
             press_pos: [0.0, 0.0],
             press_time: Instant::now(),
@@ -2263,6 +2269,12 @@ impl IslandWidget {
                 }
                 IslandIpcEvent::ToggleClock => {
                     toggle_clock = true;
+                }
+                IslandIpcEvent::ToggleControls => {
+                    self.pending_toggle_controls = true;
+                }
+                IslandIpcEvent::TogglePowerMenu => {
+                    self.pending_toggle_power = true;
                 }
                 IslandIpcEvent::ToggleAppDock => {
                     toggle_dock = true;
@@ -6505,6 +6517,17 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             send_evt(IslandIpcEvent::ToggleTodo);
                         } else if trimmed == "clock" || trimmed == "toggle_clock" {
                             send_evt(IslandIpcEvent::ToggleClock);
+                        } else if trimmed == "controls"
+                            || trimmed == "cc"
+                            || trimmed == "toggle_controls"
+                        {
+                            send_evt(IslandIpcEvent::ToggleControls);
+                        } else if trimmed == "session"
+                            || trimmed == "power_menu"
+                            || trimmed == "powermenu"
+                            || trimmed == "logout_menu"
+                        {
+                            send_evt(IslandIpcEvent::TogglePowerMenu);
                         } else if trimmed == "launcher"
                             || trimmed == "launch"
                             || trimmed == "search"
