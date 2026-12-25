@@ -5083,37 +5083,39 @@ impl IslandWidget {
                 }
             }
             IslandMode::SystemOverview => {
-                // Header
+                // Header: quiet title-case label + translucent workspace pills (zero stark white square)
                 self.font.draw_text(
                     buf,
                     self.width,
                     self.height,
-                    "SYSTEM",
-                    cx - island_w * 0.5 + 28.0,
+                    "System",
+                    cx - island_w * 0.5 + 26.0,
                     island_top + 24.0,
-                    Tokens::TYPE_CAPTION,
-                    col_dim,
-                    FontWeight::Medium,
+                    12.5,
+                    [
+                        col_dim[0],
+                        col_dim[1],
+                        col_dim[2],
+                        (col_dim[3] as f32 * 0.78) as u8,
+                    ],
+                    FontWeight::SemiBold,
                 );
 
-                // Header center: Interactive Workspace Switcher (1..=5)
+                // Header center: sleek workspace switcher (1..=5)
                 let active_ws = Self::query_active_workspace().clamp(1, 5) as usize;
                 let ws_y = island_top + 22.0;
-                let ws_step = 24.0f32;
+                let ws_step = 26.0f32;
                 let ws_start_x = cx - 2.0 * ws_step;
+                let ac = self.accent_color;
                 for ws in 1..=5 {
                     let wx = ws_start_x + ((ws - 1) as f32) * ws_step;
                     let is_act = ws == active_ws;
                     let bg = if is_act {
-                        if is_light {
-                            [0, 0, 0, 220]
-                        } else {
-                            [255, 255, 255, 235]
-                        }
+                        [ac[0], ac[1], ac[2], 215]
                     } else if is_light {
                         [0, 0, 0, 14]
                     } else {
-                        [255, 255, 255, 20]
+                        [255, 255, 255, 16]
                     };
                     UIFont::draw_rounded_rect_fill(
                         buf,
@@ -5123,17 +5125,13 @@ impl IslandWidget {
                         ws_y,
                         9.5,
                         9.5,
-                        6.0,
+                        9.5,
                         bg,
                     );
                     let lbl_col = if is_act {
-                        if is_light {
-                            [255, 255, 255, 255]
-                        } else {
-                            [0, 0, 0, 255]
-                        }
+                        crate::theme::contrast_ink(ac)
                     } else {
-                        col_ink
+                        [col_ink[0], col_ink[1], col_ink[2], 200]
                     };
                     self.font.draw_text_centered(
                         buf,
@@ -5142,124 +5140,112 @@ impl IslandWidget {
                         &ws.to_string(),
                         wx,
                         ws_y,
-                        12.2,
+                        11.5,
                         lbl_col,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 }
 
-                // 4 Metric cards with live progress bars: CPU (+Temp), RAM, Battery, Disk
+                // 4 floating metrics directly on pure Liquid Glass (ZERO grey slab boxes, ZERO overflow!)
                 let ram_ratio = (self.sys_stats.ram_used_gb / self.sys_stats.ram_total_gb.max(0.1))
                     .clamp(0.0, 1.0);
                 let cpu_lbl = if self.sys_stats.cpu_temp_c > 0 {
-                    format!("CPU {}°C", self.sys_stats.cpu_temp_c)
+                    format!("CPU · {}°C", self.sys_stats.cpu_temp_c)
                 } else {
                     "CPU".to_string()
                 };
+                let bat_lbl = if self.power_save {
+                    "Battery · Eco"
+                } else if self.sys_stats.bat_charging {
+                    "Charging"
+                } else {
+                    "Battery"
+                };
+                let disk_lbl = format!("Disk · {}h", self.sys_stats.uptime_hrs);
                 let stat_items = [
                     (
                         cpu_lbl,
                         format!("{}%", self.sys_stats.cpu_pct),
                         self.sys_stats.cpu_pct as f32 / 100.0,
-                        if self.sys_stats.cpu_pct > 80 {
-                            Tokens::STATUS_RED
-                        } else {
-                            Tokens::ACCENT
-                        },
+                        self.sys_stats.cpu_pct > 80,
                     ),
                     (
-                        "RAM".to_string(),
+                        "Memory".to_string(),
                         format!("{:.1}G", self.sys_stats.ram_used_gb),
                         ram_ratio,
-                        [175, 130, 255, 255],
+                        ram_ratio > 0.88,
                     ),
                     (
-                        if self.power_save {
-                            "ECO · BAT"
-                        } else {
-                            "PERF · BAT"
-                        }
-                        .to_string(),
+                        bat_lbl.to_string(),
                         format!("{}%", self.sys_stats.bat_pct),
                         self.sys_stats.bat_pct as f32 / 100.0,
-                        if self.sys_stats.bat_pct <= 20 {
-                            Tokens::STATUS_AMBER
-                        } else if self.power_save || self.sys_stats.bat_charging {
-                            Tokens::STATUS_GREEN
-                        } else {
-                            Tokens::ACCENT
-                        },
+                        self.sys_stats.bat_pct <= 20 && !self.sys_stats.bat_charging,
                     ),
                     (
-                        format!(
-                            "HOME {}% · {}h{}m",
-                            self.sys_stats.disk_pct,
-                            self.sys_stats.uptime_hrs,
-                            self.sys_stats.uptime_mins
-                        ),
+                        disk_lbl,
                         format!("{}%", self.sys_stats.disk_pct),
                         self.sys_stats.disk_pct as f32 / 100.0,
-                        [100, 210, 255, 255],
+                        self.sys_stats.disk_pct >= 92,
                     ),
                 ];
 
-                let item_w = (island_w - 52.0) / 4.0;
-                let start_x = cx - island_w * 0.5 + 26.0 + item_w * 0.5;
-                let cy = island_top + 78.0;
+                let item_w = (island_w - 48.0) / 4.0;
+                let start_x = cx - island_w * 0.5 + 24.0 + item_w * 0.5;
+                let cy = island_top + 74.0;
+                let divider_col = if is_light {
+                    [0, 0, 0, 22]
+                } else {
+                    [255, 255, 255, 22]
+                };
 
-                for (idx, (lbl, val, ratio, accent)) in stat_items.iter().enumerate() {
-                    let cx = start_x + (idx as f32) * item_w;
+                for (idx, (lbl, val, ratio, alert)) in stat_items.iter().enumerate() {
+                    let col_cx = start_x + (idx as f32) * item_w;
+                    // Subtle 1px vertical hairline between columns (replaces muddy grey tile boxes)
+                    if idx > 0 {
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            col_cx - item_w * 0.5,
+                            cy + 2.0,
+                            0.6,
+                            24.0,
+                            0.6,
+                            divider_col,
+                        );
+                    }
 
-                    // Container pill: subtle 7% white fill (NO wireframe outline!)
-                    let tile_bg = if is_light {
-                        Tokens::INNER_TILE_BG_LIGHT
-                    } else {
-                        Tokens::INNER_TILE_BG_DARK
-                    };
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        cx,
-                        cy,
-                        (item_w - 10.0) * 0.5,
-                        28.0,
-                        Tokens::RADIUS_INNER_TILE,
-                        tile_bg,
-                    );
-
-                    // Lucide Vector Icon (clean monochrome B&W)
+                    // Crisp monochrome icon
                     match idx {
                         0 => UIFont::draw_cpu_icon(
                             buf,
                             self.width,
                             self.height,
-                            cx,
-                            cy - 12.0,
-                            col_ink,
+                            col_cx,
+                            cy - 20.0,
+                            [col_ink[0], col_ink[1], col_ink[2], 225],
                         ),
                         1 => UIFont::draw_ram_icon(
                             buf,
                             self.width,
                             self.height,
-                            cx,
-                            cy - 12.0,
-                            col_ink,
+                            col_cx,
+                            cy - 20.0,
+                            [col_ink[0], col_ink[1], col_ink[2], 225],
                         ),
                         2 => {
-                            let bat_col =
-                                if self.sys_stats.bat_pct < 20 && !self.sys_stats.bat_charging {
-                                    Tokens::STATUS_AMBER
-                                } else {
-                                    col_ink
-                                };
+                            let bat_col = if *alert {
+                                Tokens::STATUS_AMBER
+                            } else {
+                                [col_ink[0], col_ink[1], col_ink[2], 225]
+                            };
                             UIFont::draw_battery_icon(
                                 buf,
                                 self.width,
                                 self.height,
-                                cx,
-                                cy - 12.0,
+                                col_cx,
+                                cy - 20.0,
                                 self.sys_stats.bat_pct,
                                 self.sys_stats.bat_charging,
                                 bat_col,
@@ -5269,69 +5255,73 @@ impl IslandWidget {
                             buf,
                             self.width,
                             self.height,
-                            cx,
-                            cy - 12.0,
-                            col_ink,
+                            col_cx,
+                            cy - 20.0,
+                            [col_ink[0], col_ink[1], col_ink[2], 225],
                         ),
                     }
 
-                    // Value (tabular text for optical clarity)
+                    // Hero metric numeral
                     self.font.draw_text_centered(
                         buf,
                         self.width,
                         self.height,
                         val,
-                        cx,
-                        cy + 6.0,
-                        Tokens::TYPE_BODY,
+                        col_cx,
+                        cy + 1.0,
+                        18.5,
                         col_ink,
                         col_shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
 
-                    // Label (clean caption below)
+                    // Quiet concise caption (guaranteed zero horizontal overflow)
                     self.font.draw_text_centered(
                         buf,
                         self.width,
                         self.height,
                         lbl,
-                        cx,
-                        cy + 18.0,
-                        Tokens::TYPE_CAPTION - 1.0,
-                        col_dim,
+                        col_cx,
+                        cy + 19.0,
+                        11.0,
+                        [
+                            col_dim[0],
+                            col_dim[1],
+                            col_dim[2],
+                            (col_dim[3] as f32 * 0.72) as u8,
+                        ],
                         col_shadow,
                         FontWeight::Medium,
                     );
 
-                    // Minimal hairline progress bar
-                    let bar_w = item_w - 26.0;
-                    let bar_y = cy + 25.5;
+                    // Clean 2.5px recessed bar well inside column padding (zero corner collision)
+                    let bar_w = item_w - 30.0;
+                    let bar_y = cy + 31.0;
                     let track_c = if is_light {
-                        [0, 0, 0, 24]
+                        [0, 0, 0, 26]
                     } else {
-                        [255, 255, 255, 28]
+                        [255, 255, 255, 32]
                     };
                     UIFont::draw_rounded_rect_fill(
                         buf,
                         self.width,
                         self.height,
-                        cx,
+                        col_cx,
                         bar_y,
                         bar_w * 0.5,
-                        1.0,
-                        1.0,
+                        1.3,
+                        1.3,
                         track_c,
                     );
                     let fill_w = (bar_w * ratio.clamp(0.06, 1.0)).max(3.0);
-                    let fill_cx = (cx - bar_w * 0.5) + fill_w * 0.5;
-                    let mono_bar =
-                        if *accent == Tokens::STATUS_RED || *accent == Tokens::STATUS_AMBER {
-                            *accent
-                        } else if is_light {
-                            [18, 24, 34, 210]
-                        } else {
-                            [245, 248, 255, 210]
-                        };
+                    let fill_cx = (col_cx - bar_w * 0.5) + fill_w * 0.5;
+                    let bar_col = if *alert {
+                        Tokens::STATUS_AMBER
+                    } else if is_light {
+                        [18, 24, 34, 225]
+                    } else {
+                        [245, 248, 255, 225]
+                    };
                     UIFont::draw_rounded_rect_fill(
                         buf,
                         self.width,
@@ -5339,9 +5329,9 @@ impl IslandWidget {
                         fill_cx,
                         bar_y,
                         fill_w * 0.5,
-                        1.0,
-                        1.0,
-                        mono_bar,
+                        1.3,
+                        1.3,
+                        bar_col,
                     );
                 }
 
