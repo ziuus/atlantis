@@ -224,8 +224,10 @@ pub struct DockWidget {
     pub item_scales: Vec<f32>,
     pub icon_style: crate::glass_icons::DockIconStyle,
     pub icon_cache: std::collections::HashMap<String, Option<Vec<u8>>>,
-    pub glass_icon_cache:
-        std::collections::HashMap<(String, crate::glass_icons::DockIconStyle, bool), Vec<u8>>,
+    pub glass_icon_cache: std::collections::HashMap<
+        (String, crate::glass_icons::DockIconStyle, bool),
+        crate::glass_icons::IconMip,
+    >,
     pub last_client_poll: Instant,
     pub pressed_item: Option<usize>,
 
@@ -405,7 +407,7 @@ impl DockWidget {
 
     fn warm_icons(&mut self) {
         if self.icon_style == crate::glass_icons::DockIconStyle::App {
-            const DOCK_ICON_SZ: u32 = 64;
+            const DOCK_ICON_SZ: u32 = 128;
             for item in &self.items {
                 if self.icon_cache.contains_key(&item.icon) {
                     continue;
@@ -422,7 +424,7 @@ impl DockWidget {
                 for is_light in [false, true] {
                     let key = (Self::glass_icon_key(item), style, is_light);
                     self.glass_icon_cache.entry(key).or_insert_with(|| {
-                        crate::glass_icons::render_dock_icon_rgba(
+                        crate::glass_icons::render_dock_icon_mip(
                             &item.icon,
                             &item.name,
                             &item.command,
@@ -1186,8 +1188,16 @@ impl DockWidget {
                 }
             }
 
-            let item_cx = base_cx + push_x;
-            let item_cy = base_cy + lift;
+            let item_cx = if (scale - 1.0).abs() < 0.01 {
+                (base_cx + push_x).round()
+            } else {
+                base_cx + push_x
+            };
+            let item_cy = if (scale - 1.0).abs() < 0.01 {
+                (base_cy + lift).round()
+            } else {
+                base_cy + lift
+            };
 
             // Use unified dock contrast so all dock icons switch cleanly together
             let _ = eff_style;
@@ -1227,7 +1237,7 @@ impl DockWidget {
                         buf,
                         (self.width, self.height),
                         rgba,
-                        (64, 64),
+                        (128, 128),
                         (item_cx, item_cy),
                         draw_sz,
                         draw_sz * 0.22,
@@ -1253,8 +1263,8 @@ impl DockWidget {
             } else {
                 let style = self.icon_style;
                 let gkey = (Self::glass_icon_key(item), style, item_is_light);
-                let glass_rgba = self.glass_icon_cache.entry(gkey).or_insert_with(|| {
-                    crate::glass_icons::render_dock_icon_rgba(
+                let icon_mip = self.glass_icon_cache.entry(gkey).or_insert_with(|| {
+                    crate::glass_icons::render_dock_icon_mip(
                         &item.icon,
                         &item.name,
                         &item.command,
@@ -1262,12 +1272,13 @@ impl DockWidget {
                         item_is_light,
                     )
                 });
-                // Subtle soft glass aura around hovered / focused icon (Apple Dock style)
-                if emphasis > 0.02 {
+                let draw_sz = 46.0 * scale;
+                // Subtle soft hover backing on monochrome glass icons only when hovered/focused
+                if emphasis > 0.04 && style == crate::glass_icons::DockIconStyle::Glass {
                     let aura = if item_is_light {
-                        [0, 0, 0, (16.0 * emphasis) as u8]
+                        [0, 0, 0, (12.0 * emphasis) as u8]
                     } else {
-                        [255, 255, 255, (28.0 * emphasis) as u8]
+                        [255, 255, 255, (18.0 * emphasis) as u8]
                     };
                     UIFont::draw_rounded_rect_fill(
                         buf,
@@ -1277,15 +1288,14 @@ impl DockWidget {
                         item_cy,
                         23.5 * scale,
                         23.5 * scale,
-                        13.0 * scale,
+                        11.5 * scale,
                         aura,
                     );
                 }
-                let draw_sz = 50.0 * scale;
-                crate::glass_icons::blit_icon_rgba(
+                crate::glass_icons::blit_icon_mip(
                     buf,
                     (self.width, self.height),
-                    glass_rgba,
+                    icon_mip,
                     (item_cx, item_cy),
                     draw_sz,
                     press_alpha,
