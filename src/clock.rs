@@ -27,7 +27,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrL
 pub const CARD_PAD: f32 = 24.0;
 pub const CARD_W: f32 = 340.0;
 pub const CARD_H: f32 = 286.0;
-pub const SURFACE_MAX_H: u32 = 660;
+pub const SURFACE_MAX_H: u32 = 340;
 pub const COMPACT_W: f32 = 196.0;
 pub const COMPACT_H: f32 = 32.0;
 
@@ -680,25 +680,25 @@ impl ClockWidget {
     }
 
     pub fn visible_boxes(&self) -> Vec<(usize, ClockBoxConfig)> {
-        if self.customizing {
-            return self.box_configs.iter().copied().enumerate().collect();
-        }
-        let enabled: Vec<(usize, ClockBoxConfig)> = self
-            .box_configs
+        self.box_configs
             .iter()
             .copied()
             .enumerate()
-            .filter(|(_, b)| b.enabled)
-            .collect();
-        if self.show_more || self.more_spring.value > 0.02 {
-            enabled
-        } else {
-            enabled.into_iter().take(4).collect()
-        }
+            .filter(|(_, b)| {
+                matches!(
+                    b.kind,
+                    ClockBoxKind::Calendar
+                        | ClockBoxKind::Telemetry
+                        | ClockBoxKind::Battery
+                        | ClockBoxKind::QuickActions
+                )
+            })
+            .take(4)
+            .collect()
     }
 
     pub fn enabled_box_count(&self) -> usize {
-        self.box_configs.iter().filter(|b| b.enabled).count()
+        4
     }
 
     fn box_center(&self, slot: usize, slide_y: f32) -> (f32, f32) {
@@ -1015,35 +1015,15 @@ impl ClockWidget {
 
                 self.last_hover_time = Instant::now();
 
-                // Footer bar: More/Less pill (left) + Customize/Done pill (right)
+                // Footer pill: opens the companion Top-Left Utilities & Studio panel (zero-lag split)
                 let cx_mid = self.width as f32 * 0.5;
                 let bar_y = self.footer_bar_y(0.0);
-                if (py - bar_y).abs() <= 13.0 {
-                    if !self.customizing
-                        && self.enabled_box_count() > 4
-                        && (px - (cx_mid - 58.0)).abs() <= 48.0
-                    {
-                        self.show_more = !self.show_more;
-                        self.refresh_light_cache();
-                        self.more_spring
-                            .set_target(if self.show_more { 1.0 } else { 0.0 });
-                        self.needs_input_region_update = true;
-                        self.needs_redraw = true;
-                        return true;
-                    }
-                    if (px - (cx_mid + 58.0)).abs() <= 48.0 {
-                        self.customizing = !self.customizing;
-                        if self.customizing {
-                            self.show_more = true;
-                            self.more_spring.set_target(1.0);
-                        } else {
-                            self.save_config();
-                        }
-                        self.refresh_light_cache();
-                        self.needs_input_region_update = true;
-                        self.needs_redraw = true;
-                        return true;
-                    }
+                if (py - bar_y).abs() <= 13.0 && (px - cx_mid).abs() <= 54.0 {
+                    let _ = Command::new("sh")
+                        .args(["-c", "echo tools > \"$XDG_RUNTIME_DIR/atlantis.fifo\""])
+                        .spawn();
+                    self.collapse();
+                    return true;
                 }
 
                 // Customize mode controls on each box: <, >, Show/Hide
@@ -1409,6 +1389,7 @@ impl ClockWidget {
             || !self.more_spring.is_at_rest()
             || self.power_held.is_some()
             || self.power_hold_progress > 0.001;
+        let prev_t = self.size_spring.value.clamp(0.0, 1.0);
         let eff_dt = (dt * self.anim_speed).clamp(0.001, 0.033);
         let steps = (eff_dt * 240.0).ceil().clamp(1.0, 12.0) as usize;
         let sub_dt = eff_dt / steps as f32;
@@ -1440,6 +1421,7 @@ impl ClockWidget {
         self.current_h = COMPACT_H + (self.target_h - COMPACT_H) * t;
 
         // Hold to Power Off / Reboot progress update
+        let prev_hold = self.power_hold_progress;
         if let Some(start) = self.power_held {
             let elapsed = start.elapsed().as_secs_f32();
             self.power_hold_progress = (elapsed / 1.1).clamp(0.0, 1.0);
@@ -1477,8 +1459,16 @@ impl ClockWidget {
             || !self.more_spring.is_at_rest()
             || self.power_held.is_some()
             || self.power_hold_progress > 0.001;
-        if was_moving || still_active {
+        // Only re-rasterize the CPU font overlay when phase actually changes (zero per-frame text thrash!).
+        let crossed_phase = (prev_t < 0.05) != (t < 0.05)
+            || (prev_t < 0.35) != (t < 0.35)
+            || (prev_t > 0.99) != (t > 0.99)
+            || (t > 0.05 && t < 0.99 && (prev_t - t).abs() > 0.06);
+        let hold_changed = (prev_hold - self.power_hold_progress).abs() > 0.005;
+        if crossed_phase || hold_changed {
             self.overlay_dirty = true;
+        }
+        if was_moving || still_active {
             self.needs_redraw = true;
         }
         still_active
@@ -1724,30 +1714,25 @@ impl ClockWidget {
                 let col_shadow =
                     crate::dock::DockWidget::optical_shadow(tile_light, is_liquid, eff_exp);
 
-                let is_tile_hover = self.hovered_tile == Some(slot);
-                let stroke_col = if is_tile_hover {
-                    if tile_light {
-                        [0, 0, 0, (40.0 * exp_alpha) as u8]
-                    } else {
-                        [255, 255, 255, (28.0 * exp_alpha) as u8]
-                    }
-                } else if tile_light {
-                    [0, 0, 0, (20.0 * eff_exp) as u8]
-                } else {
-                    [255, 255, 255, (14.0 * eff_exp) as u8]
-                };
-                UIFont::draw_rounded_rect_stroke(
-                    buf,
-                    self.width,
-                    self.height,
-                    tcx,
-                    tcy,
-                    tile_w * 0.5,
-                    tile_h * 0.5,
-                    tile_r,
-                    1.0,
-                    stroke_col,
-                );
+                // Pure borderless Liquid Glass tiles — zero wireframe 1px strokes.
+                if self.hovered_tile == Some(slot) {
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        tcx,
+                        tcy,
+                        tile_w * 0.5,
+                        tile_h * 0.5,
+                        tile_r,
+                        [
+                            tile_base[0],
+                            tile_base[1],
+                            tile_base[2],
+                            ((if tile_light { 10.0 } else { 14.0 }) * eff_exp) as u8,
+                        ],
+                    );
+                }
 
                 match cfg.kind {
                     ClockBoxKind::Calendar => {
@@ -1880,7 +1865,7 @@ impl ClockWidget {
                             buf,
                             self.width,
                             self.height,
-                            "CPU USAGE",
+                            "System",
                             tcx - 64.0,
                             tcy - 44.0,
                             12.5,
@@ -2012,7 +1997,7 @@ impl ClockWidget {
                             buf,
                             self.width,
                             self.height,
-                            "POWER STATUS",
+                            "Battery",
                             tcx - 64.0,
                             tcy - 44.0,
                             12.5,
@@ -2189,13 +2174,13 @@ impl ClockWidget {
                             buf,
                             self.width,
                             self.height,
-                            "QUICK CONTROLS",
+                            "Launch",
                             tcx - 64.0,
                             tcy - 48.0,
-                            11.5,
+                            12.2,
                             col_bsub,
                             col_shadow,
-                            FontWeight::Medium,
+                            FontWeight::SemiBold,
                         );
                         let action_btns = [
                             (tcx - 38.0, tcy - 18.0, 0),
@@ -2263,7 +2248,7 @@ impl ClockWidget {
                                     [255, 255, 255, eff_u8],
                                 );
                             } else {
-                                let btn_fill_a = if is_hover { 38.0 } else { 16.0 };
+                                let btn_fill_a = if is_hover { 40.0 } else { 18.0 };
                                 UIFont::draw_rounded_rect_fill(
                                     buf,
                                     self.width,
@@ -2278,23 +2263,6 @@ impl ClockWidget {
                                         tile_base[1],
                                         tile_base[2],
                                         (btn_fill_a * eff_exp) as u8,
-                                    ],
-                                );
-                                UIFont::draw_rounded_rect_stroke(
-                                    buf,
-                                    self.width,
-                                    self.height,
-                                    bx,
-                                    by,
-                                    btn_r,
-                                    btn_r,
-                                    btn_r,
-                                    1.0,
-                                    [
-                                        tile_base[0],
-                                        tile_base[1],
-                                        tile_base[2],
-                                        (35.0 * eff_exp) as u8,
                                     ],
                                 );
                                 let icon_col = if is_hover && b_idx == 3 {
@@ -2916,42 +2884,17 @@ impl ClockWidget {
             };
             let footer_shadow =
                 crate::dock::DockWidget::optical_shadow(footer_light, is_liquid, exp_alpha);
-            if !self.customizing && self.enabled_box_count() > 4 {
-                let extra = self.enabled_box_count().saturating_sub(4);
-                let more_lbl = if self.show_more {
-                    "Less".to_string()
-                } else {
-                    format!("More ({})", extra)
-                };
-                self.font.draw_text_centered(
-                    buf,
-                    self.width,
-                    self.height,
-                    &more_lbl,
-                    cx - 58.0,
-                    bar_y,
-                    12.0,
-                    footer_ink,
-                    footer_shadow,
-                    FontWeight::Medium,
-                );
-            }
-            let cust_lbl = if self.customizing {
-                "Done"
-            } else {
-                "Customize"
-            };
             self.font.draw_text_centered(
                 buf,
                 self.width,
                 self.height,
-                cust_lbl,
-                cx + 58.0,
+                "Tools & Studio",
+                cx,
                 bar_y,
                 12.0,
                 footer_ink,
                 footer_shadow,
-                FontWeight::Medium,
+                FontWeight::SemiBold,
             );
         }
     }
@@ -3125,39 +3068,33 @@ impl ClockWidget {
                     .collect();
 
                 if t > 0.25 {
-                    let pill_w = 92.0f32 * t;
+                    let pill_w = 108.0f32 * t;
                     let pill_h = 24.0f32 * t;
                     let pill_a = ((t - 0.25) / 0.75).clamp(0.0, 1.0);
-                    let mut pill_centers = Vec::new();
-                    if show_more_pill {
-                        pill_centers.push(cx - 58.0);
-                    }
-                    pill_centers.push(cx + 58.0);
-                    for pcx in pill_centers {
-                        v.push(
-                            GlassSurface::new()
-                                .material(Material::LiquidGlass)
-                                .shape(Shape::Capsule)
-                                .bounds(
-                                    (pcx - pill_w * 0.5) / sw,
-                                    (bar_y_draw - pill_h * 0.5) / sh,
-                                    pill_w / sw,
-                                    pill_h / sh,
-                                )
-                                .curvature(12.0)
-                                .bevel(10.0)
-                                .refraction(12.0)
-                                .dispersion(0.10)
-                                .blur(self.blur_radius)
-                                .specular(1.10)
-                                .fresnel(0.55)
-                                .style_mode(eff_style)
-                                .tint(0.0, 0.0, pill_a, footer_light_f32)
-                                .element_type(27.0)
-                                .deformation(0.0)
-                                .pointer_pos(px, py),
-                        );
-                    }
+                    let _ = show_more_pill;
+                    v.push(
+                        GlassSurface::new()
+                            .material(Material::LiquidGlass)
+                            .shape(Shape::Capsule)
+                            .bounds(
+                                (cx - pill_w * 0.5) / sw,
+                                (bar_y_draw - pill_h * 0.5) / sh,
+                                pill_w / sw,
+                                pill_h / sh,
+                            )
+                            .curvature(12.0)
+                            .bevel(10.0)
+                            .refraction(12.0)
+                            .dispersion(0.10)
+                            .blur(self.blur_radius)
+                            .specular(1.10)
+                            .fresnel(0.55)
+                            .style_mode(eff_style)
+                            .tint(0.0, 0.0, pill_a, footer_light_f32)
+                            .element_type(27.0)
+                            .deformation(0.0)
+                            .pointer_pos(px, py),
+                    );
                 }
                 v
             };

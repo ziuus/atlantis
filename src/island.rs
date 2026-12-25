@@ -567,6 +567,8 @@ pub enum IslandIpcEvent {
     ToggleClipboard,
     ToggleWallpaper,
     ToggleRecord,
+    ToggleTools,
+    ShowOsd(u8, u32),
     ToggleAppDock,
     ToggleLauncher,
     Notification(NotificationData),
@@ -695,6 +697,8 @@ pub struct IslandWidget {
     pub pending_toggle_clipboard: bool,
     pub pending_toggle_wallpaper: bool,
     pub pending_toggle_record: bool,
+    pub pending_toggle_tools: bool,
+    pub pending_osd: Option<(u8, u32)>,
 
     pub press_pos: [f32; 2],
     pub press_time: Instant,
@@ -1316,6 +1320,8 @@ impl IslandWidget {
             pending_toggle_clipboard: false,
             pending_toggle_wallpaper: false,
             pending_toggle_record: false,
+            pending_toggle_tools: false,
+            pending_osd: None,
 
             press_pos: [0.0, 0.0],
             press_time: Instant::now(),
@@ -2293,6 +2299,12 @@ impl IslandWidget {
                 }
                 IslandIpcEvent::ToggleRecord => {
                     self.pending_toggle_record = true;
+                }
+                IslandIpcEvent::ToggleTools => {
+                    self.pending_toggle_tools = true;
+                }
+                IslandIpcEvent::ShowOsd(kind, val) => {
+                    self.pending_osd = Some((kind, val));
                 }
                 IslandIpcEvent::ToggleAppDock => {
                     toggle_dock = true;
@@ -6542,6 +6554,22 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             send_evt(IslandIpcEvent::ToggleWallpaper);
                         } else if trimmed == "record" || trimmed == "rec" {
                             send_evt(IslandIpcEvent::ToggleRecord);
+                        } else if trimmed == "tools" || trimmed == "studio" {
+                            send_evt(IslandIpcEvent::ToggleTools);
+                        } else if let Some(rest) = trimmed.strip_prefix("osd ") {
+                            let mut parts = rest.split_whitespace();
+                            let kind_s = parts.next().unwrap_or("");
+                            let val_n = parts
+                                .next()
+                                .and_then(|v| v.parse::<u32>().ok())
+                                .unwrap_or(0)
+                                .min(100);
+                            let kind_id = match kind_s {
+                                "mute" | "muted" => 1u8,
+                                "bright" | "brightness" | "br" => 2u8,
+                                _ => 0u8,
+                            };
+                            send_evt(IslandIpcEvent::ShowOsd(kind_id, val_n));
                         } else if trimmed == "launcher"
                             || trimmed == "launch"
                             || trimmed == "search"
