@@ -1509,6 +1509,7 @@ fn print_cli_help() {
            edges <middle|bottom|toggle>   Move Left Hub & Tasks to side middle or bottom corners\n  \
            settings                       Open in-shell Liquid Glass Settings panel\n  \
            tray                           Open live StatusNotifierItem System Tray in Launcher\n  \
+           notifs                         Open Notification History (>notif) in Launcher\n  \
            notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
            overview                       Open System Overview + workspace switcher\n  \
            workspace <1..5>               Switch active workspace (alias: ws)\n  \
@@ -2456,6 +2457,10 @@ fn main() {
         if app.island.pending_toggle_tray {
             app.island.pending_toggle_tray = false;
             app.launcher.open_with_query(">tray ");
+        }
+        if app.island.pending_open_notifs {
+            app.island.pending_open_notifs = false;
+            app.launcher.open_with_query(">notif ");
         }
         if let Some((kind_id, val)) = app.island.pending_osd.take() {
             let kind = match kind_id {

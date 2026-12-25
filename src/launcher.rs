@@ -1324,6 +1324,13 @@ impl LauncherWidget {
                 is_action: true,
             },
             DesktopApp {
+                name: "Notification History".into(),
+                exec: "echo notifs > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Browse, copy, or clear recent notifications".into(),
+                icon: "preferences-desktop-notification".into(),
+                is_action: true,
+            },
+            DesktopApp {
                 name: "Notifications".into(),
                 exec: "echo notif > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
                 comment: "Show Island Notification History".into(),
@@ -1487,6 +1494,58 @@ impl LauncherWidget {
             .collect()
     }
 
+    fn notif_entries(filter: &str) -> Vec<DesktopApp> {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let path = format!("{home}/.local/state/atlantis_notifs.json");
+        let mut items = Vec::new();
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if let Ok(serde_json::Value::Array(list)) = serde_json::from_str(&content) {
+                for v in list {
+                    let app = v.get("app").and_then(|s| s.as_str()).unwrap_or("App");
+                    let summary = v.get("summary").and_then(|s| s.as_str()).unwrap_or("");
+                    let body = v.get("body").and_then(|s| s.as_str()).unwrap_or("");
+                    let title = if summary.is_empty() {
+                        app.to_string()
+                    } else {
+                        summary.to_string()
+                    };
+                    let hay = format!("{app} {summary} {body}").to_lowercase();
+                    if !filter.is_empty() && !hay.contains(filter) {
+                        continue;
+                    }
+                    let copy_text = if body.is_empty() { summary } else { body };
+                    let esc = copy_text.replace('\'', "'\\''");
+                    items.push(DesktopApp {
+                        name: title,
+                        exec: format!("printf '%s' '{esc}' | wl-copy"),
+                        comment: format!(
+                            "{app} · {}",
+                            if body.is_empty() {
+                                "Enter to copy"
+                            } else {
+                                body
+                            }
+                        ),
+                        icon: "preferences-desktop-notification".into(),
+                        is_action: true,
+                    });
+                }
+            }
+        }
+        items.push(DesktopApp {
+            name: if items.is_empty() {
+                "No recent notifications".into()
+            } else {
+                "Clear all notifications".into()
+            },
+            exec: "echo 'notifs clear' > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+            comment: "Clear saved notification history".into(),
+            icon: "edit-clear".into(),
+            is_action: true,
+        });
+        items
+    }
+
     fn tray_entries(filter: &str) -> Vec<DesktopApp> {
         let home = std::env::var("HOME").unwrap_or_default();
         let path = format!("{home}/.local/state/atlantis_tray.json");
@@ -1583,6 +1642,14 @@ impl LauncherWidget {
             for item in Self::tray_entries(rest.trim()) {
                 self.filtered.push(SearchResult::App(item));
             }
+        } else if let Some(rest) = q
+            .strip_prefix(">notif")
+            .or_else(|| q.strip_prefix("notifs "))
+            .or_else(|| if q == "notifs" { Some("") } else { None })
+        {
+            for item in Self::notif_entries(rest.trim()) {
+                self.filtered.push(SearchResult::App(item));
+            }
         } else if let Some(cmd_q) = q.strip_prefix('>') {
             let cq = cmd_q.trim();
             for act in Self::system_actions() {
@@ -1648,6 +1715,7 @@ impl LauncherWidget {
         let is_clip = q.starts_with(">clip") || q == "clip" || q.starts_with("clip ");
         let is_wall = q.starts_with(">wall") || q == "wall" || q.starts_with("wall ");
         let is_tray = q.starts_with(">tray") || q == "tray" || q.starts_with("tray ");
+        let is_notif = q.starts_with(">notif") || q == "notifs" || q.starts_with("notifs ");
         let is_actions_mode = q.starts_with('>');
         let is_calc_mode = Self::eval_math(&self.query).is_some();
         let mode_label = if is_clip {
@@ -1656,6 +1724,8 @@ impl LauncherWidget {
             "Wall"
         } else if is_tray {
             "Tray"
+        } else if is_notif {
+            "Notifs"
         } else if is_actions_mode {
             "Actions"
         } else if is_calc_mode {

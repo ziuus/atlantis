@@ -1164,12 +1164,22 @@ impl ClockWidget {
             [0, 0, 0, 0],
             FontWeight::SemiBold,
         );
-        let subtitle = format!(
-            "{} · Up {}h {}m",
-            now.format("%a, %b %-d"),
-            self.sys_stats.uptime_hrs,
-            self.sys_stats.uptime_mins
-        );
+        let subtitle = if self.sys_stats.cpu_temp_c > 0 {
+            format!(
+                "{} · Up {}h {}m · {}°C",
+                now.format("%a, %b %-d"),
+                self.sys_stats.uptime_hrs,
+                self.sys_stats.uptime_mins,
+                self.sys_stats.cpu_temp_c
+            )
+        } else {
+            format!(
+                "{} · Up {}h {}m",
+                now.format("%a, %b %-d"),
+                self.sys_stats.uptime_hrs,
+                self.sys_stats.uptime_mins
+            )
+        };
         self.font.draw_text_centered_y(
             buf,
             self.width,

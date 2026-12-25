@@ -573,6 +573,8 @@ pub enum IslandIpcEvent {
     SetEdgePosition(u8),
     ToggleSettings,
     ToggleTray,
+    OpenNotifs,
+    ClearNotifs,
     ToggleAppDock,
     ToggleLauncher,
     Notification(NotificationData),
@@ -707,6 +709,7 @@ pub struct IslandWidget {
     pub pending_edge_position: Option<u8>,
     pub pending_toggle_settings: bool,
     pub pending_toggle_tray: bool,
+    pub pending_open_notifs: bool,
 
     pub press_pos: [f32; 2],
     pub press_time: Instant,
@@ -845,6 +848,27 @@ impl IslandWidget {
         }
     }
 
+    fn save_notif_history(&self) {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let dir = format!("{home}/.local/state");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = format!("{dir}/atlantis_notifs.json");
+        let items: Vec<serde_json::Value> = self
+            .notif_history
+            .iter()
+            .map(|n| {
+                serde_json::json!({
+                    "app": n.app,
+                    "summary": n.summary,
+                    "body": n.body,
+                })
+            })
+            .collect();
+        if let Ok(raw) = serde_json::to_string_pretty(&items) {
+            let _ = std::fs::write(&path, raw);
+        }
+    }
+
     pub fn show_toast(&mut self, app: &str, summary: &str, body: &str) {
         let data = NotificationData {
             app: app.to_string(),
@@ -855,7 +879,8 @@ impl IslandWidget {
         self.notif_history
             .retain(|n| !(n.app == data.app && n.summary == data.summary));
         self.notif_history.insert(0, data.clone());
-        self.notif_history.truncate(6);
+        self.notif_history.truncate(20);
+        self.save_notif_history();
         self.active_notif = Some(data);
         self.set_mode(IslandMode::Notification);
     }
@@ -1334,6 +1359,7 @@ impl IslandWidget {
             pending_edge_position: None,
             pending_toggle_settings: false,
             pending_toggle_tray: false,
+            pending_open_notifs: false,
 
             press_pos: [0.0, 0.0],
             press_time: Instant::now(),
@@ -2330,6 +2356,16 @@ impl IslandWidget {
                 IslandIpcEvent::ToggleTray => {
                     self.pending_toggle_tray = true;
                 }
+                IslandIpcEvent::OpenNotifs => {
+                    self.pending_open_notifs = true;
+                }
+                IslandIpcEvent::ClearNotifs => {
+                    self.notif_history.clear();
+                    self.active_notif = None;
+                    self.save_notif_history();
+                    self.overlay_dirty = true;
+                    self.needs_redraw = true;
+                }
                 IslandIpcEvent::ToggleAppDock => {
                     toggle_dock = true;
                 }
@@ -2401,7 +2437,8 @@ impl IslandWidget {
                     self.notif_history
                         .retain(|n| !(n.app == notif.app && n.summary == notif.summary));
                     self.notif_history.insert(0, notif.clone());
-                    self.notif_history.truncate(6);
+                    self.notif_history.truncate(20);
+                    self.save_notif_history();
                     if !self.dnd_enabled {
                         self.active_notif = Some(notif);
                         self.set_mode(IslandMode::Notification);
@@ -6631,6 +6668,10 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             send_evt(IslandIpcEvent::ToggleSettings);
                         } else if trimmed == "tray" || trimmed == "systray" {
                             send_evt(IslandIpcEvent::ToggleTray);
+                        } else if trimmed == "notifs" || trimmed == "notif-history" {
+                            send_evt(IslandIpcEvent::OpenNotifs);
+                        } else if trimmed == "notifs clear" || trimmed == "clear-notifs" {
+                            send_evt(IslandIpcEvent::ClearNotifs);
                         } else if trimmed == "launcher"
                             || trimmed == "launch"
                             || trimmed == "search"

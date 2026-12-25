@@ -114,6 +114,7 @@ atlantis dock-icons cycle     # Switch Dock icons (color | glass | app | cycle)
 atlantis edges toggle         # Move Left Hub & Tasks (middle | bottom | toggle)
 atlantis settings             # Open in-shell Liquid Glass Settings panel
 atlantis tray                 # Open live StatusNotifierItem tray apps (>tray)
+atlantis notifs               # Open persistent Notification History (>notif)
 
 # Aesthetics & Theme
 atlantis-ctl theme cycle      # Cycle Auto -> Dark -> Light
