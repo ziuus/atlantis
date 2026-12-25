@@ -753,7 +753,8 @@ impl IslandWidget {
         if self.music.is_playing {
             IslandMode::MusicExpanded
         } else {
-            IslandMode::ControlCenter
+            // Center Island leads with Overview; Power/Session lives on the side hub.
+            IslandMode::SystemOverview
         }
     }
 
@@ -1795,11 +1796,11 @@ impl IslandWidget {
 
     fn page_index(mode: IslandMode) -> Option<usize> {
         match mode {
-            IslandMode::ControlCenter => Some(0),
-            IslandMode::SystemOverview => Some(1),
-            IslandMode::QuickAccess => Some(2),
-            IslandMode::MusicExpanded => Some(3),
-            IslandMode::Notifications => Some(4),
+            IslandMode::SystemOverview => Some(0),
+            IslandMode::Notifications => Some(1),
+            IslandMode::MusicExpanded => Some(2),
+            IslandMode::ControlCenter => Some(3),
+            IslandMode::QuickAccess => Some(4),
             IslandMode::PowerMenu => Some(5),
             IslandMode::Notification => None,
             _ => None,
@@ -1902,12 +1903,12 @@ impl IslandWidget {
 
     fn cycle_mode_forward(&mut self) {
         let next = match self.mode {
-            IslandMode::Hidden | IslandMode::CompactPill => IslandMode::ControlCenter,
-            IslandMode::ControlCenter => IslandMode::SystemOverview,
-            IslandMode::SystemOverview => IslandMode::QuickAccess,
-            IslandMode::QuickAccess => IslandMode::MusicExpanded,
-            IslandMode::MusicExpanded => IslandMode::Notifications,
-            IslandMode::Notifications => IslandMode::PowerMenu,
+            IslandMode::Hidden | IslandMode::CompactPill => IslandMode::SystemOverview,
+            IslandMode::SystemOverview => IslandMode::Notifications,
+            IslandMode::Notifications => IslandMode::MusicExpanded,
+            IslandMode::MusicExpanded => IslandMode::ControlCenter,
+            IslandMode::ControlCenter => IslandMode::QuickAccess,
+            IslandMode::QuickAccess => IslandMode::PowerMenu,
             IslandMode::PowerMenu => IslandMode::CompactPill,
             IslandMode::Notification => IslandMode::Notifications,
         };
@@ -1917,13 +1918,13 @@ impl IslandWidget {
     fn cycle_mode_backward(&mut self) {
         let prev = match self.mode {
             IslandMode::Hidden | IslandMode::CompactPill => IslandMode::PowerMenu,
-            IslandMode::ControlCenter => IslandMode::CompactPill,
-            IslandMode::SystemOverview => IslandMode::ControlCenter,
-            IslandMode::QuickAccess => IslandMode::SystemOverview,
-            IslandMode::MusicExpanded => IslandMode::QuickAccess,
-            IslandMode::Notifications => IslandMode::MusicExpanded,
-            IslandMode::PowerMenu => IslandMode::Notifications,
-            IslandMode::Notification => IslandMode::ControlCenter,
+            IslandMode::SystemOverview => IslandMode::CompactPill,
+            IslandMode::Notifications => IslandMode::SystemOverview,
+            IslandMode::MusicExpanded => IslandMode::Notifications,
+            IslandMode::ControlCenter => IslandMode::MusicExpanded,
+            IslandMode::QuickAccess => IslandMode::ControlCenter,
+            IslandMode::PowerMenu => IslandMode::QuickAccess,
+            IslandMode::Notification => IslandMode::Notifications,
         };
         self.set_mode(prev);
     }
@@ -4658,7 +4659,13 @@ impl IslandWidget {
                 let left = cx - 212.0;
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
                 let cur_ly = self.cursor_pos[1] * (self.height as f32);
-                let cc_accent = [58, 163, 255, 255];
+                let cc_accent = [
+                    self.accent_color[0],
+                    self.accent_color[1],
+                    self.accent_color[2],
+                    255,
+                ];
+                let cc_accent_ink = crate::theme::contrast_ink(self.accent_color);
                 let row1_cy = island_top + 50.0;
                 let dim_sub = if is_light {
                     [28, 36, 52, 190]
@@ -4724,7 +4731,7 @@ impl IslandWidget {
                         badge_r,
                         badge_bg,
                     );
-                    let icon_col = if is_on { [255, 255, 255, 255] } else { col_ink };
+                    let icon_col = if is_on { cc_accent_ink } else { col_ink };
                     glass_core::font::icons::draw_vector_icon(
                         buf,
                         self.width,
@@ -4983,7 +4990,12 @@ impl IslandWidget {
                                 r1_pw * 0.5,
                                 15.0,
                                 15.0,
-                                [58, 163, 255, (72.0 * row_alpha) as u8],
+                                [
+                                    self.accent_color[0],
+                                    self.accent_color[1],
+                                    self.accent_color[2],
+                                    (82.0 * row_alpha) as u8,
+                                ],
                             );
                         }
                         self.font.draw_text_centered(
@@ -6020,11 +6032,11 @@ impl IslandWidget {
         {
             let dot_idx = (((lx - dot_start_x + 5.0) / 11.0).floor() as usize).min(5);
             match dot_idx {
-                0 => self.set_mode(IslandMode::ControlCenter),
-                1 => self.set_mode(IslandMode::SystemOverview),
-                2 => self.set_mode(IslandMode::QuickAccess),
-                3 => self.set_mode(IslandMode::MusicExpanded),
-                4 => self.set_mode(IslandMode::Notifications),
+                0 => self.set_mode(IslandMode::SystemOverview),
+                1 => self.set_mode(IslandMode::Notifications),
+                2 => self.set_mode(IslandMode::MusicExpanded),
+                3 => self.set_mode(IslandMode::ControlCenter),
+                4 => self.set_mode(IslandMode::QuickAccess),
                 _ => self.set_mode(IslandMode::PowerMenu),
             }
             return;

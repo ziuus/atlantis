@@ -1813,7 +1813,7 @@ impl ClockWidget {
                             buf,
                             self.width,
                             self.height,
-                            "Tasks ->",
+                            "Tasks",
                             tcx + 28.0,
                             tcy - 10.0,
                             12.5,
@@ -1828,7 +1828,12 @@ impl ClockWidget {
                             let wx = tcx - 46.0 + ((ws - 1) as f32) * 23.0;
                             let is_act = ws == active_ws;
                             let ws_bg = if is_act {
-                                col_bp
+                                [
+                                    self.accent_color[0],
+                                    self.accent_color[1],
+                                    self.accent_color[2],
+                                    eff_u8,
+                                ]
                             } else {
                                 [
                                     tile_base[0],
@@ -1849,11 +1854,8 @@ impl ClockWidget {
                                 ws_bg,
                             );
                             let ws_fg = if is_act {
-                                if tile_light {
-                                    [255, 255, 255, eff_u8]
-                                } else {
-                                    [8, 12, 20, eff_u8]
-                                }
+                                let ink = crate::theme::contrast_ink(self.accent_color);
+                                [ink[0], ink[1], ink[2], eff_u8]
                             } else {
                                 col_bsub
                             };
@@ -2057,11 +2059,11 @@ impl ClockWidget {
                             col_bp,
                         );
                         let bat_sub = if self.sys_power_save {
-                            "Sys Power Save: ON"
+                            "Saver ON"
                         } else if self.sys_stats.bat_charging {
-                            "AC · Power Save OFF"
+                            "AC · Balanced"
                         } else {
-                            "Balanced · Tap Saver"
+                            "Balanced"
                         };
                         let eco_bg = if self.sys_power_save {
                             [52, 199, 89, (72.0 * eff_exp) as u8]
@@ -2664,7 +2666,12 @@ impl ClockWidget {
                                 20.0,
                                 14.0,
                                 10.0,
-                                [86, 178, 255, (44.0 * eff_exp) as u8],
+                                [
+                                    self.accent_color[0],
+                                    self.accent_color[1],
+                                    self.accent_color[2],
+                                    (68.0 * eff_exp) as u8,
+                                ],
                             );
                             self.font.draw_text_centered(
                                 buf,
@@ -2702,7 +2709,12 @@ impl ClockWidget {
                             24.0,
                             9.0,
                             6.5,
-                            [86, 178, 255, (64.0 * eff_exp) as u8],
+                            [
+                                self.accent_color[0],
+                                self.accent_color[1],
+                                self.accent_color[2],
+                                (72.0 * eff_exp) as u8,
+                            ],
                         );
                         self.font.draw_text_centered(
                             buf,

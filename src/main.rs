@@ -33,6 +33,7 @@ mod island;
 mod launcher;
 mod pacing;
 mod ripple;
+mod theme;
 mod todo;
 use center_clock::CenterHeroClock;
 use clock::ClockWidget;
@@ -1658,6 +1659,12 @@ fn main() {
             launcher.height,
         );
         launcher.update_wallpaper(launcher_crop);
+        let auto_accent = theme::extract_wallpaper_accent(cache, 1920, 1080);
+        clock.accent_color = auto_accent;
+        island.accent_color = auto_accent;
+        todo.accent_color = auto_accent;
+        dock.accent_color = auto_accent;
+        launcher.accent_color = auto_accent;
     }
     wallpaper_mgr.release_full_buffer();
 
@@ -2065,6 +2072,12 @@ fn main() {
         // Check wallpaper updates across all widgets
         if app.wallpaper_mgr.check_update() {
             if let Some(cache) = app.wallpaper_mgr.cached_buffer() {
+                let auto_accent = theme::extract_wallpaper_accent(cache, 1920, 1080);
+                app.clock.accent_color = auto_accent;
+                app.island.accent_color = auto_accent;
+                app.todo.accent_color = auto_accent;
+                app.dock.accent_color = auto_accent;
+                app.launcher.accent_color = auto_accent;
                 let c = WallpaperManager::get_wallpaper_crop(
                     cache,
                     app.clock.pos_x.max(0) as u32,

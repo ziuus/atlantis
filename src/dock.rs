@@ -1244,8 +1244,13 @@ impl DockWidget {
             // Running status dot / pill
             let dot_y = dock_top + dock_h - 7.0;
             if item.is_focused {
-                // Focused app: luminous pill using token accent
-                let focus_col = [Tokens::ACCENT[0], Tokens::ACCENT[1], Tokens::ACCENT[2], 255];
+                // Focused app: luminous pill using wallpaper-synced accent
+                let focus_col = [
+                    self.accent_color[0],
+                    self.accent_color[1],
+                    self.accent_color[2],
+                    255,
+                ];
                 UIFont::draw_rounded_rect_fill(
                     buf,
                     self.width,
