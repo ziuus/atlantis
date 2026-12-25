@@ -544,7 +544,7 @@ impl TodoWidget {
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
         let fallback = WallpaperManager::is_buffer_light(&crop);
         let pill_cx = self.card_right() - COMPACT_W * 0.5;
-        let pill_cy = (self.height as f32) * 0.5;
+        let pill_cy = self.card_top_current() + COMPACT_H * 0.5;
         self.is_wallpaper_light = crate::dock::DockWidget::region_is_light(
             Some(&crop),
             (self.width as usize, self.height as usize),
@@ -2644,7 +2644,7 @@ impl TodoWidget {
                 crate::dock::DockWidget::optical_shadow(is_light, is_liquid, comp_alpha);
 
             let pill_cx = card_right - COMPACT_W * 0.5;
-            let pill_cy = (self.height as f32) * 0.5;
+            let pill_cy = self.card_top_current() + COMPACT_H * 0.5;
             UIFont::draw_check_icon(
                 &mut overlay_buf,
                 self.width,
