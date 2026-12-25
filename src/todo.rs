@@ -118,6 +118,7 @@ pub struct TodoWidget {
     pub last_calendar_sync: Instant,
     pub active_tab: u32,
     pub active_filter: u32,
+    pub controls: crate::right_cc::RightControlState,
 
     pub is_editing: bool,
     pub input_buffer: String,
@@ -287,6 +288,7 @@ impl TodoWidget {
             last_calendar_sync: Instant::now() - std::time::Duration::from_secs(900),
             active_tab: 0,
             active_filter: 0,
+            controls: crate::right_cc::RightControlState::new(),
 
             is_editing: false,
             input_buffer: String::new(),
@@ -685,6 +687,14 @@ impl TodoWidget {
                         self.slide_offsets[row] = dx.clamp(-140.0, 0.0);
                     }
                 }
+                if self.active_tab == 2 && self.controls.dragging.is_some() {
+                    let cx = (self.width as f32) * 0.5;
+                    let lx = px - (cx - CARD_W * 0.5);
+                    if self.controls.handle_drag(lx) {
+                        self.overlay_dirty = true;
+                        self.needs_redraw = true;
+                    }
+                }
                 true
             }
             PointerEventKind::Press { button, .. } => {
@@ -746,6 +756,7 @@ impl TodoWidget {
                 true
             }
             PointerEventKind::Release { .. } => {
+                self.controls.release_drag();
                 if self.is_sliding {
                     if let Some(row) = self.task_pressed_row.take() {
                         let off = self.slide_offsets[row];
@@ -811,10 +822,14 @@ impl TodoWidget {
                             self.collapse();
                             return true;
                         }
-                        // Top tabs: scroll switches between Tasks and Agenda
-                        if delta > 0.0 && self.active_tab == 0 {
-                            self.active_tab = 1;
-                            self.tab_spring.set_target(1.0);
+                        // Top tabs: scroll cycles Tasks -> Agenda -> Controls
+                        if delta > 0.0 && self.active_tab < 2 {
+                            self.active_tab += 1;
+                            self.tab_spring.set_target(self.active_tab as f32);
+                            if self.active_tab == 2 {
+                                self.controls.last_poll = Instant::now() - Duration::from_secs(60);
+                                self.controls.poll();
+                            }
                             return true;
                         }
                     } else if self.active_tab == 0 {
@@ -1007,8 +1022,14 @@ impl TodoWidget {
     fn get_card_height(&self) -> f32 {
         let h_tasks = self.get_tasks_height();
         let h_agenda = self.get_agenda_height();
-        let t = self.tab_spring.value.clamp(0.0, 1.0);
-        h_tasks * (1.0 - t) + h_agenda * t
+        let h_controls = 396.0f32;
+        let t = self.tab_spring.value.clamp(0.0, 2.0);
+        if t <= 1.0 {
+            h_tasks * (1.0 - t) + h_agenda * t
+        } else {
+            let u = t - 1.0;
+            h_agenda * (1.0 - u) + h_controls * u
+        }
     }
 
     fn get_tasks_add_bar_cy(&self) -> f32 {
@@ -1062,15 +1083,49 @@ impl TodoWidget {
                 self.is_editing = false;
                 self.input_buffer.clear();
             }
-            if local_x <= 0.0 {
+            if local_x <= -66.0 {
                 self.active_tab = 0;
                 self.tab_spring.set_target(0.0);
-            } else {
+            } else if local_x <= 26.0 {
                 self.active_tab = 1;
                 self.tab_spring.set_target(1.0);
+            } else {
+                self.active_tab = 2;
+                self.tab_spring.set_target(2.0);
+                self.controls.last_poll = Instant::now() - Duration::from_secs(60);
+                self.controls.poll();
             }
             self.draw();
             return true;
+        }
+
+        if self.active_tab == 2 {
+            let (handled, action) = self.controls.handle_press(lx, ly, card_top);
+            match action {
+                crate::right_cc::ControlAction::CycleStyle => {
+                    self.style_mode = if self.style_mode >= 1.5 {
+                        1.0
+                    } else if self.style_mode >= 0.5 {
+                        0.0
+                    } else {
+                        2.0
+                    };
+                }
+                crate::right_cc::ControlAction::CycleTheme => {
+                    self.theme_mode = (self.theme_mode + 1) % 3;
+                }
+                crate::right_cc::ControlAction::TogglePowerSave => {
+                    self.power_save = !self.power_save;
+                }
+                crate::right_cc::ControlAction::ToggleDnd
+                | crate::right_cc::ControlAction::None => {}
+            }
+            if handled {
+                self.overlay_dirty = true;
+                self.needs_redraw = true;
+                self.draw();
+                return true;
+            }
         }
 
         // Check Filters (filt_y = -148.0, cy = 79.5)
@@ -1401,6 +1456,7 @@ impl TodoWidget {
         let agenda_add_bar_cy = self.get_agenda_add_bar_cy();
         let tasks_offset_x = -self.tab_spring.value * CARD_W;
         let agenda_offset_x = (1.0 - self.tab_spring.value) * CARD_W;
+        let controls_offset_x = (2.0 - self.tab_spring.value) * CARD_W;
 
         let is_light = self.effective_is_light();
         let is_liquid = self.effective_style_mode() >= 1.5;
@@ -1432,7 +1488,7 @@ impl TodoWidget {
         } else {
             [255, 255, 255, 255]
         };
-        let tab_t = self.tab_spring.value.clamp(0.0, 1.0);
+        let tab_t = self.tab_spring.value.clamp(0.0, 2.0);
 
         // Segmented Track (cx = 160.0, cy = 32.5, half_w = 138.0, half_h = 16.0, r = 10.0)
         UIFont::draw_rounded_rect_fill(
@@ -1451,12 +1507,12 @@ impl TodoWidget {
             },
         );
 
-        // Sliding Active Tab Pill (Liquid Glass Lens)
-        let tab_pill_cx = 96.0 * (1.0 - tab_t) + 224.0 * tab_t;
+        // Sliding Active Tab Pill (3 segments: Tasks 68, Agenda 160, Controls 252)
+        let tab_pill_cx = 68.0 + tab_t * 92.0;
         let pill_fill = if is_light {
-            [255, 255, 255, 110]
+            [255, 255, 255, 130]
         } else {
-            [255, 255, 255, 20]
+            [255, 255, 255, 26]
         };
         UIFont::draw_rounded_rect_fill(
             buf,
@@ -1464,7 +1520,7 @@ impl TodoWidget {
             content_h,
             tab_pill_cx,
             32.5,
-            64.0,
+            44.0,
             13.5,
             8.0,
             pill_fill,
@@ -1510,51 +1566,69 @@ impl TodoWidget {
         UIFont::draw_settings_icon(buf, content_w, content_h, 330.0, 32.5, settings_col);
 
         let tasks_count = self.todos.tasks.len();
-        let tasks_label = format!("Tasks ({})", tasks_count);
-        let tab1_col = if tab_t < 0.5 {
-            selected_ink
-        } else if self.pure_bw {
-            col_primary
-        } else if is_light {
-            [18, 24, 34, 255]
-        } else {
-            [210, 220, 235, 230]
+        let tasks_label = format!("Tasks {}", tasks_count);
+        let tab_col = |active: bool| {
+            if active {
+                selected_ink
+            } else if self.pure_bw {
+                col_primary
+            } else if is_light {
+                [18, 24, 34, 255]
+            } else {
+                [210, 220, 235, 230]
+            }
         };
         self.font.draw_text_centered(
             buf,
             content_w,
             content_h,
             &tasks_label,
-            96.0,
+            68.0,
             32.5,
-            14.5,
-            tab1_col,
+            13.0,
+            tab_col(tab_t < 0.5),
             [0, 0, 0, 0],
-            FontWeight::Medium,
+            FontWeight::SemiBold,
         );
-
-        let agenda_label = "Agenda";
-        let tab2_col = if tab_t >= 0.5 {
-            selected_ink
-        } else if self.pure_bw {
-            col_primary
-        } else if is_light {
-            [18, 24, 34, 255]
-        } else {
-            [210, 220, 235, 230]
-        };
         self.font.draw_text_centered(
             buf,
             content_w,
             content_h,
-            agenda_label,
-            224.0,
+            "Agenda",
+            160.0,
             32.5,
-            14.5,
-            tab2_col,
+            13.0,
+            tab_col((0.5..1.5).contains(&tab_t)),
             [0, 0, 0, 0],
-            FontWeight::Medium,
+            FontWeight::SemiBold,
         );
+        self.font.draw_text_centered(
+            buf,
+            content_w,
+            content_h,
+            "Controls",
+            252.0,
+            32.5,
+            13.0,
+            tab_col(tab_t >= 1.5),
+            [0, 0, 0, 0],
+            FontWeight::SemiBold,
+        );
+
+        if controls_offset_x.abs() < (content_w as f32) - 2.0 {
+            self.controls.render(
+                buf,
+                &self.font,
+                content_w,
+                content_h,
+                controls_offset_x,
+                is_light,
+                self.accent_color,
+                self.style_mode,
+                self.theme_mode,
+                self.power_save,
+            );
+        }
 
         if tasks_offset_x > -(content_w as f32) + 2.0 {
             let add_bar_cy = tasks_add_bar_cy;
@@ -2105,7 +2179,7 @@ impl TodoWidget {
             }
         }
 
-        if agenda_offset_x < (content_w as f32) - 2.0 {
+        if agenda_offset_x.abs() < (content_w as f32) - 2.0 {
             let add_bar_cy = agenda_add_bar_cy;
 
             // Agenda View (Events from ~/.local/state/calendar_events.json, cy = 122.5 + idx * 44.0)
@@ -2355,6 +2429,7 @@ impl TodoWidget {
         ((self.tab_spring.value * 200.0) as i32).hash(&mut h);
         ((self.filter_spring.value * 200.0) as i32).hash(&mut h);
         self.active_tab.hash(&mut h);
+        self.controls.hash_into(&mut h);
         self.active_filter.hash(&mut h);
         progress_packed.to_bits().hash(&mut h);
         self.todos.tasks.len().hash(&mut h);
@@ -2401,6 +2476,9 @@ impl TodoWidget {
     }
 
     pub fn draw(&mut self) -> bool {
+        if !self.is_compact && self.active_tab == 2 && self.controls.poll() {
+            self.overlay_dirty = true;
+        }
         if self.is_hidden_by_window && self.is_compact {
             if let Some(renderer) = &mut self.renderer {
                 self.overlay_buffer.fill(0);

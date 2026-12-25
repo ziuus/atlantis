@@ -1796,13 +1796,11 @@ impl IslandWidget {
 
     fn page_index(mode: IslandMode) -> Option<usize> {
         match mode {
+            // Center Island focuses on Overview, Notifications, and Media.
+            // Control Center lives on the right screen edge; Power/Session on the left.
             IslandMode::SystemOverview => Some(0),
             IslandMode::Notifications => Some(1),
             IslandMode::MusicExpanded => Some(2),
-            IslandMode::ControlCenter => Some(3),
-            IslandMode::QuickAccess => Some(4),
-            IslandMode::PowerMenu => Some(5),
-            IslandMode::Notification => None,
             _ => None,
         }
     }
@@ -1906,25 +1904,21 @@ impl IslandWidget {
             IslandMode::Hidden | IslandMode::CompactPill => IslandMode::SystemOverview,
             IslandMode::SystemOverview => IslandMode::Notifications,
             IslandMode::Notifications => IslandMode::MusicExpanded,
-            IslandMode::MusicExpanded => IslandMode::ControlCenter,
-            IslandMode::ControlCenter => IslandMode::QuickAccess,
-            IslandMode::QuickAccess => IslandMode::PowerMenu,
-            IslandMode::PowerMenu => IslandMode::CompactPill,
+            IslandMode::MusicExpanded => IslandMode::CompactPill,
             IslandMode::Notification => IslandMode::Notifications,
+            _ => IslandMode::CompactPill,
         };
         self.set_mode(next);
     }
 
     fn cycle_mode_backward(&mut self) {
         let prev = match self.mode {
-            IslandMode::Hidden | IslandMode::CompactPill => IslandMode::PowerMenu,
+            IslandMode::Hidden | IslandMode::CompactPill => IslandMode::MusicExpanded,
             IslandMode::SystemOverview => IslandMode::CompactPill,
             IslandMode::Notifications => IslandMode::SystemOverview,
             IslandMode::MusicExpanded => IslandMode::Notifications,
-            IslandMode::ControlCenter => IslandMode::MusicExpanded,
-            IslandMode::QuickAccess => IslandMode::ControlCenter,
-            IslandMode::PowerMenu => IslandMode::QuickAccess,
             IslandMode::Notification => IslandMode::Notifications,
+            _ => IslandMode::CompactPill,
         };
         self.set_mode(prev);
     }
@@ -3371,10 +3365,10 @@ impl IslandWidget {
         is_light: bool,
         active_idx: usize,
     ) {
-        let dot_start_x = island_cx + island_w * 0.5 - 86.0;
+        let dot_start_x = island_cx + island_w * 0.5 - 52.0;
         let dot_y = island_top + 22.0;
 
-        for i in 0..6 {
+        for i in 0..3 {
             let dx = dot_start_x + (i as f32) * 11.0;
             let (half_r, col) = if i == active_idx {
                 (
@@ -6019,25 +6013,22 @@ impl IslandWidget {
         self.last_click_time = Instant::now();
         self.last_click_pos = [lx, ly];
 
-        // Page dot clicks across all 6 expanded modes
+        // Page dot clicks across the 3 focused Center Island modes
         let (dot_start_x, dot_y) = if self.mode == IslandMode::ControlCenter {
             (island_cx + 212.0 - 62.0, island_top + 11.0)
         } else {
-            (island_cx + island_w * 0.5 - 86.0, island_top + 22.0)
+            (island_cx + island_w * 0.5 - 52.0, island_top + 22.0)
         };
         if ly >= dot_y - 12.0
             && ly <= dot_y + 12.0
             && lx >= dot_start_x - 8.0
-            && lx <= dot_start_x + 66.0
+            && lx <= dot_start_x + 36.0
         {
-            let dot_idx = (((lx - dot_start_x + 5.0) / 11.0).floor() as usize).min(5);
+            let dot_idx = (((lx - dot_start_x + 5.0) / 11.0).floor() as usize).min(2);
             match dot_idx {
                 0 => self.set_mode(IslandMode::SystemOverview),
                 1 => self.set_mode(IslandMode::Notifications),
-                2 => self.set_mode(IslandMode::MusicExpanded),
-                3 => self.set_mode(IslandMode::ControlCenter),
-                4 => self.set_mode(IslandMode::QuickAccess),
-                _ => self.set_mode(IslandMode::PowerMenu),
+                _ => self.set_mode(IslandMode::MusicExpanded),
             }
             return;
         }

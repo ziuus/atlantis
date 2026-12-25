@@ -32,6 +32,7 @@ mod ipc;
 mod island;
 mod launcher;
 mod pacing;
+mod right_cc;
 mod ripple;
 mod theme;
 mod todo;
