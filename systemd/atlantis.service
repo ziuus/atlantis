@@ -1,0 +1,15 @@
+[Unit]
+Description=Atlantis — Wayland Desktop Environment Shell
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=simple
+KillMode=process
+ExecStart=/usr/bin/atlantis
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=graphical-session.target

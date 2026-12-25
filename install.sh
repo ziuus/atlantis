@@ -135,6 +135,24 @@ install_dependencies() {
     fi
 }
 
+# A custom PREFIX can include spaces; a systemd executable must be absolute
+# and the generated unit's command must remain a single line.
+if [ "$INSTALL_SYSTEMD" = true ] && [ "$DRY_RUN" = false ] && [ "$CHECK_ONLY" = false ]; then
+    case "$BIN_DIR" in
+        /*) ;;
+        *) echo "ERROR: PREFIX must be absolute for systemd installation." >&2; exit 1 ;;
+    esac
+    if [[ "$BIN_DIR" == *$'\n'* || "$BIN_DIR" == *$'\r'* ]]; then
+        echo "ERROR: PREFIX cannot contain a line break for systemd installation." >&2
+        exit 1
+    fi
+    if [[ "$BIN_DIR" == *\"* || "$BIN_DIR" == *\'* || "$BIN_DIR" == *\\* || "$BIN_DIR" =~ [[:cntrl:]] ]]; then
+        echo "ERROR: PREFIX contains unsupported systemd executable path characters." >&2
+        exit 1
+    fi
+fi
+
+
 if [ "$INSTALL_DEPS" = true ]; then
     if [ "$DRY_RUN" = true ] || [ "$CHECK_ONLY" = true ]; then
         echo "==> Read-only mode: dependency installation will not be performed."
@@ -188,7 +206,7 @@ if [ "$DRY_RUN" = true ]; then
     echo "  Config directory:    $CONFIG_DIR"
     echo "  Configuration file:  $CONFIG_DIR/config.json"
     if [ "$INSTALL_SYSTEMD" = true ]; then
-        echo "  Systemd unit:        $SYSTEMD_USER_DIR/atlantis.service (enable & start)"
+        echo "  Systemd unit:        $SYSTEMD_USER_DIR/atlantis.service (enable; start when in Wayland)"
     fi
     if [ "$INSTALL_AUTOSTART" = true ]; then
         echo "  Autostart entry:     $AUTOSTART_DIR/atlantis.desktop"
@@ -239,27 +257,42 @@ fi
 if [ "$INSTALL_SYSTEMD" = true ]; then
     echo "==> Installing systemd user service..."
     mkdir -p "$SYSTEMD_USER_DIR"
+    # The command must be an absolute, quoted systemd executable path.
+    # Percent characters must be doubled to prevent specifier expansion.
+    service_exec="$BIN_DIR/atlantis"
+    service_exec=${service_exec//%/%%}
     cat << EOF > "$SYSTEMD_USER_DIR/atlantis.service"
 [Unit]
 Description=🔱 Atlantis — Wayland Desktop Environment Shell
 PartOf=graphical-session.target
 After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
 Type=simple
 KillMode=process
-ExecStart=$BIN_DIR/atlantis
+ExecStart="$service_exec"
 Restart=on-failure
 RestartSec=1
-Environment=WAYLAND_DISPLAY=wayland-1
 
 [Install]
 WantedBy=graphical-session.target
 EOF
     ln -sf atlantis.service "$SYSTEMD_USER_DIR/liquid-shell.service"
     systemctl --user daemon-reload
-    systemctl --user enable --now atlantis.service
-    echo "==> Systemd service installed and active (atlantis.service)"
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        # Import only the current compositor variables, not the entire shell environment.
+        session_vars=(WAYLAND_DISPLAY)
+        if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+            session_vars+=(HYPRLAND_INSTANCE_SIGNATURE)
+        fi
+        systemctl --user import-environment "${session_vars[@]}"
+        systemctl --user enable --now atlantis.service
+        echo "==> Systemd service installed and start requested (atlantis.service)"
+    else
+        systemctl --user enable atlantis.service
+        echo "==> Systemd service enabled; start from a Wayland session after its environment is imported."
+    fi
 fi
 
 # Optional XDG autostart entry
