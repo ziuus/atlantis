@@ -801,6 +801,13 @@ impl ShellApp {
             }
             return;
         }
+        if (self.todo.is_editing || self.todo.is_cal_editing)
+            && self.todo.on_keyboard_event(event, mods)
+        {
+            self.todo.draw();
+            self.todo.needs_redraw = false;
+            return;
+        }
         if event.keysym == Keysym::Escape {
             if self.island.dismiss_with_escape() {
                 self.island.draw();

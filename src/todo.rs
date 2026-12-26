@@ -560,13 +560,39 @@ impl TodoWidget {
 
     fn sync_keyboard_interactivity(&self) {
         if let Some(ls) = &self.layer_surface {
+            // Hyprland does not immediately transfer focus when transitioning
+            // None -> OnDemand inside a pointer press handler; Exclusive takes
+            // focus on the first click and reverts to None on commit/cancel.
             ls.set_keyboard_interactivity(if self.is_editing || self.is_cal_editing {
-                KeyboardInteractivity::OnDemand
+                KeyboardInteractivity::Exclusive
             } else {
                 KeyboardInteractivity::None
             });
             self.surface.commit();
         }
+    }
+
+    fn commit_task_input(&mut self) {
+        let text = self.input_buffer.trim().to_string();
+        if !text.is_empty() {
+            self.todos.tasks.push(TodoItem {
+                text,
+                done: false,
+                r#type: "general".to_string(),
+                lastCompletedDate: String::new(),
+            });
+            // Ensure a newly added incomplete task is visible if viewing Done.
+            if self.active_filter == 2 {
+                self.active_filter = 0;
+                self.filter_spring.set_target(0.0);
+            }
+            self.save_todos();
+        }
+        self.is_editing = false;
+        self.input_buffer.clear();
+        self.sync_keyboard_interactivity();
+        self.overlay_dirty = true;
+        self.needs_redraw = true;
     }
 
     pub fn expand(&mut self) {
@@ -695,13 +721,7 @@ impl TodoWidget {
                 self.needs_input_region_update = true;
                 let inside = self.is_inside(px, py);
                 self.is_hovered = inside;
-                if let Some(ls) = &self.layer_surface {
-                    ls.set_keyboard_interactivity(if self.is_editing || self.is_cal_editing {
-                        KeyboardInteractivity::OnDemand
-                    } else {
-                        KeyboardInteractivity::None
-                    });
-                }
+                self.sync_keyboard_interactivity();
                 if inside {
                     self.last_hover_time = Instant::now();
                     if self.is_compact && self.hover_to_expand {
@@ -910,7 +930,7 @@ impl TodoWidget {
     pub fn on_keyboard_event(&mut self, event: &KeyEvent, mods: Modifiers) -> bool {
         if self.is_cal_editing {
             match event.keysym {
-                Keysym::Return => {
+                Keysym::Return | Keysym::ISO_Enter | Keysym::KP_Enter => {
                     let url = self.cal_input_buffer.trim().to_string();
                     if !url.is_empty() {
                         let home = std::env::var("HOME").unwrap_or_default();
@@ -976,21 +996,8 @@ impl TodoWidget {
             }
         } else if self.is_editing {
             match event.keysym {
-                Keysym::Return => {
-                    let text = self.input_buffer.trim().to_string();
-                    if !text.is_empty() {
-                        self.todos.tasks.push(TodoItem {
-                            text,
-                            done: false,
-                            r#type: "general".to_string(),
-                            lastCompletedDate: String::new(),
-                        });
-                        self.save_todos();
-                    }
-                    self.is_editing = false;
-                    self.input_buffer.clear();
-                    self.sync_keyboard_interactivity();
-                    self.overlay_dirty = true;
+                Keysym::Return | Keysym::ISO_Enter | Keysym::KP_Enter => {
+                    self.commit_task_input();
                     true
                 }
                 Keysym::Escape => {
@@ -1006,14 +1013,17 @@ impl TodoWidget {
                     } else {
                         self.input_buffer.pop();
                     }
+                    self.overlay_dirty = true;
                     true
                 }
                 Keysym::Delete => {
                     self.input_buffer.pop();
+                    self.overlay_dirty = true;
                     true
                 }
                 Keysym::u | Keysym::U if mods.ctrl => {
                     self.input_buffer.clear();
+                    self.overlay_dirty = true;
                     true
                 }
                 _ => {
@@ -1027,6 +1037,9 @@ impl TodoWidget {
                                 self.input_buffer.push(ch);
                                 pushed = true;
                             }
+                        }
+                        if pushed {
+                            self.overlay_dirty = true;
                         }
                         pushed
                     } else {
@@ -1227,11 +1240,15 @@ impl TodoWidget {
         let add_bar_cy = self.get_add_bar_cy();
         let add_local_y = add_bar_cy - half_h;
         if self.active_tab == 0 && (local_y - add_local_y).abs() <= 24.0 {
-            self.is_editing = true;
-            self.input_buffer.clear();
-            self.edit_start_time = Instant::now();
-            self.sync_keyboard_interactivity();
-            self.overlay_dirty = true;
+            if self.is_editing && !self.input_buffer.trim().is_empty() {
+                self.commit_task_input();
+            } else {
+                self.is_editing = true;
+                self.input_buffer.clear();
+                self.edit_start_time = Instant::now();
+                self.sync_keyboard_interactivity();
+                self.overlay_dirty = true;
+            }
             self.draw();
             return true;
         }
@@ -1330,20 +1347,7 @@ impl TodoWidget {
         }
 
         if self.is_editing {
-            let text = self.input_buffer.trim().to_string();
-            if !text.is_empty() {
-                self.todos.tasks.push(TodoItem {
-                    text,
-                    done: false,
-                    r#type: "todo".to_string(),
-                    lastCompletedDate: String::new(),
-                });
-                self.save_todos();
-            }
-            self.is_editing = false;
-            self.input_buffer.clear();
-            self.sync_keyboard_interactivity();
-            self.overlay_dirty = true;
+            self.commit_task_input();
             self.draw();
             return true;
         }
@@ -1353,7 +1357,9 @@ impl TodoWidget {
 
     fn save_todos(&mut self) {
         let home = std::env::var("HOME").unwrap_or_default();
-        let path = format!("{}/.local/state/todos.json", home);
+        let dir = format!("{}/.local/state", home);
+        let _ = std::fs::create_dir_all(&dir);
+        let path = format!("{}/todos.json", dir);
         if let Ok(json) = serde_json::to_string_pretty(&self.todos) {
             if std::fs::write(&path, json).is_ok() {
                 self.last_todo_mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -1940,8 +1946,9 @@ impl TodoWidget {
                         slide_rim,
                     );
                 } else {
-                    let cur_lx = self.cursor_pos[0] * (self.width as f32);
-                    let cur_ly = self.cursor_pos[1] * (self.height as f32);
+                    let cur_lx = self.cursor_pos[0] * (self.width as f32) - self.card_left();
+                    let cur_ly =
+                        self.cursor_pos[1] * (self.height as f32) - self.card_top_expanded();
                     let is_row_hover = self.is_hovered
                         && (cur_lx - (180.0 + slide_x + tasks_offset_x)).abs() <= 156.0
                         && (cur_ly - cy).abs() <= 18.0;
@@ -2073,8 +2080,8 @@ impl TodoWidget {
                 )
             };
 
-            let cur_lx = self.cursor_pos[0] * (self.width as f32);
-            let cur_ly = self.cursor_pos[1] * (self.height as f32);
+            let cur_lx = self.cursor_pos[0] * (self.width as f32) - self.card_left();
+            let cur_ly = self.cursor_pos[1] * (self.height as f32) - self.card_top_expanded();
             let is_add_hover = self.is_hovered
                 && (cur_lx - (180.0 + tasks_offset_x)).abs() <= 156.0
                 && (cur_ly - add_bar_cy).abs() <= 16.0;
