@@ -41,6 +41,7 @@ pub enum ControlAction {
     ToggleDnd,
     OpenPowerMenu,
     OpenClipboard,
+    OpenSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,6 +354,11 @@ impl RightControlState {
                 }
             }
             return (true, ControlAction::None);
+        }
+
+        // Top-right header Settings gear button (cx = x0 + full_w - 14, cy = 24)
+        if (y_rel - 24.0).abs() <= 16.0 && lx >= x0 + full_w - 32.0 && lx <= x0 + full_w {
+            return (true, ControlAction::OpenSettings);
         }
 
         // Row 1: Wi-Fi & Bluetooth capsules (cy = 74, h = 62 -> y = 43..105)
@@ -738,6 +744,14 @@ impl RightControlState {
             col_shadow,
             FontWeight::SemiBold,
         );
+        // 1-click Settings gear button (top-right header)
+        let gear_cx = x0 + full_w - 14.0;
+        if !use_glass_tiles {
+            UIFont::draw_rounded_rect_fill(
+                buf, content_w, content_h, gear_cx, 24.0, 12.5, 12.5, 8.0, tile_bg,
+            );
+        }
+        UIFont::draw_settings_icon(buf, content_w, content_h, gear_cx, 24.0, col_ink);
 
         // ── Row 1: Wi-Fi & Bluetooth Capsules (cy = 74, h = 62) ──
         let row1_tiles = [
@@ -2035,6 +2049,16 @@ impl ControlCenterWidget {
                         }
                     }
                 } else {
+                    // Header Settings gear button
+                    push_tile(
+                        &mut surfaces,
+                        x0 + full_w - 26.5,
+                        11.5,
+                        25.0,
+                        25.0,
+                        8.0,
+                        false,
+                    );
                     // Row 1: Wi-Fi & Bluetooth capsules (cy=74, h=62)
                     push_tile(&mut surfaces, x0, 43.0, 156.0, 62.0, 22.0, false);
                     push_tile(&mut surfaces, x0 + 168.0, 43.0, 156.0, 62.0, 22.0, false);

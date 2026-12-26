@@ -640,6 +640,11 @@ impl PointerHandler for ShellApp {
                     ControlAction::OpenClipboard => {
                         self.launcher.open_with_query(">clip ");
                     }
+                    ControlAction::OpenSettings => {
+                        self.control_center.collapse();
+                        self.sync_settings_panel();
+                        self.settings.open();
+                    }
                     ControlAction::ToggleDnd => {
                         self.island.dnd_enabled = self.control_center.controls.dnd_on;
                         self.island.overlay_dirty = true;
@@ -1091,7 +1096,8 @@ impl ShellApp {
                 self.island.needs_redraw = true;
             }
             SettingsAction::OpenWallpaper => self.launcher.open_with_query(">wall "),
-            SettingsAction::OpenClipboard => self.launcher.open_with_query(">clip "),
+            SettingsAction::OpenWindows => self.launcher.open_with_query(">win "),
+            SettingsAction::OpenKeys => self.launcher.open_with_query(">keys "),
             SettingsAction::ReloadConfig => {
                 let home = std::env::var("HOME").unwrap_or_default();
                 let conf_path = format!("{}/.config/atlantis/config.json", home);
@@ -1601,47 +1607,20 @@ fn update_config_json(mutator: impl FnOnce(&mut serde_json::Map<String, serde_js
 
 fn print_cli_help() {
     println!(
-        "atlantis {} — Liquid Glass Wayland Desktop Shell\n\n\
-         USAGE:\n  \
-           atlantis                       Start the desktop shell\n  \
-           atlantis <COMMAND> [ARGS]\n\n\
-         COMMANDS:\n  \
-           -V, --version, version         Print version and build info\n  \
-           -h, --help, help               Show this help message\n  \
-           status                         Show service & config status\n  \
-           eco <on|off|toggle>            Control power-save / eco mode\n  \
-           hover <on|off|toggle>          Toggle water edge hover optics\n  \
-           ripple [x y]                   Trigger full-screen underwater touch wave\n  \
-           launcher-details <on|off|toggle> Toggle Launcher side detail card\n  \
-           launcher-descriptions <on|off|toggle> Toggle Launcher row descriptions\n  \
-           power-mode <on|off|toggle>     Alias for eco\n  \
-           theme <auto|dark|light>        Set theme mode\n  \
-           style <liquid|frost|obsidian>  Set glass style mode\n  \
-           layout <unified|fragmented|toggle> Switch panel layout mode\n  \
-           sub-glass <flat|glass|toggle>  Switch nested button/tile glass material\n  \
-           color <bw|slate|ocean|...|#hex> Set color theme or accent\n  \
-           toggle | show | hide           Toggle/show/hide Dynamic Island\n  \
-           launcher | clock | tools | controls | session | todo | dock\n                                 Toggle widget panels\n  \
-           clipboard | record             Open Clipboard History or toggle Screen Record\n  \
-           osd <vol|mute|bright> <0..100> Show floating Liquid Glass OSD HUD\n  \
-           dock-icons <color|glass|app|cycle>\n                                 Switch Dock icon style (Color, Glass, App)\n  \
-           edges <middle|bottom|toggle>   Move Left Hub & Tasks to side middle or bottom corners\n  \
-           settings                       Open in-shell Liquid Glass Settings panel\n  \
-           lock [--check-pam]             Run native Liquid Glass ext-session-lock-v1 lock screen\n  \
-           tray                           Open live StatusNotifierItem System Tray in Launcher\n  \
-           tray-strip <on|off|toggle>     Toggle inline top-right System Tray icon strip\n  \
-           notifs                         Open Notification History (>notif) in Launcher\n  \
-           windows                        Open live Window Switcher (>win) across workspaces\n  \
-           keys                           Open live Hyprland Keybinds browser (>keys)\n  \
-           notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
-           overview                       Open System Overview + workspace switcher\n  \
-           workspace <1..5>               Switch active workspace (alias: ws)\n  \
-           wallpaper <path>               Set image/GIF/video wallpaper (alias: wp)\n  \
-           wallpaper music <path|on|off|toggle>\n                                 Set or toggle custom wallpaper music\n  \
-           wallpaper volume <0..100>      Set & save persistent wallpaper volume\n  \
-           reload                         Reload config.json\n  \
-           restart                        Restart atlantis.service\n  \
-           update                         Pull latest from GitHub, rebuild & restart",
+        "atlantis {} — Liquid Glass Desktop Shell\n\n\
+         Most users never need the CLI:\n  \
+           Open Settings visually via the gear icon in Control Center,\n  \
+           the Settings button in the Left Hub, or: atlantis settings\n\n\
+         QUICK OPEN (optional keybind/script shortcuts):\n  \
+           settings | launcher | controls | clock | todo | dock | session\n  \
+           keys | windows | notifs | tray | clipboard | lock | overview\n\n\
+         APPEARANCE (all configurable visually in Settings Studio):\n  \
+           theme <auto|dark|light>        style <liquid|frost|obsidian>\n  \
+           layout <unified|fragmented>    sub-glass <flat|glass>\n  \
+           dock-icons <color|glass|app>   edges <middle|bottom>\n  \
+           tray-strip <on|off|toggle>     eco <on|off|toggle>\n\n\
+         SYSTEM:\n  \
+           status | reload | restart | update | wallpaper <path> | --version",
         env!("CARGO_PKG_VERSION")
     );
 }

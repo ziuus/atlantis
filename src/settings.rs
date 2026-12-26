@@ -48,7 +48,8 @@ pub enum SettingsAction {
     ToggleTrayStrip,
     SetFontScale(f32),
     OpenWallpaper,
-    OpenClipboard,
+    OpenWindows,
+    OpenKeys,
     ReloadConfig,
     OpenSession,
 }
@@ -70,7 +71,8 @@ enum Hit {
     FontMinus,
     FontPlus,
     Wallpaper,
-    Clipboard,
+    Windows,
+    Keys,
     Reload,
     Session,
 }
@@ -400,13 +402,14 @@ impl SettingsWidget {
                 }
             }
         }
-        // Footer buttons (4 pills)
+        // Footer buttons (5 pills)
         if (498.0..=536.0).contains(&ly) && (26.0..=514.0).contains(&lx) {
-            let idx = ((lx - 26.0) / (488.0 / 4.0)).floor().clamp(0.0, 3.0) as u8;
+            let idx = ((lx - 26.0) / (488.0 / 5.0)).floor().clamp(0.0, 4.0) as u8;
             return Some(match idx {
                 0 => Hit::Wallpaper,
-                1 => Hit::Clipboard,
-                2 => Hit::Reload,
+                1 => Hit::Windows,
+                2 => Hit::Keys,
+                3 => Hit::Reload,
                 _ => Hit::Session,
             });
         }
@@ -502,8 +505,12 @@ impl SettingsWidget {
                         self.pending_action = SettingsAction::OpenWallpaper;
                         self.close();
                     }
-                    Hit::Clipboard => {
-                        self.pending_action = SettingsAction::OpenClipboard;
+                    Hit::Windows => {
+                        self.pending_action = SettingsAction::OpenWindows;
+                        self.close();
+                    }
+                    Hit::Keys => {
+                        self.pending_action = SettingsAction::OpenKeys;
                         self.close();
                     }
                     Hit::Reload => self.pending_action = SettingsAction::ReloadConfig,
@@ -1023,11 +1030,12 @@ impl SettingsWidget {
             FontWeight::SemiBold,
         );
 
-        // Footer quick actions
-        let fw = 488.0 / 4.0;
+        // Footer quick actions (5 crisp 1-click pills — no CLI needed)
+        let fw = 488.0 / 5.0;
         for (i, (label, hit)) in [
             ("Wallpaper", Hit::Wallpaper),
-            ("Clipboard", Hit::Clipboard),
+            ("Windows", Hit::Windows),
+            ("Keybinds", Hit::Keys),
             ("Reload", Hit::Reload),
             ("Session", Hit::Session),
         ]
@@ -1041,7 +1049,7 @@ impl SettingsWidget {
                 self.height,
                 cx,
                 top + 518.0,
-                fw * 0.5 - 5.0,
+                fw * 0.5 - 4.0,
                 15.0,
                 9.0,
                 if self.hovered == Some(*hit) {
@@ -1057,7 +1065,7 @@ impl SettingsWidget {
                 label,
                 cx,
                 top + 518.0,
-                12.0,
+                11.6,
                 ink,
                 [0, 0, 0, 0],
                 FontWeight::SemiBold,
@@ -1236,11 +1244,11 @@ impl SettingsWidget {
                         self.hovered == Some(Hit::FontPlus),
                     );
                 }
-                // Footer 4 quick action pills (float in Fragmented, nested in SubGlass)
-                let fw = 488.0 / 4.0;
-                for i in 0..4 {
-                    let x = 26.0 + fw * i as f32 + 5.0;
-                    push_t(&mut surfaces, x, 503.0, fw - 10.0, 30.0, 10.0, false);
+                // Footer 5 quick action pills (float in Fragmented, nested in SubGlass)
+                let fw = 488.0 / 5.0;
+                for i in 0..5 {
+                    let x = 26.0 + fw * i as f32 + 4.0;
+                    push_t(&mut surfaces, x, 503.0, fw - 8.0, 30.0, 10.0, false);
                 }
             }
             let _ = r.render(&surfaces);
