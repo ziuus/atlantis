@@ -694,13 +694,14 @@ impl DockWidget {
         })
     }
 
-    /// Sample wallpaper luminance over a configurable rectangular region around `center`.
-    pub fn region_luminance(
+    /// Sample linear luminance statistics `(avg, p25, dark_frac)` over a rectangular region.
+    /// `dark_frac` is the share of pixels with `L < 0.12` (where black ink becomes illegible).
+    pub fn region_luminance_stats(
         crop_opt: Option<&[u8]>,
         dims: (usize, usize),
         center: (f32, f32),
         half: (i32, i32),
-    ) -> Option<f32> {
+    ) -> Option<(f32, f32, f32)> {
         let (w, h) = dims;
         let (cx, cy) = center;
         let (half_w, half_h) = half;
@@ -716,8 +717,9 @@ impl DockWidget {
         } else {
             2usize
         };
+        let mut samples = Vec::new();
         let mut total_lum = 0.0f64;
-        let mut count = 0usize;
+        let mut dark_count = 0usize;
         for dy in (-half_h..=half_h).step_by(step) {
             let y = icy + dy;
             if y < 0 || y >= h as i32 {
@@ -733,17 +735,30 @@ impl DockWidget {
                     let y_lin = 0.2126 * lut[crop[idx] as usize]
                         + 0.7152 * lut[crop[idx + 1] as usize]
                         + 0.0722 * lut[crop[idx + 2] as usize];
+                    samples.push(y_lin);
                     total_lum += y_lin as f64;
-                    count += 1;
+                    if y_lin < 0.12 {
+                        dark_count += 1;
+                    }
                 }
             }
         }
-        (count > 0).then_some((total_lum / count as f64) as f32)
+        if samples.is_empty() {
+            return None;
+        }
+        let n = samples.len();
+        let p25_idx = n / 4;
+        samples.select_nth_unstable_by(p25_idx, |a, b| a.total_cmp(b));
+        let p25 = samples[p25_idx];
+        let avg = (total_lum / n as f64) as f32;
+        let dark_frac = dark_count as f32 / n as f32;
+        Some((avg, p25, dark_frac))
     }
 
-    /// Exact WCAG equal-contrast crossover between pitch white (`#FFFFFF`) and pitch black
-    /// (`#000000`): `(1.05)/(L+0.05) == (L+0.05)/(0.05)` -> `L ≈ 0.179`.
-    /// Returns `true` when pitch black ink has higher contrast than pitch white ink.
+    /// Percentile-aware ink intelligence: pick dark `#000000` ink ONLY when the region
+    /// is consistently bright (`avg > 0.45`, `p25 > 0.28`, and `< 10%` dark trap pixels).
+    /// On mixed-tone vibrant photos (e.g. bright snow + dark maple branches) it selects
+    /// white `#FFFFFF` ink so smart-glass highlight roll-off protects the whole panel.
     pub fn text_is_light(
         crop_opt: Option<&[u8]>,
         dims: (usize, usize),
@@ -751,8 +766,8 @@ impl DockWidget {
         half: (i32, i32),
         fallback_is_light: bool,
     ) -> bool {
-        Self::region_luminance(crop_opt, dims, center, half)
-            .map(|avg| avg > 0.179)
+        Self::region_luminance_stats(crop_opt, dims, center, half)
+            .map(|(avg, p25, dark_frac)| avg > 0.45 && p25 > 0.28 && dark_frac < 0.10)
             .unwrap_or(fallback_is_light)
     }
 
@@ -764,10 +779,7 @@ impl DockWidget {
         half: (i32, i32),
         fallback_is_light: bool,
     ) -> bool {
-        Self::region_luminance(crop_opt, dims, center, half)
-            // Dark ink only on truly bright areas; keep mid-tones crisp white.
-            .map(|avg| avg > 0.45)
-            .unwrap_or(fallback_is_light)
+        Self::text_is_light(crop_opt, dims, center, half, fallback_is_light)
     }
 
     /// Sample wallpaper luminance locally around a given surface coordinate (e.g. icon center).
@@ -1553,5 +1565,40 @@ impl DockWidget {
         } else {
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DockWidget;
+
+    #[test]
+    fn text_is_light_prefers_white_on_mixed_bright_and_dark() {
+        let (w, h) = (100usize, 100usize);
+        let mut buf = vec![240u8; w * h * 4];
+        // Fill 25% of pixels with dark crimson branches (L < 0.12)
+        for y in 0..h {
+            for x in 0..25 {
+                let i = (y * w + x) * 4;
+                buf[i] = 40;
+                buf[i + 1] = 10;
+                buf[i + 2] = 20;
+                buf[i + 3] = 255;
+            }
+        }
+        assert!(
+            !DockWidget::text_is_light(Some(&buf), (w, h), (50.0, 50.0), (48, 48), false),
+            "mixed bright+dark region must keep white ink"
+        );
+        let bright = vec![235u8; w * h * 4];
+        assert!(
+            DockWidget::text_is_light(Some(&bright), (w, h), (50.0, 50.0), (48, 48), false),
+            "uniformly bright region must pick dark ink"
+        );
+        let dark = vec![24u8; w * h * 4];
+        assert!(
+            !DockWidget::text_is_light(Some(&dark), (w, h), (50.0, 50.0), (48, 48), true),
+            "dark region must pick white ink"
+        );
     }
 }
