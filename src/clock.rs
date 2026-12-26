@@ -1963,6 +1963,16 @@ impl ClockWidget {
                     pointer: ptr,
                     element_type: 27.0,
                 };
+                let cx_px = if self.is_hovered {
+                    self.cursor_pos[0] * self.width as f32
+                } else {
+                    -999.0
+                };
+                let cy_px = if self.is_hovered {
+                    self.cursor_pos[1] * self.height as f32
+                } else {
+                    -999.0
+                };
                 let push_t = |v: &mut Vec<GlassSurface>,
                               x: f32,
                               y: f32,
@@ -1970,26 +1980,14 @@ impl ClockWidget {
                               th: f32,
                               r: f32,
                               hi: bool| {
+                    let tx = left + x;
+                    let ty = top + y;
+                    let hov =
+                        hi || (cx_px >= tx && cx_px <= tx + tw && cy_px >= ty && cy_px <= ty + th);
                     if is_frag {
-                        v.push(crate::appearance::floating_tile(
-                            left + x,
-                            top + y,
-                            tw,
-                            th,
-                            r,
-                            gp,
-                            hi,
-                        ));
+                        v.push(crate::appearance::floating_tile(tx, ty, tw, th, r, gp, hov));
                     } else {
-                        v.push(crate::appearance::nested_tile(
-                            left + x,
-                            top + y,
-                            tw,
-                            th,
-                            r,
-                            gp,
-                            hi,
-                        ));
+                        v.push(crate::appearance::nested_tile(tx, ty, tw, th, r, gp, hov));
                     }
                 };
                 // Header: tab track + power button

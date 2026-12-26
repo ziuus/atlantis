@@ -2805,6 +2805,16 @@ impl TodoWidget {
                     pointer: (px, py),
                     element_type: 27.0,
                 };
+                let cx_px = if self.is_hovered {
+                    self.cursor_pos[0] * self.width as f32
+                } else {
+                    -999.0
+                };
+                let cy_px = if self.is_hovered {
+                    self.cursor_pos[1] * self.height as f32
+                } else {
+                    -999.0
+                };
                 let push_t = |v: &mut Vec<GlassSurface>,
                               x: f32,
                               y: f32,
@@ -2812,26 +2822,14 @@ impl TodoWidget {
                               h: f32,
                               r: f32,
                               hi: bool| {
+                    let tx = left + x;
+                    let ty = top + y;
+                    let hov =
+                        hi || (cx_px >= tx && cx_px <= tx + w && cy_px >= ty && cy_px <= ty + h);
                     if is_frag {
-                        v.push(crate::appearance::floating_tile(
-                            left + x,
-                            top + y,
-                            w,
-                            h,
-                            r,
-                            gp,
-                            hi,
-                        ));
+                        v.push(crate::appearance::floating_tile(tx, ty, w, h, r, gp, hov));
                     } else {
-                        v.push(crate::appearance::nested_tile(
-                            left + x,
-                            top + y,
-                            w,
-                            h,
-                            r,
-                            gp,
-                            hi,
-                        ));
+                        v.push(crate::appearance::nested_tile(tx, ty, w, h, r, gp, hov));
                     }
                 };
                 // Header: segmented tab track + settings icon button
