@@ -1276,7 +1276,7 @@ impl LauncherWidget {
         vec![
             DesktopApp {
                 name: "Keybinds".into(),
-                exec: "echo launcher > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                exec: "echo keys > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
                 comment: "Browse live Hyprland shortcuts (>keys)".into(),
                 icon: "input-keyboard".into(),
                 is_action: true,

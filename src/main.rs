@@ -1632,6 +1632,7 @@ fn print_cli_help() {
            tray-strip <on|off|toggle>     Toggle inline top-right System Tray icon strip\n  \
            notifs                         Open Notification History (>notif) in Launcher\n  \
            windows                        Open live Window Switcher (>win) across workspaces\n  \
+           keys                           Open live Hyprland Keybinds browser (>keys)\n  \
            notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
            overview                       Open System Overview + workspace switcher\n  \
            workspace <1..5>               Switch active workspace (alias: ws)\n  \
@@ -2608,6 +2609,10 @@ fn main() {
         if app.island.pending_open_windows {
             app.island.pending_open_windows = false;
             app.launcher.open_with_query(">win ");
+        }
+        if app.island.pending_open_keys {
+            app.island.pending_open_keys = false;
+            app.launcher.open_with_query(">keys ");
         }
         if let Some((kind_id, val)) = app.island.pending_osd.take() {
             let kind = match kind_id {
