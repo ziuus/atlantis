@@ -1144,6 +1144,8 @@ impl SettingsWidget {
             );
             let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
             let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
+            // Opt in to silky interior bokeh ONLY for dense Settings menu cards.
+            let menu_blur = self.blur_radius.max(16.0);
             let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(20);
             if !is_frag {
                 surfaces.push(
@@ -1162,7 +1164,7 @@ impl SettingsWidget {
                         .bevel(14.0)
                         .refraction(16.0)
                         .dispersion(0.10)
-                        .blur(self.blur_radius)
+                        .blur(menu_blur)
                         .specular(1.20)
                         .fresnel(0.65)
                         .rim_boost(1.10)
@@ -1176,7 +1178,7 @@ impl SettingsWidget {
                 let gp = crate::appearance::GlassParams {
                     surf_w: self.width as f32,
                     surf_h: self.height as f32,
-                    blur_radius: self.blur_radius,
+                    blur_radius: menu_blur,
                     style_mode: self.style_mode,
                     is_light: is_light_f32,
                     alpha: fade,

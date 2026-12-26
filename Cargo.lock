@@ -468,7 +468,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -590,7 +590,7 @@ dependencies = [
 [[package]]
 name = "glass-core"
 version = "0.1.0"
-source = "git+https://github.com/ziuus/liquid-glass.git?rev=62910063b03f18e233045c56961da4a68139ac32#62910063b03f18e233045c56961da4a68139ac32"
+source = "git+https://github.com/ziuus/liquid-glass.git?rev=c0cba9b8128fb3d41e603fe5fdb6e8c8c28b0993#c0cba9b8128fb3d41e603fe5fdb6e8c8c28b0993"
 dependencies = [
  "ab_glyph",
  "bytemuck",
@@ -605,7 +605,7 @@ dependencies = [
 [[package]]
 name = "glass-platform"
 version = "0.1.0"
-source = "git+https://github.com/ziuus/liquid-glass.git?rev=62910063b03f18e233045c56961da4a68139ac32#62910063b03f18e233045c56961da4a68139ac32"
+source = "git+https://github.com/ziuus/liquid-glass.git?rev=c0cba9b8128fb3d41e603fe5fdb6e8c8c28b0993#c0cba9b8128fb3d41e603fe5fdb6e8c8c28b0993"
 dependencies = [
  "image",
  "libc",
@@ -1382,7 +1382,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2069,7 +2069,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
