@@ -575,6 +575,7 @@ pub enum IslandIpcEvent {
     ToggleTray,
     OpenNotifs,
     ClearNotifs,
+    OpenWindows,
     ToggleAppDock,
     ToggleLauncher,
     Notification(NotificationData),
@@ -710,6 +711,7 @@ pub struct IslandWidget {
     pub pending_toggle_settings: bool,
     pub pending_toggle_tray: bool,
     pub pending_open_notifs: bool,
+    pub pending_open_windows: bool,
 
     pub press_pos: [f32; 2],
     pub press_time: Instant,
@@ -1360,6 +1362,7 @@ impl IslandWidget {
             pending_toggle_settings: false,
             pending_toggle_tray: false,
             pending_open_notifs: false,
+            pending_open_windows: false,
 
             press_pos: [0.0, 0.0],
             press_time: Instant::now(),
@@ -2365,6 +2368,9 @@ impl IslandWidget {
                     self.save_notif_history();
                     self.overlay_dirty = true;
                     self.needs_redraw = true;
+                }
+                IslandIpcEvent::OpenWindows => {
+                    self.pending_open_windows = true;
                 }
                 IslandIpcEvent::ToggleAppDock => {
                     toggle_dock = true;
@@ -6672,6 +6678,8 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             send_evt(IslandIpcEvent::OpenNotifs);
                         } else if trimmed == "notifs clear" || trimmed == "clear-notifs" {
                             send_evt(IslandIpcEvent::ClearNotifs);
+                        } else if trimmed == "windows" || trimmed == "win" {
+                            send_evt(IslandIpcEvent::OpenWindows);
                         } else if trimmed == "launcher"
                             || trimmed == "launch"
                             || trimmed == "search"

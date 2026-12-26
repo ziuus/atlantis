@@ -1275,6 +1275,13 @@ impl LauncherWidget {
     fn system_actions() -> Vec<DesktopApp> {
         vec![
             DesktopApp {
+                name: "Open Windows".into(),
+                exec: "echo windows > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Switch open windows across workspaces (>win)".into(),
+                icon: "preferences-system-windows".into(),
+                is_action: true,
+            },
+            DesktopApp {
                 name: "Atlantis Settings".into(),
                 exec: "echo settings > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
                 comment: "Open in-shell Liquid Glass Settings Studio".into(),
@@ -1494,6 +1501,72 @@ impl LauncherWidget {
             .collect()
     }
 
+    fn window_entries(filter: &str) -> Vec<DesktopApp> {
+        let mut rows: Vec<(i64, DesktopApp)> = Vec::new();
+        let active_ws = Command::new("hyprctl")
+            .args(["activeworkspace", "-j"])
+            .output()
+            .ok()
+            .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+            .and_then(|v| v.get("id").and_then(|i| i.as_i64()))
+            .unwrap_or(-1);
+
+        if let Ok(out) = Command::new("hyprctl").args(["clients", "-j"]).output() {
+            if out.status.success() {
+                if let Ok(serde_json::Value::Array(list)) = serde_json::from_slice(&out.stdout) {
+                    for w in list {
+                        let mapped = w.get("mapped").and_then(|v| v.as_bool()).unwrap_or(true);
+                        if !mapped {
+                            continue;
+                        }
+                        let addr = w.get("address").and_then(|v| v.as_str()).unwrap_or("");
+                        let class = w.get("class").and_then(|v| v.as_str()).unwrap_or("app");
+                        let title = w.get("title").and_then(|v| v.as_str()).unwrap_or(class);
+                        let ws_id = w
+                            .get("workspace")
+                            .and_then(|ws| ws.get("id"))
+                            .and_then(|id| id.as_i64())
+                            .unwrap_or(0);
+                        if addr.is_empty() || ws_id <= 0 {
+                            continue;
+                        }
+                        let hay = format!("ws {ws_id} {class} {title}").to_lowercase();
+                        if !filter.is_empty() && !hay.contains(filter) {
+                            continue;
+                        }
+                        let score = if ws_id == active_ws { 0 } else { ws_id };
+                        rows.push((
+                            score,
+                            DesktopApp {
+                                name: if title.is_empty() {
+                                    class.to_string()
+                                } else {
+                                    title.to_string()
+                                },
+                                exec: format!("hyprctl dispatch focuswindow address:{addr}"),
+                                comment: format!("WS {ws_id} · {class} · Enter to focus"),
+                                icon: class.to_lowercase(),
+                                is_action: true,
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        rows.sort_by_key(|(score, _)| *score);
+        let mut items: Vec<DesktopApp> = rows.into_iter().map(|(_, app)| app).collect();
+        if items.is_empty() {
+            items.push(DesktopApp {
+                name: "No matching windows".into(),
+                exec: "true".into(),
+                comment: "Open an app or clear the filter".into(),
+                icon: "preferences-system-windows".into(),
+                is_action: true,
+            });
+        }
+        items
+    }
+
     fn notif_entries(filter: &str) -> Vec<DesktopApp> {
         let home = std::env::var("HOME").unwrap_or_default();
         let path = format!("{home}/.local/state/atlantis_notifs.json");
@@ -1650,6 +1723,20 @@ impl LauncherWidget {
             for item in Self::notif_entries(rest.trim()) {
                 self.filtered.push(SearchResult::App(item));
             }
+        } else if let Some(rest) = q
+            .strip_prefix(">win")
+            .or_else(|| q.strip_prefix("win "))
+            .or_else(|| {
+                if q == "win" || q == "windows" {
+                    Some("")
+                } else {
+                    None
+                }
+            })
+        {
+            for item in Self::window_entries(rest.trim()) {
+                self.filtered.push(SearchResult::App(item));
+            }
         } else if let Some(cmd_q) = q.strip_prefix('>') {
             let cq = cmd_q.trim();
             for act in Self::system_actions() {
@@ -1716,6 +1803,7 @@ impl LauncherWidget {
         let is_wall = q.starts_with(">wall") || q == "wall" || q.starts_with("wall ");
         let is_tray = q.starts_with(">tray") || q == "tray" || q.starts_with("tray ");
         let is_notif = q.starts_with(">notif") || q == "notifs" || q.starts_with("notifs ");
+        let is_win = q.starts_with(">win") || q == "win" || q == "windows" || q.starts_with("win ");
         let is_actions_mode = q.starts_with('>');
         let is_calc_mode = Self::eval_math(&self.query).is_some();
         let mode_label = if is_clip {
@@ -1726,6 +1814,8 @@ impl LauncherWidget {
             "Tray"
         } else if is_notif {
             "Notifs"
+        } else if is_win {
+            "Windows"
         } else if is_actions_mode {
             "Actions"
         } else if is_calc_mode {

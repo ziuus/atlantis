@@ -115,11 +115,21 @@ atlantis edges toggle         # Move Left Hub & Tasks (middle | bottom | toggle)
 atlantis settings             # Open in-shell Liquid Glass Settings panel
 atlantis tray                 # Open live StatusNotifierItem tray apps (>tray)
 atlantis notifs               # Open persistent Notification History (>notif)
+atlantis windows              # Open live Window Switcher (>win) across workspaces
 
 # Aesthetics & Theme
 atlantis-ctl theme cycle      # Cycle Auto -> Dark -> Light
 atlantis-ctl style cycle      # Cycle Liquid Glass -> Frost -> Solid
 ```
+
+---
+
+## 🗺️ Roadmap
+
+- **Visual Workspace & Windows Overview**: Mission-Control / Caelestia-style full-screen workspace grid with live window previews and drag-to-workspace (lightweight keyboard `>win` switcher is already live).
+- **Native Liquid Glass Lock Screen**: `ext-session-lock-v1` integration replacing external `hyprlock`.
+- **Async Weather & Live Lyrics**: Non-blocking weather readout and synced MPRIS lyrics inside the Island / Left Hub.
+- **Visual Tray Strip & Full Windows Parity**: Optional inline tray icon bar and porting the Left Hub, Control Center, Settings Studio, OSD, and Session Menu to `atlantis-win`.
 
 ---
 
