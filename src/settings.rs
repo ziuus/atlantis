@@ -643,7 +643,7 @@ impl SettingsWidget {
             buf,
             self.width,
             self.height,
-            "Atlantis Settings",
+            "Manage Atlantis",
             left + 28.0,
             top + 32.0,
             19.5,

@@ -1289,9 +1289,9 @@ impl LauncherWidget {
                 is_action: true,
             },
             DesktopApp {
-                name: "Atlantis Settings".into(),
+                name: "Manage Atlantis".into(),
                 exec: "echo settings > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
-                comment: "Open in-shell Liquid Glass Settings Studio".into(),
+                comment: "Open in-shell Liquid Glass appearance & controls".into(),
                 icon: "preferences-system".into(),
                 is_action: true,
             },

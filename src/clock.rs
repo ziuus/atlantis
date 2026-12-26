@@ -1829,9 +1829,9 @@ impl ClockWidget {
             );
         }
 
-        // Footer: Settings & Session
+        // Footer: Manage Atlantis & Session
         let foot = [
-            (left + 97.0, HitTarget::FooterRipple, "Settings"),
+            (left + 97.0, HitTarget::FooterRipple, "Manage"),
             (left + 263.0, HitTarget::FooterSession, "Session Menu"),
         ];
         for (cx, target, label) in foot {

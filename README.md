@@ -132,6 +132,7 @@ atlantis-ctl style cycle      # Cycle Liquid Glass -> Frost -> Solid
 
 ## 🗺️ Roadmap
 
+- **System Settings App (Future)**: Full native OS settings suite (`Settings`) covering Displays, Network, Bluetooth, Audio, Input, Power, and Users — keeping **`Manage Atlantis`** dedicated to shell appearance and controls.
 - **Depth-Based Hero Clock (Future)**: Foreground subject segmentation / depth-mask layering (iOS/macOS Lock Screen style) so mountains, trees, or wallpaper subjects cleanly overlap the giant Liquid Glass time.
 - **Visual Workspace & Windows Overview (Future)**: Debian / GNOME Activities-style full-screen visual overview with live window thumbnails, workspace strip, and drag-to-workspace (lightweight keyboard `>win` switcher is already live).
 - **Shipped Milestones**: Pure Liquid Glass optical engine, symmetrical Left Hub & Right Tasks (`middle`/`bottom`), standalone Control Center with live Wi-Fi/BT pickers, `PanelLayout` (`unified`/`fragmented`) & `SubGlassMode` (`flat`/`glass`), Settings Studio, inline top-right Liquid Glass System Tray strip, native `ext-session-lock-v1` PAM lock screen, async weather + synced MPRIS lyrics, and a 10-widget `atlantis-win` parity shell.
