@@ -518,12 +518,12 @@ impl RightControlState {
             [255, 255, 255, 215]
         };
         let col_shadow = [0, 0, 0, 0];
-        // Subtle zero-blur translucent glass separation so the card reads cleanly over busy trees/snow.
+        // Whisper-light zero-blur glass tint so the thick Snell slab stays airy and crisp.
         if !_fragmented {
             let card_wash = if is_light {
-                [255, 255, 255, 72]
+                [255, 255, 255, 26]
             } else {
-                [8, 10, 16, 98]
+                [8, 10, 16, 36]
             };
             UIFont::draw_rounded_rect_fill(
                 buf,

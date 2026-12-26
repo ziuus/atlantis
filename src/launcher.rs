@@ -2397,16 +2397,16 @@ impl LauncherWidget {
 
         let mut buf = std::mem::take(&mut self.static_overlay);
 
-        // ── 1. SEARCH CAPSULE (ZERO BLUR + AIRY TRANSLUCENT GLASS WASH) ──────
+        // ── 1. SEARCH CAPSULE (ZERO BLUR + WHISPER-LIGHT GLASS WASH) ─────────
         let search_wash = if search_light {
-            [255, 255, 255, 96]
+            [255, 255, 255, 38]
         } else {
-            [8, 10, 16, 108]
+            [8, 10, 16, 42]
         };
         let panel_wash = if panel_light {
-            [255, 255, 255, 90]
+            [255, 255, 255, 34]
         } else {
-            [8, 10, 16, 102]
+            [8, 10, 16, 38]
         };
         UIFont::draw_rounded_rect_fill(
             &mut buf,
@@ -2432,9 +2432,9 @@ impl LauncherWidget {
         );
         if self.show_details {
             let detail_wash = if detail_light {
-                [255, 255, 255, 90]
+                [255, 255, 255, 34]
             } else {
-                [8, 10, 16, 102]
+                [8, 10, 16, 38]
             };
             UIFont::draw_rounded_rect_fill(
                 &mut buf,
