@@ -127,8 +127,7 @@ atlantis-ctl style cycle      # Cycle Liquid Glass -> Frost -> Solid
 ## 🗺️ Roadmap
 
 - **Visual Workspace & Windows Overview (Future)**: Debian / GNOME Activities-style full-screen visual overview with live window thumbnails, workspace strip, and drag-to-workspace (lightweight keyboard `>win` switcher is already live).
-- **Native Liquid Glass Lock Screen**: `ext-session-lock-v1` integration replacing external `hyprlock`.
-- **Visual Tray Strip & Full Windows Parity**: Optional inline tray icon bar and porting the Left Hub, Control Center, Settings Studio, OSD, and Session Menu to `atlantis-win` (async weather and live synced MPRIS lyrics are already live).
+- **Windows Full Parity**: Complete porting of the Left Hub, standalone Control Center, and Settings Studio to `atlantis-win` (inline top-right Liquid Glass tray strip, `PanelLayout`/`SubGlassMode`, floating OSD HUD, Session Menu, and native `ext-session-lock-v1` Liquid Glass lock screen are already live).
 
 ---
 

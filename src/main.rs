@@ -33,6 +33,7 @@ mod icons;
 mod ipc;
 mod island;
 mod launcher;
+mod lock;
 mod osd;
 mod pacing;
 mod power_menu;
@@ -1611,6 +1612,7 @@ fn print_cli_help() {
            dock-icons <color|glass|app|cycle>\n                                 Switch Dock icon style (Color, Glass, App)\n  \
            edges <middle|bottom|toggle>   Move Left Hub & Tasks to side middle or bottom corners\n  \
            settings                       Open in-shell Liquid Glass Settings panel\n  \
+           lock [--check-pam]             Run native Liquid Glass ext-session-lock-v1 lock screen\n  \
            tray                           Open live StatusNotifierItem System Tray in Launcher\n  \
            tray-strip <on|off|toggle>     Toggle inline top-right System Tray icon strip\n  \
            notifs                         Open Notification History (>notif) in Launcher\n  \
@@ -2085,6 +2087,13 @@ fn handle_cli_if_present() -> Option<i32> {
                     eprintln!("Update failed. Try: curl -sSL https://raw.githubusercontent.com/ziuus/atlantis/master/install.sh | bash");
                     Some(1)
                 }
+            }
+        }
+        "lock" | "lock-screen" => {
+            if arg == "--check-pam" || arg == "check" {
+                Some(lock::check_pam_status())
+            } else {
+                Some(lock::run_lock_screen())
             }
         }
         "restart" => {

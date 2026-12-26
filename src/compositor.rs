@@ -208,6 +208,11 @@ pub fn focus_window(app: &str) {
 
 /// Lock the active Wayland session using whichever locker is installed (`hyprlock`, `swaylock`, `waylock`, or `loginctl`).
 pub fn lock_screen() {
+    if let Ok(exe) = std::env::current_exe() {
+        if Command::new(exe).arg("lock").spawn().is_ok() {
+            return;
+        }
+    }
     let script = "command -v hyprlock >/dev/null 2>&1 && exec hyprlock; \
                   command -v swaylock >/dev/null 2>&1 && exec swaylock; \
                   command -v waylock >/dev/null 2>&1 && exec waylock; \
