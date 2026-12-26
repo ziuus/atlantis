@@ -493,21 +493,21 @@ impl LauncherWidget {
         let fallback = self.effective_is_light();
         let l = self.layout();
         if self.theme_mode == 0 {
-            self.cached_search_light = crate::dock::DockWidget::region_is_light(
+            self.cached_search_light = crate::dock::DockWidget::text_is_light(
                 self.wallpaper_crop.as_deref(),
                 (self.width as usize, self.height as usize),
                 (l.search_x + l.search_w * 0.5, l.search_y + l.search_h * 0.5),
                 ((l.search_w * 0.42) as i32, 24),
                 fallback,
             );
-            self.cached_panel_light = crate::dock::DockWidget::region_is_light(
+            self.cached_panel_light = crate::dock::DockWidget::text_is_light(
                 self.wallpaper_crop.as_deref(),
                 (self.width as usize, self.height as usize),
                 (l.panel_x + l.panel_w * 0.5, l.panel_y + l.panel_h * 0.5),
                 ((l.panel_w * 0.42) as i32, (l.panel_h * 0.42) as i32),
                 fallback,
             );
-            self.cached_detail_light = crate::dock::DockWidget::region_is_light(
+            self.cached_detail_light = crate::dock::DockWidget::text_is_light(
                 self.wallpaper_crop.as_deref(),
                 (self.width as usize, self.height as usize),
                 (l.detail_x + l.detail_w * 0.5, l.detail_y + l.detail_h * 0.5),
@@ -688,7 +688,7 @@ impl LauncherWidget {
             return self.effective_is_light();
         }
         let l = self.layout();
-        crate::dock::DockWidget::region_is_light(
+        crate::dock::DockWidget::text_is_light(
             self.wallpaper_crop.as_deref(),
             (self.width as usize, self.height as usize),
             (
@@ -705,7 +705,7 @@ impl LauncherWidget {
             return self.effective_is_light();
         }
         let l = self.layout();
-        crate::dock::DockWidget::region_is_light(
+        crate::dock::DockWidget::text_is_light(
             self.wallpaper_crop.as_deref(),
             (self.width as usize, self.height as usize),
             (l.panel_x + l.panel_w * 0.5, l.panel_y + l.panel_h * 0.5),
@@ -719,7 +719,7 @@ impl LauncherWidget {
             return self.effective_is_light();
         }
         let l = self.layout();
-        crate::dock::DockWidget::region_is_light(
+        crate::dock::DockWidget::text_is_light(
             self.wallpaper_crop.as_deref(),
             (self.width as usize, self.height as usize),
             (l.detail_x + l.detail_w * 0.5, l.detail_y + l.detail_h * 0.5),
@@ -736,7 +736,7 @@ impl LauncherWidget {
         } else {
             [255, 255, 255, a]
         };
-        let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.72).round() as u8];
+        let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.90).round() as u8];
         // Guarantee high-contrast accent ink for "Open" and selection indicator
         // regardless of dark/bright extracted wallpaper hues.
         let ac_luma =
@@ -766,8 +766,7 @@ impl LauncherWidget {
         } else {
             [ac[0], ac[1], ac[2], (245.0 * alpha) as u8]
         };
-        let is_liquid = self.effective_style_mode() >= 1.5;
-        let shadow = crate::dock::DockWidget::optical_shadow(lens_light, is_liquid, alpha);
+        let shadow = [0, 0, 0, 0];
         let rim = if lens_light {
             [0, 0, 0, (28.0 * alpha) as u8]
         } else {
@@ -2015,17 +2014,17 @@ impl LauncherWidget {
             "Apps"
         };
         let badge_s = format!("{} · {}", mode_label, self.filtered.len());
-        let bw = self.font.measure_text(&badge_s, 13.0, FontWeight::Medium);
+        let bw = self.font.measure_text(&badge_s, 13.0, FontWeight::SemiBold);
         let mode_hw = (bw * 0.5 + 12.0).max(38.0);
         let mode_cx = l.search_x + l.search_w - 16.0 - mode_hw;
 
         let det_lbl = "Details";
-        let dw = self.font.measure_text(det_lbl, 13.0, FontWeight::Medium);
+        let dw = self.font.measure_text(det_lbl, 13.0, FontWeight::SemiBold);
         let det_hw = (dw * 0.5 + 11.0).max(34.0);
         let det_cx = mode_cx - mode_hw - 6.0 - det_hw;
 
         let desc_lbl = "Desc";
-        let dsw = self.font.measure_text(desc_lbl, 13.0, FontWeight::Medium);
+        let dsw = self.font.measure_text(desc_lbl, 13.0, FontWeight::SemiBold);
         let desc_hw = (dsw * 0.5 + 10.0).max(27.0);
         let desc_cx = det_cx - det_hw - 6.0 - desc_hw;
 
@@ -2474,7 +2473,7 @@ impl LauncherWidget {
             13.0,
             if self.show_descriptions { s_ink } else { s_dim },
             s_shadow,
-            FontWeight::Medium,
+            FontWeight::SemiBold,
         );
 
         UIFont::draw_glass_pill(
@@ -2504,7 +2503,7 @@ impl LauncherWidget {
             13.0,
             if self.show_details { s_ink } else { s_dim },
             s_shadow,
-            FontWeight::Medium,
+            FontWeight::SemiBold,
         );
 
         UIFont::draw_glass_pill(
@@ -2530,7 +2529,7 @@ impl LauncherWidget {
             13.0,
             s_ink,
             s_shadow,
-            FontWeight::Medium,
+            FontWeight::SemiBold,
         );
 
         // ── 2. CLEAN MINIMAL CRYSTAL APP ROWS (HIGHLIGHT COMPOSITED DYNAMICALLY) ──
@@ -2612,21 +2611,21 @@ impl LauncherWidget {
                         let avail_w = (l.list_w - 84.0 - right_reserve).max(120.0);
                         if self.show_descriptions && !app.comment.is_empty() {
                             let title =
-                                self.truncate_text(&app.name, avail_w, 16.0, FontWeight::SemiBold);
+                                self.truncate_text(&app.name, avail_w, 16.8, FontWeight::SemiBold);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
                                 self.height,
                                 &title,
                                 l.list_x + 78.0,
-                                ry - 9.0,
-                                16.0,
+                                ry - 9.5,
+                                16.8,
                                 ink,
                                 shadow,
                                 FontWeight::SemiBold,
                             );
                             let desc =
-                                self.truncate_text(&app.comment, avail_w, 13.6, FontWeight::Medium);
+                                self.truncate_text(&app.comment, avail_w, 13.6, FontWeight::SemiBold);
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,
@@ -2637,7 +2636,7 @@ impl LauncherWidget {
                                 13.6,
                                 dim,
                                 shadow,
-                                FontWeight::Medium,
+                                FontWeight::SemiBold,
                             );
                         } else {
                             let title =
@@ -2681,9 +2680,9 @@ impl LauncherWidget {
             l.panel_x + l.panel_w * 0.5,
             FOOTER_TEXT_Y + slide_y,
             13.2,
-            [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.78) as u8],
+            [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.90) as u8],
             shadow,
-            FontWeight::Medium,
+            FontWeight::SemiBold,
         );
 
         // ── 4. OPTIONAL TOGGLEABLE SIDE INSPECTOR CARD (DISABLED BY DEFAULT) ─
@@ -3001,7 +3000,7 @@ impl LauncherWidget {
                             }
                         }
                     };
-                    let cw = self.font.measure_text(cta, 13.4, FontWeight::Medium);
+                    let cw = self.font.measure_text(cta, 13.4, FontWeight::SemiBold);
                     self.font.draw_text_centered_y(
                         &mut buf,
                         self.width,
@@ -3012,7 +3011,7 @@ impl LauncherWidget {
                         13.4,
                         acc,
                         shadow,
-                        FontWeight::Medium,
+                        FontWeight::SemiBold,
                     );
                 }
             }
