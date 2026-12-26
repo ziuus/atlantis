@@ -2397,57 +2397,7 @@ impl LauncherWidget {
 
         let mut buf = std::mem::take(&mut self.static_overlay);
 
-        // ── 1. SEARCH CAPSULE (ZERO BLUR + WHISPER-LIGHT GLASS WASH) ─────────
-        let search_wash = if search_light {
-            [255, 255, 255, 38]
-        } else {
-            [8, 10, 16, 42]
-        };
-        let panel_wash = if panel_light {
-            [255, 255, 255, 34]
-        } else {
-            [8, 10, 16, 38]
-        };
-        UIFont::draw_rounded_rect_fill(
-            &mut buf,
-            self.width,
-            self.height,
-            l.search_x + l.search_w * 0.5,
-            l.search_y + l.search_h * 0.5 + slide_y,
-            l.search_w * 0.5,
-            l.search_h * 0.5,
-            l.search_h * 0.5,
-            search_wash,
-        );
-        UIFont::draw_rounded_rect_fill(
-            &mut buf,
-            self.width,
-            self.height,
-            l.panel_x + l.panel_w * 0.5,
-            l.panel_y + l.panel_h * 0.5 + slide_y,
-            l.panel_w * 0.5,
-            l.panel_h * 0.5,
-            PANEL_RADIUS,
-            panel_wash,
-        );
-        if self.show_details {
-            let detail_wash = if detail_light {
-                [255, 255, 255, 34]
-            } else {
-                [8, 10, 16, 38]
-            };
-            UIFont::draw_rounded_rect_fill(
-                &mut buf,
-                self.width,
-                self.height,
-                l.detail_x + l.detail_w * 0.5,
-                l.detail_y + l.detail_h * 0.5 + slide_y,
-                l.detail_w * 0.5,
-                l.detail_h * 0.5,
-                PANEL_RADIUS,
-                detail_wash,
-            );
-        }
+        // ── 1. PURE CRYSTAL SEARCH CAPSULE (ZERO BLUR, ZERO WASH) ────────────
         let search_cy = l.search_y + l.search_h * 0.5 + slide_y;
         Self::draw_search_icon(
             &mut buf,
