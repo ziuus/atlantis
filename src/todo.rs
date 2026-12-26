@@ -2750,9 +2750,9 @@ impl TodoWidget {
                 .shape(todo_shape)
                 .bounds(x_norm, y_norm, w_norm, h_norm)
                 .curvature(self.fillet_radius)
-                .bevel(12.0 + motion_speed * 6.0)
-                .refraction(12.0 + motion_speed * 14.0)
-                .dispersion(0.08 + motion_speed * 0.10)
+                .bevel(20.0 + motion_speed * 6.0)
+                .refraction(22.0 + motion_speed * 10.0)
+                .dispersion(0.15 + motion_speed * 0.08)
                 .blur(self.blur_radius)
                 .tint(
                     0.0,
@@ -2765,9 +2765,9 @@ impl TodoWidget {
                     is_light_f32,
                 )
                 .roughness(-1.0)
-                .specular(1.10 + motion_speed * 0.85)
-                .fresnel(0.55 + motion_speed * 0.25)
-                .rim_boost(1.0 + motion_speed * 0.55)
+                .specular(1.50 + motion_speed * 0.65)
+                .fresnel(0.80 + motion_speed * 0.15)
+                .rim_boost(1.35 + motion_speed * 0.40)
                 .style_mode(eff_style)
                 .element_type(27.0)
                 .deformation(0.0)

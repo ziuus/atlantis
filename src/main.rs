@@ -873,6 +873,12 @@ impl ShellApp {
         self.settings.hover_effects = self.island.hover_effects;
         self.settings.app_backdrop_solid = self.island.app_backdrop_solid;
         self.settings.tray_strip = self.tray.enabled;
+        self.settings.pure_bw = self.island.pure_bw;
+        self.settings.launcher_details = self.launcher.show_details;
+        self.settings.launcher_descriptions = self.launcher.show_descriptions;
+        self.settings.island_auto_hide = self.island.auto_hide;
+        self.settings.island_hover_expand = self.island.hover_to_expand;
+        self.settings.hero_clock_enabled = self.center_hero.enabled;
         self.settings.dock_icon_style = self.dock.icon_style;
         self.settings.dock_mode = self.dock.dock_mode;
         self.settings.edge_position = self.clock.edge_position;
@@ -941,6 +947,116 @@ impl ShellApp {
                 self.control_center.needs_redraw = true;
                 self.dock.needs_redraw = true;
                 self.island.needs_redraw = true;
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::SetBlur(b) => {
+                self.clock.blur_radius = b;
+                self.island.blur_radius = b;
+                self.todo.blur_radius = b;
+                self.control_center.blur_radius = b;
+                self.dock.blur_radius = b;
+                self.center_hero.blur_radius = b;
+                self.settings.blur_radius = b;
+                self.persist_config_patch(|v| {
+                    v["blur_radius"] = serde_json::json!(b);
+                    for sec in ["clock", "island", "todo", "dock", "center_hero"] {
+                        if let Some(o) = v.get_mut(sec).and_then(|s| s.as_object_mut()) {
+                            o.insert("blur_radius".to_string(), serde_json::json!(b));
+                        }
+                    }
+                });
+                self.clock.needs_redraw = true;
+                self.todo.needs_redraw = true;
+                self.control_center.needs_redraw = true;
+                self.dock.needs_redraw = true;
+                self.island.needs_redraw = true;
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::SetPureBw(bw) => {
+                self.island.pure_bw = bw;
+                self.launcher.pure_bw = bw;
+                self.clock.pure_bw = bw;
+                self.todo.pure_bw = bw;
+                self.dock.pure_bw = bw;
+                self.power_menu.pure_bw = bw;
+                self.settings.pure_bw = bw;
+                self.persist_config_patch(|v| {
+                    v["pure_bw"] = serde_json::json!(bw);
+                });
+                self.clock.overlay_dirty = true;
+                self.todo.overlay_dirty = true;
+                self.dock.overlay_dirty = true;
+                self.island.overlay_dirty = true;
+                self.launcher.overlay_dirty = true;
+                self.settings.overlay_dirty = true;
+                self.clock.needs_redraw = true;
+                self.todo.needs_redraw = true;
+                self.dock.needs_redraw = true;
+                self.island.needs_redraw = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::ToggleLauncherDetails => {
+                let d = !self.launcher.show_details;
+                self.launcher.show_details = d;
+                self.settings.launcher_details = d;
+                self.persist_config_patch(|v| {
+                    v["launcher_details"] = serde_json::json!(d);
+                });
+                self.launcher.static_dirty = true;
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::ToggleLauncherDesc => {
+                let d = !self.launcher.show_descriptions;
+                self.launcher.show_descriptions = d;
+                self.settings.launcher_descriptions = d;
+                self.persist_config_patch(|v| {
+                    v["launcher_descriptions"] = serde_json::json!(d);
+                });
+                self.launcher.static_dirty = true;
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::ToggleIslandAutoHide => {
+                let ah = !self.island.auto_hide;
+                self.island.auto_hide = ah;
+                self.settings.island_auto_hide = ah;
+                self.persist_config_patch(|v| {
+                    if !v.get("island").is_some_and(|x| x.is_object()) {
+                        v["island"] = serde_json::json!({});
+                    }
+                    v["island"]["auto_hide"] = serde_json::json!(ah);
+                });
+                self.island.needs_redraw = true;
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::ToggleIslandHover => {
+                let he = !self.island.hover_to_expand;
+                self.island.hover_to_expand = he;
+                self.settings.island_hover_expand = he;
+                self.persist_config_patch(|v| {
+                    if !v.get("island").is_some_and(|x| x.is_object()) {
+                        v["island"] = serde_json::json!({});
+                    }
+                    v["island"]["hover_to_expand"] = serde_json::json!(he);
+                });
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::ToggleHeroClock => {
+                let en = !self.center_hero.enabled;
+                self.center_hero.enabled = en;
+                self.settings.hero_clock_enabled = en;
+                self.persist_config_patch(|v| {
+                    if !v.get("center_hero").is_some_and(|x| x.is_object()) {
+                        v["center_hero"] = serde_json::json!({});
+                    }
+                    v["center_hero"]["enabled"] = serde_json::json!(en);
+                });
+                self.center_hero.needs_redraw = true;
                 self.settings.overlay_dirty = true;
                 self.settings.needs_redraw = true;
             }

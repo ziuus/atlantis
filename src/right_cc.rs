@@ -1975,18 +1975,18 @@ impl ControlCenterWidget {
                             self.current_w / self.width as f32,
                             self.current_h / self.height as f32,
                         )
-                        .curvature(18.0)
-                        .bevel(12.0 + motion_speed * 6.0)
-                        .refraction(13.0 + motion_speed * 12.0)
-                        .dispersion(0.08 + motion_speed * 0.08)
+                        .curvature(20.0)
+                        .bevel(22.0 + motion_speed * 6.0)
+                        .refraction(24.0 + motion_speed * 10.0)
+                        .dispersion(0.16 + motion_speed * 0.06)
                         .blur(self.blur_radius)
                         .tint(0.0, 0.0, outer_alpha, is_light_f32)
                         .roughness(-1.0)
-                        .specular(1.15 + motion_speed * 0.75)
-                        .fresnel(0.60 + motion_speed * 0.25)
-                        .rim_boost(1.0 + motion_speed * 0.5)
+                        .specular(1.65 + motion_speed * 0.65)
+                        .fresnel(0.85 + motion_speed * 0.15)
+                        .rim_boost(1.45 + motion_speed * 0.35)
                         .style_mode(eff_style)
-                        .element_type(28.0)
+                        .element_type(27.0)
                         .deformation(0.0)
                         .pointer_pos(px, py),
                 );

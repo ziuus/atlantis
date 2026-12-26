@@ -37,8 +37,10 @@ pub enum SettingsAction {
     None,
     SetTheme(u32),
     SetStyle(u8),
+    SetBlur(f32),
     SetPanelLayout(crate::appearance::PanelLayout),
     SetSubGlass(crate::appearance::SubGlassMode),
+    SetPureBw(bool),
     SetDockIcons(DockIconStyle),
     SetDockMode(BottomDockMode),
     SetEdgePosition(EdgePosition),
@@ -46,6 +48,11 @@ pub enum SettingsAction {
     ToggleHover,
     ToggleAppBackdrop,
     ToggleTrayStrip,
+    ToggleLauncherDetails,
+    ToggleLauncherDesc,
+    ToggleIslandAutoHide,
+    ToggleIslandHover,
+    ToggleHeroClock,
     SetFontScale(f32),
     OpenWallpaper,
     OpenWindows,
@@ -55,12 +62,21 @@ pub enum SettingsAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SettingsTab {
+    Look,
+    Layout,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hit {
     Close,
+    Tab(SettingsTab),
     Theme(u32),
     Style(u8),
+    Blur(u8),
     PanelLayout(u8),
     SubGlass(u8),
+    PureBw(bool),
     DockIcon(u8),
     DockMode(u8),
     EdgePos(u8),
@@ -68,6 +84,11 @@ enum Hit {
     Hover,
     AppBg,
     Tray,
+    LauncherDet,
+    LauncherDesc,
+    IslandAutoHide,
+    IslandHover,
+    HeroClock(bool),
     FontMinus,
     FontPlus,
     Wallpaper,
@@ -118,6 +139,7 @@ pub struct SettingsWidget {
     pub cursor_pos: [f32; 2],
     pub is_hovered: bool,
     hovered: Option<Hit>,
+    tab: SettingsTab,
 
     pub style_mode: f32,
     pub theme_mode: u32,
@@ -127,6 +149,12 @@ pub struct SettingsWidget {
     pub hover_effects: bool,
     pub app_backdrop_solid: bool,
     pub tray_strip: bool,
+    pub pure_bw: bool,
+    pub launcher_details: bool,
+    pub launcher_descriptions: bool,
+    pub island_auto_hide: bool,
+    pub island_hover_expand: bool,
+    pub hero_clock_enabled: bool,
     pub dock_icon_style: DockIconStyle,
     pub dock_mode: BottomDockMode,
     pub edge_position: EdgePosition,
@@ -203,6 +231,7 @@ impl SettingsWidget {
             cursor_pos: [-10.0, -10.0],
             is_hovered: false,
             hovered: None,
+            tab: SettingsTab::Look,
             style_mode: 2.0,
             theme_mode: 0,
             accent_color: [18, 108, 224],
@@ -211,6 +240,12 @@ impl SettingsWidget {
             hover_effects: true,
             app_backdrop_solid: false,
             tray_strip: false,
+            pure_bw: true,
+            launcher_details: false,
+            launcher_descriptions: true,
+            island_auto_hide: false,
+            island_hover_expand: true,
+            hero_clock_enabled: true,
             dock_icon_style: DockIconStyle::Color,
             dock_mode: BottomDockMode::Floating,
             edge_position: EdgePosition::Middle,
@@ -362,51 +397,88 @@ impl SettingsWidget {
         if lx >= CARD_W - 56.0 && ly <= 58.0 {
             return Some(Hit::Close);
         }
-        // Segmented helper rows (label on left, 3 or 2 pills on right: x = 166..514)
+        // Header segmented tabs: Look | Layout (x = 300..476, y = 16..52)
+        if (16.0..=52.0).contains(&ly) && (300.0..=476.0).contains(&lx) {
+            return Some(if lx < 388.0 {
+                Hit::Tab(SettingsTab::Look)
+            } else {
+                Hit::Tab(SettingsTab::Layout)
+            });
+        }
+        // Segmented helper rows (7 roomy rows per tab: cy = 112, 168, 224, 280, 336, 392, 448)
         if (166.0..=514.0).contains(&lx) {
             let seg3 = || ((lx - 166.0) / (348.0 / 3.0)).floor().clamp(0.0, 2.0) as u8;
             let seg2 = || ((lx - 166.0) / (348.0 / 2.0)).floor().clamp(0.0, 1.0) as u8;
-            if (84.0..=120.0).contains(&ly) {
-                return Some(Hit::Theme(seg3() as u32));
-            }
-            if (130.0..=166.0).contains(&ly) {
-                let s = match seg3() {
-                    0 => 2,
-                    1 => 1,
-                    _ => 0,
-                };
-                return Some(Hit::Style(s));
-            }
-            if (176.0..=212.0).contains(&ly) {
-                return Some(Hit::PanelLayout(seg2()));
-            }
-            if (222.0..=258.0).contains(&ly) {
-                return Some(Hit::SubGlass(seg2()));
-            }
-            if (268.0..=304.0).contains(&ly) {
-                let seg4 = ((lx - 166.0) / (348.0 / 4.0)).floor().clamp(0.0, 3.0) as u8;
-                return Some(match seg4 {
-                    0 => Hit::Eco,
-                    1 => Hit::Hover,
-                    2 => Hit::AppBg,
-                    _ => Hit::Tray,
-                });
-            }
-            if (326.0..=362.0).contains(&ly) {
-                return Some(Hit::DockIcon(seg3()));
-            }
-            if (372.0..=408.0).contains(&ly) {
-                return Some(Hit::DockMode(seg3()));
-            }
-            if (418.0..=454.0).contains(&ly) {
-                return Some(Hit::EdgePos(seg2()));
-            }
-            if (464.0..=498.0).contains(&ly) {
-                if lx < 276.0 {
-                    return Some(Hit::FontMinus);
+            let seg4 = || ((lx - 166.0) / (348.0 / 4.0)).floor().clamp(0.0, 3.0) as u8;
+            match self.tab {
+                SettingsTab::Look => {
+                    if (92.0..=132.0).contains(&ly) {
+                        return Some(Hit::Theme(seg3() as u32));
+                    }
+                    if (148.0..=188.0).contains(&ly) {
+                        let s = match seg3() {
+                            0 => 2,
+                            1 => 1,
+                            _ => 0,
+                        };
+                        return Some(Hit::Style(s));
+                    }
+                    if (204.0..=244.0).contains(&ly) {
+                        return Some(Hit::Blur(seg4()));
+                    }
+                    if (260.0..=300.0).contains(&ly) {
+                        return Some(Hit::PanelLayout(seg2()));
+                    }
+                    if (316.0..=356.0).contains(&ly) {
+                        return Some(Hit::SubGlass(seg2()));
+                    }
+                    if (372.0..=412.0).contains(&ly) {
+                        return Some(Hit::PureBw(seg2() == 0));
+                    }
+                    if (428.0..=468.0).contains(&ly) {
+                        if lx < 276.0 {
+                            return Some(Hit::FontMinus);
+                        }
+                        if lx > 404.0 {
+                            return Some(Hit::FontPlus);
+                        }
+                    }
                 }
-                if lx > 404.0 {
-                    return Some(Hit::FontPlus);
+                SettingsTab::Layout => {
+                    if (92.0..=132.0).contains(&ly) {
+                        return Some(Hit::DockIcon(seg3()));
+                    }
+                    if (148.0..=188.0).contains(&ly) {
+                        return Some(Hit::DockMode(seg3()));
+                    }
+                    if (204.0..=244.0).contains(&ly) {
+                        return Some(Hit::EdgePos(seg2()));
+                    }
+                    if (260.0..=300.0).contains(&ly) {
+                        return Some(match seg4() {
+                            0 => Hit::Eco,
+                            1 => Hit::Hover,
+                            2 => Hit::AppBg,
+                            _ => Hit::Tray,
+                        });
+                    }
+                    if (316.0..=356.0).contains(&ly) {
+                        return Some(if seg2() == 0 {
+                            Hit::LauncherDet
+                        } else {
+                            Hit::LauncherDesc
+                        });
+                    }
+                    if (372.0..=412.0).contains(&ly) {
+                        return Some(if seg2() == 0 {
+                            Hit::IslandAutoHide
+                        } else {
+                            Hit::IslandHover
+                        });
+                    }
+                    if (428.0..=468.0).contains(&ly) {
+                        return Some(Hit::HeroClock(seg2() == 0));
+                    }
                 }
             }
         }
@@ -455,8 +527,28 @@ impl SettingsWidget {
                 };
                 match hit {
                     Hit::Close => self.close(),
+                    Hit::Tab(tab) => self.tab = tab,
                     Hit::Theme(t) => self.pending_action = SettingsAction::SetTheme(t),
                     Hit::Style(s) => self.pending_action = SettingsAction::SetStyle(s),
+                    Hit::Blur(idx) => {
+                        let r = match idx {
+                            0 => 0.0,
+                            1 => 8.0,
+                            2 => 16.0,
+                            _ => 28.0,
+                        };
+                        self.pending_action = SettingsAction::SetBlur(r);
+                    }
+                    Hit::PureBw(b) => self.pending_action = SettingsAction::SetPureBw(b),
+                    Hit::LauncherDet => {
+                        self.pending_action = SettingsAction::ToggleLauncherDetails
+                    }
+                    Hit::LauncherDesc => self.pending_action = SettingsAction::ToggleLauncherDesc,
+                    Hit::IslandAutoHide => {
+                        self.pending_action = SettingsAction::ToggleIslandAutoHide
+                    }
+                    Hit::IslandHover => self.pending_action = SettingsAction::ToggleIslandHover,
+                    Hit::HeroClock(_) => self.pending_action = SettingsAction::ToggleHeroClock,
                     Hit::PanelLayout(i) => {
                         let pl = if i == 0 {
                             crate::appearance::PanelLayout::Unified
@@ -564,8 +656,16 @@ impl SettingsWidget {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.effective_is_light().hash(&mut h);
+        (self.tab as u8).hash(&mut h);
         self.theme_mode.hash(&mut h);
         (self.style_mode as i32).hash(&mut h);
+        (self.blur_radius as i32).hash(&mut h);
+        self.pure_bw.hash(&mut h);
+        self.launcher_details.hash(&mut h);
+        self.launcher_descriptions.hash(&mut h);
+        self.island_auto_hide.hash(&mut h);
+        self.island_hover_expand.hash(&mut h);
+        self.hero_clock_enabled.hash(&mut h);
         (self.dock_icon_style as u8).hash(&mut h);
         (self.dock_mode as u8).hash(&mut h);
         (self.edge_position as u8).hash(&mut h);
@@ -651,19 +751,80 @@ impl SettingsWidget {
             hdr_sh,
             FontWeight::SemiBold,
         );
-        let (sub_ink, sub_sh) = text_ink(left + 132.0, top + 54.0, 102, 8);
+        let (sub_ink, sub_sh) = text_ink(left + 120.0, top + 54.0, 92, 8);
         self.font.draw_text_centered_y(
             buf,
             self.width,
             self.height,
-            "Changes apply live and save automatically",
+            "Changes apply live & save automatically",
             left + 28.0,
             top + 54.0,
-            12.6,
+            12.2,
             sub_ink,
             sub_sh,
             FontWeight::Medium,
         );
+        // Header 2-tab switcher: Look | Layout (x = 300..476, cy = 34)
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            self.width,
+            self.height,
+            left + 388.0,
+            top + 34.0,
+            88.0,
+            16.5,
+            10.0,
+            tile,
+        );
+        for (i, (label, t)) in [("Look", SettingsTab::Look), ("Layout", SettingsTab::Layout)]
+            .iter()
+            .enumerate()
+        {
+            let cx = left + 344.0 + i as f32 * 88.0;
+            let active = self.tab == *t;
+            if active {
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    cx,
+                    top + 34.0,
+                    41.0,
+                    13.5,
+                    8.0,
+                    active_bg,
+                );
+            } else if self.hovered == Some(Hit::Tab(*t)) {
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    cx,
+                    top + 34.0,
+                    41.0,
+                    13.5,
+                    8.0,
+                    tile_hi,
+                );
+            }
+            let (ti, ts) = if active {
+                (active_fg, [0, 0, 0, 0])
+            } else {
+                text_ink(cx, top + 34.0, 30, 10)
+            };
+            self.font.draw_text_centered(
+                buf,
+                self.width,
+                self.height,
+                label,
+                cx,
+                top + 34.0,
+                13.0,
+                ti,
+                ts,
+                FontWeight::SemiBold,
+            );
+        }
         let close_bg = if self.hovered == Some(Hit::Close) {
             tile_hi
         } else {
@@ -779,283 +940,345 @@ impl SettingsWidget {
             }
         };
 
-        seg_row(
-            buf,
-            102.0,
-            "Theme",
-            &[
-                ("Auto", self.theme_mode == 0, Hit::Theme(0)),
-                ("Dark", self.theme_mode == 1, Hit::Theme(1)),
-                ("Light", self.theme_mode == 2, Hit::Theme(2)),
-            ],
-        );
-        seg_row(
-            buf,
-            148.0,
-            "Glass Style",
-            &[
-                ("Liquid", self.style_mode >= 1.5, Hit::Style(2)),
-                (
-                    "Frost",
-                    self.style_mode >= 0.5 && self.style_mode < 1.5,
-                    Hit::Style(1),
-                ),
-                ("Solid", self.style_mode < 0.5, Hit::Style(0)),
-            ],
-        );
-
-        seg_row(
-            buf,
-            194.0,
-            "Panel Layout",
-            &[
-                (
-                    "Unified",
-                    self.panel_layout == crate::appearance::PanelLayout::Unified,
-                    Hit::PanelLayout(0),
-                ),
-                (
-                    "Fragmented",
-                    self.panel_layout == crate::appearance::PanelLayout::Fragmented,
-                    Hit::PanelLayout(1),
-                ),
-            ],
-        );
-        seg_row(
-            buf,
-            240.0,
-            "Sub-Controls",
-            &[
-                (
-                    "Flat",
-                    self.sub_glass == crate::appearance::SubGlassMode::Flat,
-                    Hit::SubGlass(0),
-                ),
-                (
-                    "Glass",
-                    self.sub_glass == crate::appearance::SubGlassMode::Glass,
-                    Hit::SubGlass(1),
-                ),
-            ],
-        );
-
-        // Toggle pills row
-        let (beh_ink, beh_sh) = text_ink(left + 58.0, top + 286.0, 32, 9);
-        self.font.draw_text_centered_y(
-            buf,
-            self.width,
-            self.height,
-            "Behavior",
-            left + 28.0,
-            top + 286.0,
-            13.8,
-            beh_ink,
-            beh_sh,
-            FontWeight::SemiBold,
-        );
-        let tw = 348.0 / 4.0;
-        for (i, (label, on, hit)) in [
-            ("Eco", self.power_save, Hit::Eco),
-            ("Hover", self.hover_effects, Hit::Hover),
-            ("Solid BG", self.app_backdrop_solid, Hit::AppBg),
-            ("Tray", self.tray_strip, Hit::Tray),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let cx = left + 166.0 + tw * (i as f32 + 0.5);
-            let bg = if *on {
-                active_bg
-            } else if self.hovered == Some(*hit) {
-                tile_hi
-            } else {
-                tile
-            };
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                self.width,
-                self.height,
-                cx,
-                top + 286.0,
-                tw * 0.5 - 3.0,
-                16.0,
-                10.0,
-                bg,
-            );
-            let (t_ink, t_sh) = if *on {
-                (active_fg, [0, 0, 0, 0])
-            } else {
-                text_ink(cx, top + 286.0, 28, 9)
-            };
-            self.font.draw_text_centered(
+        let toggle_row = |buf: &mut [u8], y: f32, label: &str, opts: &[(&str, bool, Hit)]| {
+            let (lbl_ink, lbl_sh) = text_ink(left + 68.0, top + y, 42, 9);
+            self.font.draw_text_centered_y(
                 buf,
                 self.width,
                 self.height,
                 label,
-                cx,
-                top + 286.0,
-                12.5,
-                t_ink,
-                t_sh,
+                left + 28.0,
+                top + y,
+                13.8,
+                lbl_ink,
+                lbl_sh,
                 FontWeight::SemiBold,
             );
-        }
+            let tw = 348.0 / opts.len() as f32;
+            for (i, &(text, on, hit)) in opts.iter().enumerate() {
+                let cx = left + 166.0 + tw * (i as f32 + 0.5);
+                let bg = if on {
+                    active_bg
+                } else if self.hovered == Some(hit) {
+                    tile_hi
+                } else {
+                    tile
+                };
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    cx,
+                    top + y,
+                    tw * 0.5 - 3.0,
+                    16.5,
+                    10.0,
+                    bg,
+                );
+                let (t_ink, t_sh) = if on {
+                    (active_fg, [0, 0, 0, 0])
+                } else {
+                    text_ink(cx, top + y, (tw * 0.34) as i32, 9)
+                };
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    text,
+                    cx,
+                    top + y,
+                    12.6,
+                    t_ink,
+                    t_sh,
+                    FontWeight::SemiBold,
+                );
+            }
+        };
 
+        match self.tab {
+            SettingsTab::Look => {
+                seg_row(
+                    buf,
+                    112.0,
+                    "Theme",
+                    &[
+                        ("Auto", self.theme_mode == 0, Hit::Theme(0)),
+                        ("Dark", self.theme_mode == 1, Hit::Theme(1)),
+                        ("Light", self.theme_mode == 2, Hit::Theme(2)),
+                    ],
+                );
+                seg_row(
+                    buf,
+                    168.0,
+                    "Glass Style",
+                    &[
+                        ("Liquid", self.style_mode >= 1.5, Hit::Style(2)),
+                        (
+                            "Frost",
+                            self.style_mode >= 0.5 && self.style_mode < 1.5,
+                            Hit::Style(1),
+                        ),
+                        ("Solid", self.style_mode < 0.5, Hit::Style(0)),
+                    ],
+                );
+                seg_row(
+                    buf,
+                    224.0,
+                    "Blur",
+                    &[
+                        ("Off", self.blur_radius < 1.0, Hit::Blur(0)),
+                        (
+                            "Soft",
+                            self.blur_radius >= 1.0 && self.blur_radius < 12.0,
+                            Hit::Blur(1),
+                        ),
+                        (
+                            "Mid",
+                            self.blur_radius >= 12.0 && self.blur_radius < 22.0,
+                            Hit::Blur(2),
+                        ),
+                        ("Deep", self.blur_radius >= 22.0, Hit::Blur(3)),
+                    ],
+                );
+                seg_row(
+                    buf,
+                    280.0,
+                    "Panel Layout",
+                    &[
+                        (
+                            "Unified",
+                            self.panel_layout == crate::appearance::PanelLayout::Unified,
+                            Hit::PanelLayout(0),
+                        ),
+                        (
+                            "Fragmented",
+                            self.panel_layout == crate::appearance::PanelLayout::Fragmented,
+                            Hit::PanelLayout(1),
+                        ),
+                    ],
+                );
+                seg_row(
+                    buf,
+                    336.0,
+                    "Sub-Controls",
+                    &[
+                        (
+                            "Flat",
+                            self.sub_glass == crate::appearance::SubGlassMode::Flat,
+                            Hit::SubGlass(0),
+                        ),
+                        (
+                            "Glass",
+                            self.sub_glass == crate::appearance::SubGlassMode::Glass,
+                            Hit::SubGlass(1),
+                        ),
+                    ],
+                );
+                seg_row(
+                    buf,
+                    392.0,
+                    "Ink Mode",
+                    &[
+                        ("Pure B/W", self.pure_bw, Hit::PureBw(true)),
+                        ("Accent", !self.pure_bw, Hit::PureBw(false)),
+                    ],
+                );
+
+                // Font Scale stepper
+                let (fs_lbl_ink, fs_lbl_sh) = text_ink(left + 62.0, top + 448.0, 34, 9);
+                self.font.draw_text_centered_y(
+                    buf,
+                    self.width,
+                    self.height,
+                    "Font Scale",
+                    left + 28.0,
+                    top + 448.0,
+                    13.8,
+                    fs_lbl_ink,
+                    fs_lbl_sh,
+                    FontWeight::SemiBold,
+                );
+                let pct_str = format!("{}%", (self.font_scale * 100.0).round() as u32);
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    left + 220.0,
+                    top + 448.0,
+                    46.0,
+                    15.5,
+                    9.0,
+                    if self.hovered == Some(Hit::FontMinus) {
+                        tile_hi
+                    } else {
+                        tile
+                    },
+                );
+                let (fm_ink, fm_sh) = text_ink(left + 220.0, top + 448.0, 22, 9);
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    "-",
+                    left + 220.0,
+                    top + 448.0,
+                    16.0,
+                    fm_ink,
+                    fm_sh,
+                    FontWeight::SemiBold,
+                );
+                let (fpct_ink, fpct_sh) = text_ink(left + 340.0, top + 448.0, 26, 9);
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    &pct_str,
+                    left + 340.0,
+                    top + 448.0,
+                    14.0,
+                    fpct_ink,
+                    fpct_sh,
+                    FontWeight::SemiBold,
+                );
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    left + 460.0,
+                    top + 448.0,
+                    46.0,
+                    15.5,
+                    9.0,
+                    if self.hovered == Some(Hit::FontPlus) {
+                        tile_hi
+                    } else {
+                        tile
+                    },
+                );
+                let (fp_ink, fp_sh) = text_ink(left + 460.0, top + 448.0, 22, 9);
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    "+",
+                    left + 460.0,
+                    top + 448.0,
+                    16.0,
+                    fp_ink,
+                    fp_sh,
+                    FontWeight::SemiBold,
+                );
+            }
+            SettingsTab::Layout => {
+                seg_row(
+                    buf,
+                    112.0,
+                    "Dock Icons",
+                    &[
+                        (
+                            "Color",
+                            self.dock_icon_style == DockIconStyle::Color,
+                            Hit::DockIcon(0),
+                        ),
+                        (
+                            "Glass",
+                            self.dock_icon_style == DockIconStyle::Glass,
+                            Hit::DockIcon(1),
+                        ),
+                        (
+                            "App",
+                            self.dock_icon_style == DockIconStyle::App,
+                            Hit::DockIcon(2),
+                        ),
+                    ],
+                );
+                seg_row(
+                    buf,
+                    168.0,
+                    "Dock Mode",
+                    &[
+                        (
+                            "Floating",
+                            self.dock_mode == BottomDockMode::Floating,
+                            Hit::DockMode(0),
+                        ),
+                        (
+                            "Straight",
+                            self.dock_mode == BottomDockMode::AttachedStraight,
+                            Hit::DockMode(1),
+                        ),
+                        (
+                            "Curved",
+                            self.dock_mode == BottomDockMode::AttachedCurved,
+                            Hit::DockMode(2),
+                        ),
+                    ],
+                );
+                seg_row(
+                    buf,
+                    224.0,
+                    "Edge Hubs",
+                    &[
+                        (
+                            "Middle",
+                            self.edge_position == EdgePosition::Middle,
+                            Hit::EdgePos(0),
+                        ),
+                        (
+                            "Bottom",
+                            self.edge_position == EdgePosition::Bottom,
+                            Hit::EdgePos(1),
+                        ),
+                    ],
+                );
+                toggle_row(
+                    buf,
+                    280.0,
+                    "Behavior",
+                    &[
+                        ("Eco", self.power_save, Hit::Eco),
+                        ("Hover", self.hover_effects, Hit::Hover),
+                        ("Solid BG", self.app_backdrop_solid, Hit::AppBg),
+                        ("Tray", self.tray_strip, Hit::Tray),
+                    ],
+                );
+                toggle_row(
+                    buf,
+                    336.0,
+                    "Launcher",
+                    &[
+                        ("Details", self.launcher_details, Hit::LauncherDet),
+                        ("Descriptions", self.launcher_descriptions, Hit::LauncherDesc),
+                    ],
+                );
+                toggle_row(
+                    buf,
+                    392.0,
+                    "Island",
+                    &[
+                        ("Auto-hide", self.island_auto_hide, Hit::IslandAutoHide),
+                        ("Hover Expand", self.island_hover_expand, Hit::IslandHover),
+                    ],
+                );
+                seg_row(
+                    buf,
+                    448.0,
+                    "Hero Clock",
+                    &[
+                        ("Show", self.hero_clock_enabled, Hit::HeroClock(true)),
+                        ("Hide", !self.hero_clock_enabled, Hit::HeroClock(false)),
+                    ],
+                );
+            }
+        }
         UIFont::draw_segment(
             buf,
             self.width,
             self.height,
-            (left + 26.0, top + 316.0),
-            (left + CARD_W - 26.0, top + 316.0),
+            (left + 26.0, top + 488.0),
+            (left + CARD_W - 26.0, top + 488.0),
             1.0,
             div,
-        );
-
-        seg_row(
-            buf,
-            344.0,
-            "Dock Icons",
-            &[
-                (
-                    "Color",
-                    self.dock_icon_style == DockIconStyle::Color,
-                    Hit::DockIcon(0),
-                ),
-                (
-                    "Glass",
-                    self.dock_icon_style == DockIconStyle::Glass,
-                    Hit::DockIcon(1),
-                ),
-                (
-                    "App",
-                    self.dock_icon_style == DockIconStyle::App,
-                    Hit::DockIcon(2),
-                ),
-            ],
-        );
-        seg_row(
-            buf,
-            390.0,
-            "Dock Mode",
-            &[
-                (
-                    "Floating",
-                    self.dock_mode == BottomDockMode::Floating,
-                    Hit::DockMode(0),
-                ),
-                (
-                    "Straight",
-                    self.dock_mode == BottomDockMode::AttachedStraight,
-                    Hit::DockMode(1),
-                ),
-                (
-                    "Curved",
-                    self.dock_mode == BottomDockMode::AttachedCurved,
-                    Hit::DockMode(2),
-                ),
-            ],
-        );
-        seg_row(
-            buf,
-            436.0,
-            "Edge Hubs",
-            &[
-                (
-                    "Middle",
-                    self.edge_position == EdgePosition::Middle,
-                    Hit::EdgePos(0),
-                ),
-                (
-                    "Bottom",
-                    self.edge_position == EdgePosition::Bottom,
-                    Hit::EdgePos(1),
-                ),
-            ],
-        );
-
-        // Font Scale stepper
-        let (fs_lbl_ink, fs_lbl_sh) = text_ink(left + 62.0, top + 480.0, 34, 9);
-        self.font.draw_text_centered_y(
-            buf,
-            self.width,
-            self.height,
-            "Font Scale",
-            left + 28.0,
-            top + 480.0,
-            13.8,
-            fs_lbl_ink,
-            fs_lbl_sh,
-            FontWeight::SemiBold,
-        );
-        let pct_str = format!("{}%", (self.font_scale * 100.0).round() as u32);
-        UIFont::draw_rounded_rect_fill(
-            buf,
-            self.width,
-            self.height,
-            left + 220.0,
-            top + 480.0,
-            46.0,
-            15.0,
-            9.0,
-            if self.hovered == Some(Hit::FontMinus) {
-                tile_hi
-            } else {
-                tile
-            },
-        );
-        let (fm_ink, fm_sh) = text_ink(left + 220.0, top + 480.0, 22, 9);
-        self.font.draw_text_centered(
-            buf,
-            self.width,
-            self.height,
-            "-",
-            left + 220.0,
-            top + 480.0,
-            16.0,
-            fm_ink,
-            fm_sh,
-            FontWeight::SemiBold,
-        );
-        let (fpct_ink, fpct_sh) = text_ink(left + 340.0, top + 480.0, 26, 9);
-        self.font.draw_text_centered(
-            buf,
-            self.width,
-            self.height,
-            &pct_str,
-            left + 340.0,
-            top + 480.0,
-            13.5,
-            fpct_ink,
-            fpct_sh,
-            FontWeight::SemiBold,
-        );
-        UIFont::draw_rounded_rect_fill(
-            buf,
-            self.width,
-            self.height,
-            left + 460.0,
-            top + 480.0,
-            46.0,
-            15.0,
-            9.0,
-            if self.hovered == Some(Hit::FontPlus) {
-                tile_hi
-            } else {
-                tile
-            },
-        );
-        let (fp_ink, fp_sh) = text_ink(left + 460.0, top + 480.0, 22, 9);
-        self.font.draw_text_centered(
-            buf,
-            self.width,
-            self.height,
-            "+",
-            left + 460.0,
-            top + 480.0,
-            16.0,
-            fp_ink,
-            fp_sh,
-            FontWeight::SemiBold,
         );
 
         // Footer quick actions (5 crisp 1-click pills — no CLI needed)
@@ -1161,13 +1384,13 @@ impl SettingsWidget {
                             CARD_H / self.height as f32,
                         )
                         .curvature(20.0)
-                        .bevel(14.0)
-                        .refraction(16.0)
-                        .dispersion(0.10)
+                        .bevel(20.0)
+                        .refraction(22.0)
+                        .dispersion(0.15)
                         .blur(menu_blur)
-                        .specular(1.20)
-                        .fresnel(0.65)
-                        .rim_boost(1.10)
+                        .specular(1.50)
+                        .fresnel(0.80)
+                        .rim_boost(1.35)
                         .style_mode(self.style_mode)
                         .tint(0.0, 0.0, fade, is_light_f32)
                         .element_type(27.0)
@@ -1248,32 +1471,36 @@ impl SettingsWidget {
                         9.0,
                         self.hovered == Some(Hit::Close),
                     );
-                    for ry in [102.0f32, 148.0, 194.0, 240.0, 344.0, 390.0, 436.0] {
-                        push_t(&mut surfaces, 166.0, ry - 16.5, 348.0, 33.0, 10.0, false);
+                    for ry in [112.0f32, 168.0, 224.0, 280.0, 336.0, 392.0, 448.0] {
+                        if self.tab == SettingsTab::Layout && ry == 280.0 {
+                            let tw = 348.0 / 4.0;
+                            for i in 0..4 {
+                                let x = 166.0 + tw * i as f32 + 3.0;
+                                push_t(&mut surfaces, x, ry - 16.5, tw - 6.0, 33.0, 10.0, false);
+                            }
+                        } else if self.tab == SettingsTab::Look && ry == 448.0 {
+                            push_t(
+                                &mut surfaces,
+                                174.0,
+                                ry - 15.5,
+                                92.0,
+                                31.0,
+                                9.0,
+                                self.hovered == Some(Hit::FontMinus),
+                            );
+                            push_t(
+                                &mut surfaces,
+                                414.0,
+                                ry - 15.5,
+                                92.0,
+                                31.0,
+                                9.0,
+                                self.hovered == Some(Hit::FontPlus),
+                            );
+                        } else {
+                            push_t(&mut surfaces, 166.0, ry - 16.5, 348.0, 33.0, 10.0, false);
+                        }
                     }
-                    let tw = 348.0 / 4.0;
-                    for i in 0..4 {
-                        let x = 166.0 + tw * i as f32 + 3.0;
-                        push_t(&mut surfaces, x, 270.0, tw - 6.0, 32.0, 10.0, false);
-                    }
-                    push_t(
-                        &mut surfaces,
-                        174.0,
-                        465.0,
-                        92.0,
-                        30.0,
-                        9.0,
-                        self.hovered == Some(Hit::FontMinus),
-                    );
-                    push_t(
-                        &mut surfaces,
-                        414.0,
-                        465.0,
-                        92.0,
-                        30.0,
-                        9.0,
-                        self.hovered == Some(Hit::FontPlus),
-                    );
                 }
                 // Footer 5 quick action pills (float in Fragmented, nested in SubGlass)
                 let fw = 488.0 / 5.0;
