@@ -22,6 +22,7 @@ fi
 DRY_RUN=false
 CHECK_ONLY=false
 INSTALL_SYSTEMD=true
+SYSTEMD_EXPLICIT=false
 INSTALL_AUTOSTART=false
 DO_UNINSTALL=false
 INSTALL_DEPS=false
@@ -38,7 +39,7 @@ Options:
   --dry-run      Simulate installation, display planned actions without modifying system
   --systemd      Install/enable systemd user service (default)
   --no-systemd   Do not install/enable systemd user service
-  --autostart    Install XDG autostart desktop entry (atlantis.desktop)
+  --autostart    Use XDG autostart instead of systemd (atlantis.desktop)
   --uninstall    Remove installed binaries, systemd service, and autostart entries
   -h, --help     Show this help message and exit
 
@@ -60,9 +61,11 @@ for arg in "$@"; do
             ;;
         --systemd)
             INSTALL_SYSTEMD=true
+            SYSTEMD_EXPLICIT=true
             ;;
         --no-systemd)
             INSTALL_SYSTEMD=false
+            SYSTEMD_EXPLICIT=false
             ;;
         --autostart)
             INSTALL_AUTOSTART=true
@@ -113,6 +116,16 @@ if [ "$DO_UNINSTALL" = true ]; then
     exit 0
 fi
 
+# A desktop entry and a user service are alternative startup mechanisms.
+# Do not accidentally run two compositor shell instances on the same login.
+if [ "$INSTALL_AUTOSTART" = true ]; then
+    if [ "$INSTALL_SYSTEMD" = true ] && [ "$SYSTEMD_EXPLICIT" = true ]; then
+        echo "ERROR: --systemd and --autostart cannot be combined; choose one startup method." >&2
+        exit 1
+    fi
+    INSTALL_SYSTEMD=false
+fi
+
 # Detect package manager and install dependencies if requested
 install_dependencies() {
     echo "==> Detecting system package manager for dependencies..."
@@ -152,6 +165,20 @@ if [ "$INSTALL_SYSTEMD" = true ] && [ "$DRY_RUN" = false ] && [ "$CHECK_ONLY" = 
     fi
 fi
 
+
+# Desktop-entry Exec commands have their own quoting and percent field codes.
+# Reject unsupported characters before build/installation rather than generate
+# an entry that cannot start Atlantis.
+if [ "$INSTALL_AUTOSTART" = true ] && [ "$DRY_RUN" = false ] && [ "$CHECK_ONLY" = false ]; then
+    case "$BIN_DIR" in
+        /*) ;;
+        *) echo "ERROR: PREFIX must be absolute for autostart installation." >&2; exit 1 ;;
+    esac
+    if [[ "$BIN_DIR" =~ [[:cntrl:]] || "$BIN_DIR" == *'"'* || "$BIN_DIR" == *"'"* || "$BIN_DIR" == *'\'* || "$BIN_DIR" == *'$'* || "$BIN_DIR" == *'`'* ]]; then
+        echo "ERROR: PREFIX contains unsupported autostart executable path characters." >&2
+        exit 1
+    fi
+fi
 
 if [ "$INSTALL_DEPS" = true ]; then
     if [ "$DRY_RUN" = true ] || [ "$CHECK_ONLY" = true ]; then
@@ -298,12 +325,16 @@ fi
 # Optional XDG autostart entry
 if [ "$INSTALL_AUTOSTART" = true ]; then
     mkdir -p "$AUTOSTART_DIR"
+    # GLib resolves the first Exec token before expanding field codes.
+    # Use env as a known executable; the quoted path is a literal argument.
+    autostart_exec="$BIN_DIR/atlantis"
+    autostart_exec=${autostart_exec//%/%%}
     cat << EOF > "$AUTOSTART_DIR/atlantis.desktop"
 [Desktop Entry]
 Type=Application
 Name=Atlantis
 Comment=Physical optical lensing desktop environment for Wayland
-Exec=$BIN_DIR/atlantis
+Exec=env -- "$autostart_exec"
 Terminal=false
 Categories=Utility;System;
 EOF

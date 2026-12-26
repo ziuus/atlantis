@@ -96,7 +96,7 @@ systemctl --user import-environment HYPRLAND_INSTANCE_SIGNATURE
 systemctl --user enable --now atlantis.service
 ```
 
-Use `./install.sh --no-systemd` if your desktop starts Atlantis through its own compositor configuration. No universal compositor or GPU compatibility is implied by successful unit generation.
+Use `./install.sh --autostart` to choose an XDG autostart entry **instead of** the systemd service (the flags cannot be explicitly combined). Custom absolute prefixes with spaces and literal percent characters are quoted for the desktop launcher; prefixes with quotes, backslashes, dollar/backtick or control characters are rejected for autostart. If switching an existing installation from systemd to autostart, disable the old user service first; the installer does not silently stop existing services. Use `./install.sh --no-systemd` if your desktop starts Atlantis through its own compositor configuration. No universal compositor or GPU compatibility is implied by successful unit generation.
 
 ---
 
