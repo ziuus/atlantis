@@ -496,6 +496,8 @@ impl RightControlState {
         style_mode: f32,
         theme_mode: u32,
         power_save: bool,
+        use_glass_tiles: bool,
+        fragmented: bool,
     ) {
         let x0 = 18.0 + offset_x;
         let full_w = 324.0f32;
@@ -509,8 +511,14 @@ impl RightControlState {
         } else {
             [218, 226, 240, 195]
         };
-        let col_shadow = [0, 0, 0, 0];
-        let tile_bg = if is_light {
+        let col_shadow = if fragmented {
+            crate::dock::DockWidget::optical_shadow(is_light, style_mode >= 1.5, 0.85)
+        } else {
+            [0, 0, 0, 0]
+        };
+        let tile_bg = if use_glass_tiles {
+            [0, 0, 0, 0]
+        } else if is_light {
             [0, 0, 0, 14]
         } else {
             [255, 255, 255, 20]
@@ -1241,6 +1249,8 @@ pub struct ControlCenterWidget {
     pub hover_effects: bool,
     pub app_backdrop_solid: bool,
     pub pure_bw: bool,
+    pub panel_layout: crate::appearance::PanelLayout,
+    pub sub_glass: crate::appearance::SubGlassMode,
     font: QuicksandFont,
 }
 
@@ -1327,6 +1337,8 @@ impl ControlCenterWidget {
             hover_effects: true,
             app_backdrop_solid: true,
             pure_bw: true,
+            panel_layout: crate::appearance::PanelLayout::Unified,
+            sub_glass: crate::appearance::SubGlassMode::Flat,
             font: QuicksandFont::new(),
         }
     }
@@ -1701,6 +1713,8 @@ impl ControlCenterWidget {
         self.power_save.hash(&mut h);
         self.accent_color.hash(&mut h);
         self.pure_bw.hash(&mut h);
+        self.panel_layout.hash(&mut h);
+        self.sub_glass.hash(&mut h);
         h.finish()
     }
 
@@ -1744,6 +1758,9 @@ impl ControlCenterWidget {
                 } else {
                     self.content_buffer.fill(0);
                 }
+                let use_glass_tiles = self.panel_layout
+                    == crate::appearance::PanelLayout::Fragmented
+                    || self.sub_glass == crate::appearance::SubGlassMode::Glass;
                 self.controls.render(
                     &mut self.content_buffer,
                     &self.font,
@@ -1755,6 +1772,8 @@ impl ControlCenterWidget {
                     self.style_mode,
                     self.theme_mode,
                     self.power_save,
+                    use_glass_tiles,
+                    self.panel_layout == crate::appearance::PanelLayout::Fragmented,
                 );
                 let alpha = ((t - 0.1) / 0.9).clamp(0.0, 1.0);
                 let slide_y = ((1.0 - t) * -16.0) as i32;
@@ -1882,6 +1901,7 @@ impl ControlCenterWidget {
 
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
         let eff_style = self.effective_style_mode();
+        let card_left_exp = self.card_left_expanded();
         if let Some(renderer) = &mut self.renderer {
             if needs_upload {
                 renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
@@ -1900,30 +1920,149 @@ impl ControlCenterWidget {
                 radius: cap + (Tokens::RADIUS_OUTER.min(cap) - cap) * smooth_t,
             };
             let motion_speed = (self.size_spring.velocity.abs() / 4.5).clamp(0.0, 1.0);
-            let surface = GlassSurface::new()
-                .material(Material::LiquidGlass)
-                .shape(shape)
-                .bounds(
-                    card_left / self.width as f32,
-                    card_top / self.height as f32,
-                    self.current_w / self.width as f32,
-                    self.current_h / self.height as f32,
-                )
-                .curvature(18.0)
-                .bevel(12.0 + motion_speed * 6.0)
-                .refraction(13.0 + motion_speed * 12.0)
-                .dispersion(0.08 + motion_speed * 0.08)
-                .blur(self.blur_radius)
-                .tint(0.0, 0.0, 1.0, is_light_f32)
-                .roughness(-1.0)
-                .specular(1.15 + motion_speed * 0.75)
-                .fresnel(0.60 + motion_speed * 0.25)
-                .rim_boost(1.0 + motion_speed * 0.5)
-                .style_mode(eff_style)
-                .element_type(28.0)
-                .deformation(0.0)
-                .pointer_pos(px, py);
-            let _ = renderer.render(&[surface]);
+            let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
+            let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
+            let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(16);
+
+            if !is_frag || t <= 0.12 {
+                let outer_alpha = if is_frag {
+                    ((0.12 - t) / 0.12).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                surfaces.push(
+                    GlassSurface::new()
+                        .material(Material::LiquidGlass)
+                        .shape(shape)
+                        .bounds(
+                            card_left / self.width as f32,
+                            card_top / self.height as f32,
+                            self.current_w / self.width as f32,
+                            self.current_h / self.height as f32,
+                        )
+                        .curvature(18.0)
+                        .bevel(12.0 + motion_speed * 6.0)
+                        .refraction(13.0 + motion_speed * 12.0)
+                        .dispersion(0.08 + motion_speed * 0.08)
+                        .blur(self.blur_radius)
+                        .tint(0.0, 0.0, outer_alpha, is_light_f32)
+                        .roughness(-1.0)
+                        .specular(1.15 + motion_speed * 0.75)
+                        .fresnel(0.60 + motion_speed * 0.25)
+                        .rim_boost(1.0 + motion_speed * 0.5)
+                        .style_mode(eff_style)
+                        .element_type(28.0)
+                        .deformation(0.0)
+                        .pointer_pos(px, py),
+                );
+            }
+
+            if (is_frag || is_sub_glass) && t > 0.12 {
+                let tile_a = ((t - 0.12) / 0.88).clamp(0.0, 1.0);
+                let slide_y = ((1.0 - t) * -16.0) as i32 as f32;
+                let left = card_left_exp;
+                let top = card_top + slide_y;
+                let gp = crate::appearance::GlassParams {
+                    surf_w: self.width as f32,
+                    surf_h: self.height as f32,
+                    blur_radius: self.blur_radius,
+                    style_mode: eff_style,
+                    is_light: is_light_f32,
+                    alpha: tile_a,
+                    pointer: (px, py),
+                    element_type: 27.0,
+                };
+                let push_tile = |v: &mut Vec<GlassSurface>,
+                                 x: f32,
+                                 y: f32,
+                                 w: f32,
+                                 h: f32,
+                                 r: f32,
+                                 hi: bool| {
+                    if is_frag {
+                        v.push(crate::appearance::floating_tile(
+                            left + x,
+                            top + y,
+                            w,
+                            h,
+                            r,
+                            gp,
+                            hi,
+                        ));
+                    } else {
+                        v.push(crate::appearance::nested_tile(
+                            left + x,
+                            top + y,
+                            w,
+                            h,
+                            r,
+                            gp,
+                            hi,
+                        ));
+                    }
+                };
+                let x0 = 18.0f32;
+                let full_w = 324.0f32;
+                if self.controls.view != CcView::Main {
+                    // Header back bar & Scan pill
+                    push_tile(&mut surfaces, x0, 10.0, 238.0, 32.0, 14.0, false);
+                    push_tile(
+                        &mut surfaces,
+                        x0 + full_w - 70.0,
+                        13.0,
+                        68.0,
+                        26.0,
+                        10.0,
+                        false,
+                    );
+                    let count = match self.controls.view {
+                        CcView::Wifi => self.controls.wifi_nets.len().min(5),
+                        CcView::Bluetooth => self.controls.bt_devices.len().min(5),
+                        CcView::Main => 0,
+                    };
+                    if count == 0 {
+                        push_tile(&mut surfaces, x0, 140.0, full_w, 80.0, 18.0, false);
+                    } else {
+                        for i in 0..count {
+                            let ry = 58.0 + i as f32 * 60.0;
+                            push_tile(&mut surfaces, x0, ry, full_w, 52.0, 14.0, false);
+                        }
+                    }
+                } else {
+                    // Row 1: Wi-Fi & Bluetooth capsules (cy=74, h=62)
+                    push_tile(&mut surfaces, x0, 43.0, 156.0, 62.0, 22.0, false);
+                    push_tile(&mut surfaces, x0 + 168.0, 43.0, 156.0, 62.0, 22.0, false);
+                    // Row 2: 4 quick toggles (cy=144, h=50)
+                    let slot_w = (full_w - 30.0) / 4.0;
+                    for i in 0..4 {
+                        let tx = x0 + i as f32 * (slot_w + 10.0);
+                        push_tile(&mut surfaces, tx, 119.0, slot_w, 50.0, 18.0, false);
+                    }
+                    // Rows 3 & 4: Sound & Display slider capsules
+                    push_tile(&mut surfaces, x0, 186.0, full_w, 46.0, 18.0, false);
+                    push_tile(&mut surfaces, x0, 242.0, full_w, 46.0, 18.0, false);
+                    // Row 5: Appearance pill + Power button
+                    let app_w = full_w - 58.0;
+                    push_tile(&mut surfaces, x0, 299.0, app_w, 38.0, 16.0, false);
+                    push_tile(
+                        &mut surfaces,
+                        x0 + full_w - 45.0,
+                        299.0,
+                        44.0,
+                        38.0,
+                        19.0,
+                        false,
+                    );
+                    // Row 6: Record / Shot / Clip
+                    let seg_w = (full_w - 16.0) / 3.0;
+                    for i in 0..3 {
+                        let tx = x0 + i as f32 * (seg_w + 8.0);
+                        push_tile(&mut surfaces, tx, 352.0, seg_w, 36.0, 14.0, false);
+                    }
+                }
+            }
+
+            let _ = renderer.render(&surfaces);
             true
         } else {
             false

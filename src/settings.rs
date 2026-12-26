@@ -28,15 +28,17 @@ use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
 pub const SET_W: u32 = 588;
-pub const SET_H: u32 = 500;
+pub const SET_H: u32 = 592;
 const CARD_W: f32 = 540.0;
-const CARD_H: f32 = 452.0;
+const CARD_H: f32 = 544.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SettingsAction {
     None,
     SetTheme(u32),
     SetStyle(u8),
+    SetPanelLayout(crate::appearance::PanelLayout),
+    SetSubGlass(crate::appearance::SubGlassMode),
     SetDockIcons(DockIconStyle),
     SetDockMode(BottomDockMode),
     SetEdgePosition(EdgePosition),
@@ -55,6 +57,8 @@ enum Hit {
     Close,
     Theme(u32),
     Style(u8),
+    PanelLayout(u8),
+    SubGlass(u8),
     DockIcon(u8),
     DockMode(u8),
     EdgePos(u8),
@@ -122,6 +126,8 @@ pub struct SettingsWidget {
     pub dock_mode: BottomDockMode,
     pub edge_position: EdgePosition,
     pub font_scale: f32,
+    pub panel_layout: crate::appearance::PanelLayout,
+    pub sub_glass: crate::appearance::SubGlassMode,
 
     pub wallpaper_crop: Option<Vec<u8>>,
     pub is_wallpaper_light: bool,
@@ -203,6 +209,8 @@ impl SettingsWidget {
             dock_mode: BottomDockMode::Floating,
             edge_position: EdgePosition::Middle,
             font_scale: 1.08,
+            panel_layout: crate::appearance::PanelLayout::Unified,
+            sub_glass: crate::appearance::SubGlassMode::Flat,
             wallpaper_crop: None,
             is_wallpaper_light: false,
             overlay_buffer: Vec::new(),
@@ -356,22 +364,28 @@ impl SettingsWidget {
                 return Some(Hit::Style(s));
             }
             if (176.0..=212.0).contains(&ly) {
+                return Some(Hit::PanelLayout(seg2()));
+            }
+            if (222.0..=258.0).contains(&ly) {
+                return Some(Hit::SubGlass(seg2()));
+            }
+            if (268.0..=304.0).contains(&ly) {
                 return Some(match seg3() {
                     0 => Hit::Eco,
                     1 => Hit::Hover,
                     _ => Hit::AppBg,
                 });
             }
-            if (234.0..=270.0).contains(&ly) {
+            if (326.0..=362.0).contains(&ly) {
                 return Some(Hit::DockIcon(seg3()));
             }
-            if (280.0..=316.0).contains(&ly) {
+            if (372.0..=408.0).contains(&ly) {
                 return Some(Hit::DockMode(seg3()));
             }
-            if (326.0..=362.0).contains(&ly) {
+            if (418.0..=454.0).contains(&ly) {
                 return Some(Hit::EdgePos(seg2()));
             }
-            if (372.0..=406.0).contains(&ly) {
+            if (464.0..=498.0).contains(&ly) {
                 if lx < 276.0 {
                     return Some(Hit::FontMinus);
                 }
@@ -380,8 +394,8 @@ impl SettingsWidget {
                 }
             }
         }
-        // Footer buttons (4 pills: y = 408..444 -> actually 416..444? Let's place y = 408..442)
-        if (406.0..=444.0).contains(&ly) && (26.0..=514.0).contains(&lx) {
+        // Footer buttons (4 pills)
+        if (498.0..=536.0).contains(&ly) && (26.0..=514.0).contains(&lx) {
             let idx = ((lx - 26.0) / (488.0 / 4.0)).floor().clamp(0.0, 3.0) as u8;
             return Some(match idx {
                 0 => Hit::Wallpaper,
@@ -426,6 +440,22 @@ impl SettingsWidget {
                     Hit::Close => self.close(),
                     Hit::Theme(t) => self.pending_action = SettingsAction::SetTheme(t),
                     Hit::Style(s) => self.pending_action = SettingsAction::SetStyle(s),
+                    Hit::PanelLayout(i) => {
+                        let pl = if i == 0 {
+                            crate::appearance::PanelLayout::Unified
+                        } else {
+                            crate::appearance::PanelLayout::Fragmented
+                        };
+                        self.pending_action = SettingsAction::SetPanelLayout(pl);
+                    }
+                    Hit::SubGlass(i) => {
+                        let sg = if i == 0 {
+                            crate::appearance::SubGlassMode::Flat
+                        } else {
+                            crate::appearance::SubGlassMode::Glass
+                        };
+                        self.pending_action = SettingsAction::SetSubGlass(sg);
+                    }
                     Hit::DockIcon(i) => {
                         let st = match i {
                             0 => DockIconStyle::Color,
@@ -517,6 +547,8 @@ impl SettingsWidget {
         (self.dock_icon_style as u8).hash(&mut h);
         (self.dock_mode as u8).hash(&mut h);
         (self.edge_position as u8).hash(&mut h);
+        self.panel_layout.hash(&mut h);
+        self.sub_glass.hash(&mut h);
         self.power_save.hash(&mut h);
         self.hover_effects.hash(&mut h);
         self.app_backdrop_solid.hash(&mut h);
@@ -548,7 +580,11 @@ impl SettingsWidget {
         } else {
             [216, 224, 240, 185]
         };
-        let tile = if is_light {
+        let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
+            || self.sub_glass == crate::appearance::SubGlassMode::Glass;
+        let tile = if use_glass_tiles {
+            [0, 0, 0, 0]
+        } else if is_light {
             [0, 0, 0, 15]
         } else {
             [255, 255, 255, 18]
@@ -735,6 +771,41 @@ impl SettingsWidget {
             ],
         );
 
+        seg_row(
+            buf,
+            194.0,
+            "Panel Layout",
+            &[
+                (
+                    "Unified",
+                    self.panel_layout == crate::appearance::PanelLayout::Unified,
+                    Hit::PanelLayout(0),
+                ),
+                (
+                    "Fragmented",
+                    self.panel_layout == crate::appearance::PanelLayout::Fragmented,
+                    Hit::PanelLayout(1),
+                ),
+            ],
+        );
+        seg_row(
+            buf,
+            240.0,
+            "Sub-Controls",
+            &[
+                (
+                    "Flat",
+                    self.sub_glass == crate::appearance::SubGlassMode::Flat,
+                    Hit::SubGlass(0),
+                ),
+                (
+                    "Glass",
+                    self.sub_glass == crate::appearance::SubGlassMode::Glass,
+                    Hit::SubGlass(1),
+                ),
+            ],
+        );
+
         // Toggle pills row
         self.font.draw_text_centered_y(
             buf,
@@ -742,7 +813,7 @@ impl SettingsWidget {
             self.height,
             "Behavior",
             left + 28.0,
-            top + 194.0,
+            top + 286.0,
             13.0,
             sub,
             [0, 0, 0, 0],
@@ -770,7 +841,7 @@ impl SettingsWidget {
                 self.width,
                 self.height,
                 cx,
-                top + 194.0,
+                top + 286.0,
                 tw * 0.5 - 4.0,
                 16.0,
                 10.0,
@@ -782,7 +853,7 @@ impl SettingsWidget {
                 self.height,
                 label,
                 cx,
-                top + 194.0,
+                top + 286.0,
                 12.0,
                 if *on { accent_ink } else { ink },
                 [0, 0, 0, 0],
@@ -794,15 +865,15 @@ impl SettingsWidget {
             buf,
             self.width,
             self.height,
-            (left + 26.0, top + 224.0),
-            (left + CARD_W - 26.0, top + 224.0),
+            (left + 26.0, top + 316.0),
+            (left + CARD_W - 26.0, top + 316.0),
             1.0,
             div,
         );
 
         seg_row(
             buf,
-            252.0,
+            344.0,
             "Dock Icons",
             &[
                 (
@@ -824,7 +895,7 @@ impl SettingsWidget {
         );
         seg_row(
             buf,
-            298.0,
+            390.0,
             "Dock Mode",
             &[
                 (
@@ -846,7 +917,7 @@ impl SettingsWidget {
         );
         seg_row(
             buf,
-            344.0,
+            436.0,
             "Edge Hubs",
             &[
                 (
@@ -869,7 +940,7 @@ impl SettingsWidget {
             self.height,
             "Font Scale",
             left + 28.0,
-            top + 388.0,
+            top + 480.0,
             13.0,
             sub,
             [0, 0, 0, 0],
@@ -881,7 +952,7 @@ impl SettingsWidget {
             self.width,
             self.height,
             left + 220.0,
-            top + 388.0,
+            top + 480.0,
             46.0,
             15.0,
             9.0,
@@ -897,7 +968,7 @@ impl SettingsWidget {
             self.height,
             "-",
             left + 220.0,
-            top + 388.0,
+            top + 480.0,
             16.0,
             ink,
             [0, 0, 0, 0],
@@ -909,7 +980,7 @@ impl SettingsWidget {
             self.height,
             &pct_str,
             left + 340.0,
-            top + 388.0,
+            top + 480.0,
             13.5,
             ink,
             [0, 0, 0, 0],
@@ -920,7 +991,7 @@ impl SettingsWidget {
             self.width,
             self.height,
             left + 460.0,
-            top + 388.0,
+            top + 480.0,
             46.0,
             15.0,
             9.0,
@@ -936,7 +1007,7 @@ impl SettingsWidget {
             self.height,
             "+",
             left + 460.0,
-            top + 388.0,
+            top + 480.0,
             16.0,
             ink,
             [0, 0, 0, 0],
@@ -960,7 +1031,7 @@ impl SettingsWidget {
                 self.width,
                 self.height,
                 cx,
-                top + 426.0,
+                top + 518.0,
                 fw * 0.5 - 5.0,
                 15.0,
                 9.0,
@@ -976,7 +1047,7 @@ impl SettingsWidget {
                 self.height,
                 label,
                 cx,
-                top + 426.0,
+                top + 518.0,
                 12.0,
                 ink,
                 [0, 0, 0, 0],
@@ -1013,41 +1084,157 @@ impl SettingsWidget {
                 self.overlay_dirty = false;
                 self.last_overlay_key = key;
             }
-            let card = GlassSurface::new()
-                .material(Material::LiquidGlass)
-                .shape(Shape::RoundedRectangle {
-                    radius: Tokens::RADIUS_OUTER,
-                })
-                .bounds(
-                    left / self.width as f32,
-                    top / self.height as f32,
-                    CARD_W / self.width as f32,
-                    CARD_H / self.height as f32,
-                )
-                .curvature(20.0)
-                .bevel(14.0)
-                .refraction(16.0)
-                .dispersion(0.10)
-                .blur(self.blur_radius)
-                .specular(1.20)
-                .fresnel(0.65)
-                .rim_boost(1.10)
-                .style_mode(self.style_mode)
-                .tint(0.0, 0.0, fade, is_light_f32)
-                .element_type(27.0)
-                .pointer_pos(
-                    if self.hover_effects && self.is_hovered {
-                        self.cursor_pos[0]
-                    } else {
-                        -10.0
-                    },
-                    if self.hover_effects && self.is_hovered {
-                        self.cursor_pos[1]
-                    } else {
-                        -10.0
-                    },
+            let ptr = (
+                if self.hover_effects && self.is_hovered {
+                    self.cursor_pos[0]
+                } else {
+                    -10.0
+                },
+                if self.hover_effects && self.is_hovered {
+                    self.cursor_pos[1]
+                } else {
+                    -10.0
+                },
+            );
+            let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
+            let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
+            let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(20);
+            if !is_frag {
+                surfaces.push(
+                    GlassSurface::new()
+                        .material(Material::LiquidGlass)
+                        .shape(Shape::RoundedRectangle {
+                            radius: Tokens::RADIUS_OUTER,
+                        })
+                        .bounds(
+                            left / self.width as f32,
+                            top / self.height as f32,
+                            CARD_W / self.width as f32,
+                            CARD_H / self.height as f32,
+                        )
+                        .curvature(20.0)
+                        .bevel(14.0)
+                        .refraction(16.0)
+                        .dispersion(0.10)
+                        .blur(self.blur_radius)
+                        .specular(1.20)
+                        .fresnel(0.65)
+                        .rim_boost(1.10)
+                        .style_mode(self.style_mode)
+                        .tint(0.0, 0.0, fade, is_light_f32)
+                        .element_type(27.0)
+                        .pointer_pos(ptr.0, ptr.1),
                 );
-            let _ = r.render(&[card]);
+            }
+            if is_frag || is_sub_glass {
+                let gp = crate::appearance::GlassParams {
+                    surf_w: self.width as f32,
+                    surf_h: self.height as f32,
+                    blur_radius: self.blur_radius,
+                    style_mode: self.style_mode,
+                    is_light: is_light_f32,
+                    alpha: fade,
+                    pointer: ptr,
+                    element_type: 27.0,
+                };
+                let push_t = |v: &mut Vec<GlassSurface>,
+                              x: f32,
+                              y: f32,
+                              w: f32,
+                              h: f32,
+                              r: f32,
+                              hi: bool| {
+                    if is_frag {
+                        v.push(crate::appearance::floating_tile(
+                            left + x,
+                            top + y,
+                            w,
+                            h,
+                            r,
+                            gp,
+                            hi,
+                        ));
+                    } else {
+                        v.push(crate::appearance::nested_tile(
+                            left + x,
+                            top + y,
+                            w,
+                            h,
+                            r,
+                            gp,
+                            hi,
+                        ));
+                    }
+                };
+                if is_frag {
+                    // Header bar + close pill
+                    push_t(&mut surfaces, 16.0, 14.0, CARD_W - 76.0, 48.0, 16.0, false);
+                    push_t(
+                        &mut surfaces,
+                        CARD_W - 50.0,
+                        22.0,
+                        28.0,
+                        28.0,
+                        9.0,
+                        self.hovered == Some(Hit::Close),
+                    );
+                    // Group 1: Appearance & Controls
+                    push_t(&mut surfaces, 14.0, 78.0, CARD_W - 28.0, 232.0, 20.0, false);
+                    // Group 2: Dock & Layout
+                    push_t(
+                        &mut surfaces,
+                        14.0,
+                        322.0,
+                        CARD_W - 28.0,
+                        174.0,
+                        20.0,
+                        false,
+                    );
+                } else {
+                    push_t(
+                        &mut surfaces,
+                        CARD_W - 50.0,
+                        22.0,
+                        28.0,
+                        28.0,
+                        9.0,
+                        self.hovered == Some(Hit::Close),
+                    );
+                    for ry in [102.0f32, 148.0, 194.0, 240.0, 344.0, 390.0, 436.0] {
+                        push_t(&mut surfaces, 166.0, ry - 16.5, 348.0, 33.0, 10.0, false);
+                    }
+                    let tw = 348.0 / 3.0;
+                    for i in 0..3 {
+                        let x = 166.0 + tw * i as f32 + 4.0;
+                        push_t(&mut surfaces, x, 270.0, tw - 8.0, 32.0, 10.0, false);
+                    }
+                    push_t(
+                        &mut surfaces,
+                        174.0,
+                        465.0,
+                        92.0,
+                        30.0,
+                        9.0,
+                        self.hovered == Some(Hit::FontMinus),
+                    );
+                    push_t(
+                        &mut surfaces,
+                        414.0,
+                        465.0,
+                        92.0,
+                        30.0,
+                        9.0,
+                        self.hovered == Some(Hit::FontPlus),
+                    );
+                }
+                // Footer 4 quick action pills (float in Fragmented, nested in SubGlass)
+                let fw = 488.0 / 4.0;
+                for i in 0..4 {
+                    let x = 26.0 + fw * i as f32 + 5.0;
+                    push_t(&mut surfaces, x, 503.0, fw - 10.0, 30.0, 10.0, false);
+                }
+            }
+            let _ = r.render(&surfaces);
         }
         !self.open_spring.is_at_rest()
     }

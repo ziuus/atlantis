@@ -143,6 +143,8 @@ pub struct TodoWidget {
     pub pure_bw: bool,
     pub blur_radius: f32,
     pub anim_speed: f32,
+    pub panel_layout: crate::appearance::PanelLayout,
+    pub sub_glass: crate::appearance::SubGlassMode,
 
     // Liquid Edge Emergence
     pub is_docked: bool,
@@ -308,6 +310,8 @@ impl TodoWidget {
             filter_spring: Spring::with_params(0.0, spring_params),
             style_mode: 2.0,
             theme_mode: 0,
+            panel_layout: crate::appearance::PanelLayout::Unified,
+            sub_glass: crate::appearance::SubGlassMode::Flat,
             accent_color: [18, 108, 224],
             pure_bw: true,
             blur_radius: 6.0,
@@ -1580,22 +1584,26 @@ impl TodoWidget {
         };
         let tab_t = self.tab_spring.value.clamp(0.0, 1.0);
 
+        let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
+            || self.sub_glass == crate::appearance::SubGlassMode::Glass;
         // Segmented Track (2 tabs: Tasks & Agenda, cx = 154.0, half_w = 122.0)
-        UIFont::draw_rounded_rect_fill(
-            buf,
-            content_w,
-            content_h,
-            154.0,
-            32.5,
-            122.0,
-            16.0,
-            10.0,
-            if is_light {
-                [0, 0, 0, 14]
-            } else {
-                [255, 255, 255, 7]
-            },
-        );
+        if !use_glass_tiles {
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                content_w,
+                content_h,
+                154.0,
+                32.5,
+                122.0,
+                16.0,
+                10.0,
+                if is_light {
+                    [0, 0, 0, 14]
+                } else {
+                    [255, 255, 255, 7]
+                },
+            );
+        }
 
         // Sliding Active Tab Pill (2 segments: Tasks 94, Agenda 214)
         let tab_pill_cx = 94.0 + tab_t * 120.0;
@@ -1701,21 +1709,23 @@ impl TodoWidget {
             let filt_cx = 84.0 + filter_t * 72.0;
 
             // Subtle filter track
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                content_w,
-                content_h,
-                156.0 + tasks_offset_x,
-                79.5,
-                108.0,
-                13.0,
-                8.0,
-                if is_light {
-                    [0, 0, 0, 14]
-                } else {
-                    [255, 255, 255, 7]
-                },
-            );
+            if !use_glass_tiles {
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    content_w,
+                    content_h,
+                    156.0 + tasks_offset_x,
+                    79.5,
+                    108.0,
+                    13.0,
+                    8.0,
+                    if is_light {
+                        [0, 0, 0, 14]
+                    } else {
+                        [255, 255, 255, 7]
+                    },
+                );
+            }
 
             // Sliding active filter pill (Liquid Glass Lens)
             let filter_pill_fill = if is_light {
@@ -2511,6 +2521,8 @@ impl TodoWidget {
         self.pure_bw.hash(&mut h);
         self.accent_color.hash(&mut h);
         (self.dock_mode as u32).hash(&mut h);
+        self.panel_layout.hash(&mut h);
+        self.sub_glass.hash(&mut h);
         let mut hover_zone = -1i32;
         if t > 0.05 && self.is_hovered {
             let cur_lx = self.cursor_pos[0] * (self.width as f32);
@@ -2716,6 +2728,9 @@ impl TodoWidget {
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
 
         let eff_style = self.effective_style_mode();
+        let visible_tasks = self.filtered_indices().len().min(6);
+        let tasks_add_y = self.get_tasks_add_bar_cy();
+        let agenda_add_y = self.get_agenda_add_bar_cy();
         if let Some(renderer) = &mut self.renderer {
             if needs_overlay_upload {
                 renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
@@ -2750,7 +2765,16 @@ impl TodoWidget {
                 .refraction(12.0 + motion_speed * 14.0)
                 .dispersion(0.08 + motion_speed * 0.10)
                 .blur(self.blur_radius)
-                .tint(0.0, progress_packed, 1.0, is_light_f32)
+                .tint(
+                    0.0,
+                    progress_packed,
+                    if self.panel_layout == crate::appearance::PanelLayout::Fragmented && t > 0.14 {
+                        0.0
+                    } else {
+                        1.0
+                    },
+                    is_light_f32,
+                )
                 .roughness(-1.0)
                 .specular(1.10 + motion_speed * 0.85)
                 .fresnel(0.55 + motion_speed * 0.25)
@@ -2760,7 +2784,127 @@ impl TodoWidget {
                 .deformation(0.0)
                 .pointer_pos(px, py);
 
-            let surfaces = vec![todo_card];
+            let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
+            let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
+            let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(12);
+            if !is_frag || t <= 0.14 {
+                surfaces.push(todo_card);
+            }
+            if (is_frag || is_sub_glass) && t > 0.14 {
+                let ta = ((t - 0.14) / 0.86).clamp(0.0, 1.0);
+                let slide_x = ((1.0 - t) * 20.0) as i32 as f32;
+                let left = card_left_exp + slide_x;
+                let top = card_top_exp;
+                let gp = crate::appearance::GlassParams {
+                    surf_w: self.width as f32,
+                    surf_h: self.height as f32,
+                    blur_radius: self.blur_radius,
+                    style_mode: eff_style,
+                    is_light: is_light_f32,
+                    alpha: ta,
+                    pointer: (px, py),
+                    element_type: 27.0,
+                };
+                let push_t = |v: &mut Vec<GlassSurface>,
+                              x: f32,
+                              y: f32,
+                              w: f32,
+                              h: f32,
+                              r: f32,
+                              hi: bool| {
+                    if is_frag {
+                        v.push(crate::appearance::floating_tile(
+                            left + x,
+                            top + y,
+                            w,
+                            h,
+                            r,
+                            gp,
+                            hi,
+                        ));
+                    } else {
+                        v.push(crate::appearance::nested_tile(
+                            left + x,
+                            top + y,
+                            w,
+                            h,
+                            r,
+                            gp,
+                            hi,
+                        ));
+                    }
+                };
+                // Header: segmented tab track + settings icon button
+                push_t(&mut surfaces, 32.0, 16.5, 244.0, 32.0, 10.0, false);
+                push_t(
+                    &mut surfaces,
+                    317.0,
+                    19.5,
+                    26.0,
+                    26.0,
+                    8.0,
+                    self.is_cal_editing,
+                );
+                if self.active_tab == 0 {
+                    // Filter bar capsule
+                    push_t(&mut surfaces, 48.0, 66.5, 216.0, 26.0, 8.0, false);
+                    let visible = visible_tasks;
+                    if is_frag {
+                        if visible > 0 {
+                            let list_h = visible as f32 * 44.0;
+                            push_t(&mut surfaces, 18.0, 100.5, 324.0, list_h, 14.0, false);
+                        }
+                    } else {
+                        for r in 0..visible {
+                            let cy = 122.5 + r as f32 * 44.0;
+                            push_t(&mut surfaces, 24.0, cy - 18.0, 312.0, 36.0, 10.0, false);
+                        }
+                    }
+                    // Add task bar
+                    let add_y = tasks_add_y;
+                    push_t(
+                        &mut surfaces,
+                        24.0,
+                        add_y - 16.0,
+                        312.0,
+                        32.0,
+                        11.0,
+                        self.is_editing,
+                    );
+                } else {
+                    let ev_count = self.events.len().min(6);
+                    if ev_count > 0 {
+                        if is_frag {
+                            push_t(
+                                &mut surfaces,
+                                18.0,
+                                100.5,
+                                324.0,
+                                ev_count as f32 * 44.0,
+                                14.0,
+                                false,
+                            );
+                        } else {
+                            for r in 0..ev_count {
+                                let cy = 122.5 + r as f32 * 44.0;
+                                push_t(&mut surfaces, 24.0, cy - 18.0, 312.0, 36.0, 10.0, false);
+                            }
+                        }
+                    } else if is_frag {
+                        push_t(&mut surfaces, 18.0, 145.0, 324.0, 90.0, 14.0, false);
+                    }
+                    let add_y = agenda_add_y;
+                    push_t(
+                        &mut surfaces,
+                        24.0,
+                        add_y - 16.0,
+                        312.0,
+                        32.0,
+                        11.0,
+                        self.is_cal_editing,
+                    );
+                }
+            }
             let _ = renderer.render(&surfaces);
             true
         } else {

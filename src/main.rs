@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface};
 use wayland_client::{Connection, Proxy, QueueHandle};
 
+mod appearance;
 mod center_clock;
 mod clock;
 mod compositor;
@@ -852,6 +853,8 @@ impl ShellApp {
         self.settings.dock_icon_style = self.dock.icon_style;
         self.settings.dock_mode = self.dock.dock_mode;
         self.settings.edge_position = self.clock.edge_position;
+        self.settings.panel_layout = self.control_center.panel_layout;
+        self.settings.sub_glass = self.control_center.sub_glass;
         self.settings.font_scale = glass_core::font::UIFont::global_scale();
         self.settings.overlay_dirty = true;
     }
@@ -915,6 +918,46 @@ impl ShellApp {
                 self.dock.needs_redraw = true;
                 self.island.needs_redraw = true;
                 self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::SetPanelLayout(pl) => {
+                self.clock.panel_layout = pl;
+                self.todo.panel_layout = pl;
+                self.control_center.panel_layout = pl;
+                self.power_menu.panel_layout = pl;
+                self.settings.panel_layout = pl;
+                self.persist_config_patch(|v| {
+                    v["panel_layout"] = serde_json::json!(pl.as_str());
+                });
+                self.clock.overlay_dirty = true;
+                self.todo.overlay_dirty = true;
+                self.control_center.overlay_dirty = true;
+                self.power_menu.overlay_dirty = true;
+                self.settings.overlay_dirty = true;
+                self.clock.needs_redraw = true;
+                self.todo.needs_redraw = true;
+                self.control_center.needs_redraw = true;
+                self.power_menu.needs_redraw = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::SetSubGlass(sg) => {
+                self.clock.sub_glass = sg;
+                self.todo.sub_glass = sg;
+                self.control_center.sub_glass = sg;
+                self.power_menu.sub_glass = sg;
+                self.settings.sub_glass = sg;
+                self.persist_config_patch(|v| {
+                    v["sub_glass"] = serde_json::json!(sg.as_str());
+                });
+                self.clock.overlay_dirty = true;
+                self.todo.overlay_dirty = true;
+                self.control_center.overlay_dirty = true;
+                self.power_menu.overlay_dirty = true;
+                self.settings.overlay_dirty = true;
+                self.clock.needs_redraw = true;
+                self.todo.needs_redraw = true;
+                self.control_center.needs_redraw = true;
+                self.power_menu.needs_redraw = true;
                 self.settings.needs_redraw = true;
             }
             SettingsAction::SetDockIcons(st) => {
@@ -1170,6 +1213,22 @@ impl ShellApp {
                     self.power_menu.pure_bw = bw;
                     self.dock.pure_bw = bw;
                     self.launcher.pure_bw = bw;
+                }
+                if let Some(pl_s) = val.get("panel_layout").and_then(|v| v.as_str()) {
+                    let pl = crate::appearance::PanelLayout::from_str(pl_s);
+                    self.clock.panel_layout = pl;
+                    self.todo.panel_layout = pl;
+                    self.control_center.panel_layout = pl;
+                    self.power_menu.panel_layout = pl;
+                    self.settings.panel_layout = pl;
+                }
+                if let Some(sg_s) = val.get("sub_glass").and_then(|v| v.as_str()) {
+                    let sg = crate::appearance::SubGlassMode::from_str(sg_s);
+                    self.clock.sub_glass = sg;
+                    self.todo.sub_glass = sg;
+                    self.control_center.sub_glass = sg;
+                    self.power_menu.sub_glass = sg;
+                    self.settings.sub_glass = sg;
                 }
                 if let Some(wp) = val.get("wallpaper") {
                     if let Some(me) = wp.get("music_enabled").and_then(|v| v.as_bool()) {
@@ -1507,6 +1566,8 @@ fn print_cli_help() {
            power-mode <on|off|toggle>     Alias for eco\n  \
            theme <auto|dark|light>        Set theme mode\n  \
            style <liquid|frost|obsidian>  Set glass style mode\n  \
+           layout <unified|fragmented|toggle> Switch panel layout mode\n  \
+           sub-glass <flat|glass|toggle>  Switch nested button/tile glass material\n  \
            color <bw|slate|ocean|...|#hex> Set color theme or accent\n  \
            toggle | show | hide           Toggle/show/hide Dynamic Island\n  \
            launcher | clock | tools | controls | session | todo | dock\n                                 Toggle widget panels\n  \
@@ -2540,6 +2601,56 @@ fn main() {
             app.todo.apply_input_region(&app.compositor_state, &qh);
             app.clock.draw();
             app.todo.draw();
+        }
+        if let Some(mode) = app.island.pending_panel_layout.take() {
+            let next = match mode {
+                0 => crate::appearance::PanelLayout::Unified,
+                1 => crate::appearance::PanelLayout::Fragmented,
+                _ => app.control_center.panel_layout.next(),
+            };
+            app.clock.panel_layout = next;
+            app.todo.panel_layout = next;
+            app.control_center.panel_layout = next;
+            app.power_menu.panel_layout = next;
+            app.settings.panel_layout = next;
+            app.persist_config_patch(|v| {
+                v["panel_layout"] = serde_json::json!(next.as_str());
+            });
+            app.clock.overlay_dirty = true;
+            app.todo.overlay_dirty = true;
+            app.control_center.overlay_dirty = true;
+            app.power_menu.overlay_dirty = true;
+            app.settings.overlay_dirty = true;
+            app.clock.draw();
+            app.todo.draw();
+            app.control_center.draw();
+            app.power_menu.draw();
+            app.settings.draw();
+        }
+        if let Some(mode) = app.island.pending_sub_glass.take() {
+            let next = match mode {
+                0 => crate::appearance::SubGlassMode::Flat,
+                1 => crate::appearance::SubGlassMode::Glass,
+                _ => app.control_center.sub_glass.next(),
+            };
+            app.clock.sub_glass = next;
+            app.todo.sub_glass = next;
+            app.control_center.sub_glass = next;
+            app.power_menu.sub_glass = next;
+            app.settings.sub_glass = next;
+            app.persist_config_patch(|v| {
+                v["sub_glass"] = serde_json::json!(next.as_str());
+            });
+            app.clock.overlay_dirty = true;
+            app.todo.overlay_dirty = true;
+            app.control_center.overlay_dirty = true;
+            app.power_menu.overlay_dirty = true;
+            app.settings.overlay_dirty = true;
+            app.clock.draw();
+            app.todo.draw();
+            app.control_center.draw();
+            app.power_menu.draw();
+            app.settings.draw();
         }
         if toggle_clock {
             app.clock.toggle_expand();

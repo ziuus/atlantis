@@ -87,6 +87,8 @@ pub struct PowerMenuWidget {
     pub power_save: bool,
     pub hover_effects: bool,
     pub pure_bw: bool,
+    pub panel_layout: crate::appearance::PanelLayout,
+    pub sub_glass: crate::appearance::SubGlassMode,
     font: QuicksandFont,
 }
 
@@ -165,6 +167,8 @@ impl PowerMenuWidget {
             power_save: false,
             hover_effects: true,
             pure_bw: true,
+            panel_layout: crate::appearance::PanelLayout::Unified,
+            sub_glass: crate::appearance::SubGlassMode::Flat,
             font: QuicksandFont::new(),
         }
     }
@@ -465,6 +469,8 @@ impl PowerMenuWidget {
         self.effective_is_light().hash(&mut h);
         self.accent_color.hash(&mut h);
         self.pure_bw.hash(&mut h);
+        self.panel_layout.hash(&mut h);
+        self.sub_glass.hash(&mut h);
         h.finish()
     }
 
@@ -603,12 +609,16 @@ impl PowerMenuWidget {
             );
 
             let labels = ["Lock", "Sleep", "Logout", "Reboot", "Power Off"];
+            let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
+                || self.sub_glass == crate::appearance::SubGlassMode::Glass;
             for (i, label) in labels.iter().enumerate() {
                 let (cx, cy, hw, hh) = self.slot_geometry(i);
                 let is_sel = self.selected == i || self.hovered == Some(i);
                 let is_armed = self.armed == Some(i);
                 let bg = if is_armed {
                     [232, 64, 58, a_u8(215.0)]
+                } else if use_glass_tiles {
+                    [0, 0, 0, 0]
                 } else if is_sel {
                     if is_light {
                         [0, 0, 0, a_u8(26.0)]
@@ -695,6 +705,8 @@ impl PowerMenuWidget {
         }
 
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
+        let slots: [(f32, f32, f32, f32); BTN_COUNT] =
+            std::array::from_fn(|i| self.slot_geometry(i));
         if let Some(renderer) = &mut self.renderer {
             if needs_upload {
                 renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
@@ -711,30 +723,63 @@ impl PowerMenuWidget {
             } else {
                 (-10.0, -10.0)
             };
-            let card = GlassSurface::new()
-                .material(Material::LiquidGlass)
-                .shape(Shape::RoundedRectangle { radius: 28.0 })
-                .bounds(
-                    x_norm,
-                    y_norm,
-                    cw / self.width as f32,
-                    ch / self.height as f32,
-                )
-                .curvature(20.0)
-                .bevel(14.0)
-                .refraction(16.0)
-                .dispersion(0.10)
-                .blur(self.blur_radius)
-                .tint(0.0, 0.0, t, is_light_f32)
-                .roughness(-1.0)
-                .specular(1.25)
-                .fresnel(0.65)
-                .rim_boost(1.15)
-                .style_mode(self.style_mode)
-                .element_type(27.0)
-                .deformation(0.0)
-                .pointer_pos(px, py);
-            let _ = renderer.render(&[card]);
+            let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
+            let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
+            let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(6);
+            if !is_frag {
+                surfaces.push(
+                    GlassSurface::new()
+                        .material(Material::LiquidGlass)
+                        .shape(Shape::RoundedRectangle { radius: 28.0 })
+                        .bounds(
+                            x_norm,
+                            y_norm,
+                            cw / self.width as f32,
+                            ch / self.height as f32,
+                        )
+                        .curvature(20.0)
+                        .bevel(14.0)
+                        .refraction(16.0)
+                        .dispersion(0.10)
+                        .blur(self.blur_radius)
+                        .tint(0.0, 0.0, t, is_light_f32)
+                        .roughness(-1.0)
+                        .specular(1.25)
+                        .fresnel(0.65)
+                        .rim_boost(1.15)
+                        .style_mode(self.style_mode)
+                        .element_type(27.0)
+                        .deformation(0.0)
+                        .pointer_pos(px, py),
+                );
+            }
+            if is_frag || is_sub_glass {
+                let gp = crate::appearance::GlassParams {
+                    surf_w: self.width as f32,
+                    surf_h: self.height as f32,
+                    blur_radius: self.blur_radius,
+                    style_mode: self.style_mode,
+                    is_light: is_light_f32,
+                    alpha: t,
+                    pointer: (px, py),
+                    element_type: 27.0,
+                };
+                for (i, &(cx, cy, hw, hh)) in slots.iter().enumerate() {
+                    let hi = self.selected == i || self.hovered == Some(i);
+                    let tx = cx - hw;
+                    let ty = cy - hh;
+                    let tw = hw * 2.0;
+                    let th = hh * 2.0;
+                    if is_frag {
+                        surfaces.push(crate::appearance::floating_tile(
+                            tx, ty, tw, th, 20.0, gp, hi,
+                        ));
+                    } else {
+                        surfaces.push(crate::appearance::nested_tile(tx, ty, tw, th, 18.0, gp, hi));
+                    }
+                }
+            }
+            let _ = renderer.render(&surfaces);
             true
         } else {
             false

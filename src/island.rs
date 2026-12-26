@@ -654,6 +654,8 @@ pub enum IslandIpcEvent {
     ShowOsd(u8, u32),
     SetDockIcons(u8),
     SetEdgePosition(u8),
+    SetPanelLayout(u8),
+    SetSubGlass(u8),
     ToggleSettings,
     ToggleTray,
     OpenNotifs,
@@ -791,6 +793,8 @@ pub struct IslandWidget {
     pub pending_osd: Option<(u8, u32)>,
     pub pending_dock_icons: Option<u8>,
     pub pending_edge_position: Option<u8>,
+    pub pending_panel_layout: Option<u8>,
+    pub pending_sub_glass: Option<u8>,
     pub pending_toggle_settings: bool,
     pub pending_toggle_tray: bool,
     pub pending_open_notifs: bool,
@@ -1445,6 +1449,8 @@ impl IslandWidget {
             pending_osd: None,
             pending_dock_icons: None,
             pending_edge_position: None,
+            pending_panel_layout: None,
+            pending_sub_glass: None,
             pending_toggle_settings: false,
             pending_toggle_tray: false,
             pending_open_notifs: false,
@@ -2438,6 +2444,12 @@ impl IslandWidget {
                 }
                 IslandIpcEvent::SetEdgePosition(mode) => {
                     self.pending_edge_position = Some(mode);
+                }
+                IslandIpcEvent::SetPanelLayout(mode) => {
+                    self.pending_panel_layout = Some(mode);
+                }
+                IslandIpcEvent::SetSubGlass(mode) => {
+                    self.pending_sub_glass = Some(mode);
                 }
                 IslandIpcEvent::ToggleSettings => {
                     self.pending_toggle_settings = true;
@@ -6784,6 +6796,34 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             send_evt(IslandIpcEvent::SetEdgePosition(mode));
                         } else if trimmed == "edges" || trimmed == "edge-pos" {
                             send_evt(IslandIpcEvent::SetEdgePosition(2u8));
+                        } else if let Some(rest) = trimmed
+                            .strip_prefix("layout ")
+                            .or_else(|| trimmed.strip_prefix("panel-layout "))
+                        {
+                            let mode = match rest.trim().to_ascii_lowercase().as_str() {
+                                "unified" | "single" | "card" | "0" => 0u8,
+                                "fragmented" | "split" | "floating" | "tiles" | "1" => 1u8,
+                                _ => 2u8, // toggle
+                            };
+                            send_evt(IslandIpcEvent::SetPanelLayout(mode));
+                        } else if trimmed == "layout" || trimmed == "panel-layout" {
+                            send_evt(IslandIpcEvent::SetPanelLayout(2u8));
+                        } else if let Some(rest) = trimmed
+                            .strip_prefix("sub-glass ")
+                            .or_else(|| trimmed.strip_prefix("sub_glass "))
+                            .or_else(|| trimmed.strip_prefix("subglass "))
+                        {
+                            let mode = match rest.trim().to_ascii_lowercase().as_str() {
+                                "flat" | "fill" | "0" => 0u8,
+                                "glass" | "liquid" | "nested" | "1" => 1u8,
+                                _ => 2u8, // toggle
+                            };
+                            send_evt(IslandIpcEvent::SetSubGlass(mode));
+                        } else if trimmed == "sub-glass"
+                            || trimmed == "sub_glass"
+                            || trimmed == "subglass"
+                        {
+                            send_evt(IslandIpcEvent::SetSubGlass(2u8));
                         } else if trimmed == "settings"
                             || trimmed == "prefs"
                             || trimmed == "preferences"

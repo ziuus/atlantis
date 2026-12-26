@@ -209,6 +209,8 @@ pub struct ClockWidget {
     pub is_hidden_by_window: bool,
     pub last_window_check: Instant,
     pub needs_redraw: bool,
+    pub panel_layout: crate::appearance::PanelLayout,
+    pub sub_glass: crate::appearance::SubGlassMode,
 }
 
 impl ClockWidget {
@@ -345,6 +347,8 @@ impl ClockWidget {
             is_hidden_by_window: false,
             last_window_check: Instant::now() - Duration::from_secs(60),
             needs_redraw: true,
+            panel_layout: crate::appearance::PanelLayout::Unified,
+            sub_glass: crate::appearance::SubGlassMode::Flat,
         }
     }
 
@@ -922,6 +926,8 @@ impl ClockWidget {
         self.weather_temp.hash(&mut h);
         self.weather_cond.hash(&mut h);
         self.accent_color.hash(&mut h);
+        self.panel_layout.hash(&mut h);
+        self.sub_glass.hash(&mut h);
         if let Some(t) = self.hovered_target {
             (t as u8).hash(&mut h);
         }
@@ -959,7 +965,11 @@ impl ClockWidget {
         } else {
             [210, 218, 234, 130]
         };
-        let tile_bg = if is_light {
+        let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
+            || self.sub_glass == crate::appearance::SubGlassMode::Glass;
+        let tile_bg = if use_glass_tiles {
+            [0, 0, 0, 0]
+        } else if is_light {
             [0, 0, 0, 14]
         } else {
             [255, 255, 255, 16]
@@ -1889,6 +1899,18 @@ impl ClockWidget {
         let is_light_f32 = if self.effective_is_light() { 1.0 } else { 0.0 };
         let eff_style = self.effective_style_mode();
         let speed = (self.size_spring.velocity.abs() / 4.5).clamp(0.0, 1.0);
+        let ptr = (
+            if self.hover_effects && self.is_hovered {
+                self.cursor_pos[0]
+            } else {
+                -10.0
+            },
+            if self.hover_effects && self.is_hovered {
+                self.cursor_pos[1]
+            } else {
+                -10.0
+            },
+        );
 
         if let Some(renderer) = &mut self.renderer {
             if upload {
@@ -1896,39 +1918,172 @@ impl ClockWidget {
                 self.overlay_dirty = false;
                 self.last_overlay_key = key;
             }
-            let surf = GlassSurface::new()
-                .material(Material::LiquidGlass)
-                .shape(Shape::RoundedRectangle { radius })
-                .bounds(
-                    left / self.width as f32,
-                    top / self.height as f32,
-                    w / self.width as f32,
-                    h / self.height as f32,
-                )
-                .curvature(10.0 + 14.0 * ease)
-                .bevel(6.0 + 8.0 * ease + speed * 4.0)
-                .refraction(8.0 + 8.0 * ease + speed * 8.0)
-                .dispersion(0.14 + speed * 0.06)
-                .blur(self.blur_radius)
-                .specular(1.0 + speed * 0.5)
-                .fresnel(0.65 + speed * 0.2)
-                .rim_boost(1.0 + speed * 0.4)
-                .style_mode(eff_style)
-                .tint(0.0, 0.0, 1.0, is_light_f32)
-                .element_type(27.0)
-                .pointer_pos(
-                    if self.hover_effects && self.is_hovered {
-                        self.cursor_pos[0]
-                    } else {
-                        -10.0
-                    },
-                    if self.hover_effects && self.is_hovered {
-                        self.cursor_pos[1]
-                    } else {
-                        -10.0
-                    },
+            let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
+            let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
+            let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(14);
+            if !is_frag || t <= 0.14 {
+                let outer_a = if is_frag {
+                    ((0.14 - t) / 0.14).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                surfaces.push(
+                    GlassSurface::new()
+                        .material(Material::LiquidGlass)
+                        .shape(Shape::RoundedRectangle { radius })
+                        .bounds(
+                            left / self.width as f32,
+                            top / self.height as f32,
+                            w / self.width as f32,
+                            h / self.height as f32,
+                        )
+                        .curvature(10.0 + 14.0 * ease)
+                        .bevel(6.0 + 8.0 * ease + speed * 4.0)
+                        .refraction(8.0 + 8.0 * ease + speed * 8.0)
+                        .dispersion(0.14 + speed * 0.06)
+                        .blur(self.blur_radius)
+                        .specular(1.0 + speed * 0.5)
+                        .fresnel(0.65 + speed * 0.2)
+                        .rim_boost(1.0 + speed * 0.4)
+                        .style_mode(eff_style)
+                        .tint(0.0, 0.0, outer_a, is_light_f32)
+                        .element_type(27.0)
+                        .pointer_pos(ptr.0, ptr.1),
                 );
-            let _ = renderer.render(&[surf]);
+            }
+            if (is_frag || is_sub_glass) && t > 0.14 {
+                let ta = ((t - 0.14) / 0.86).clamp(0.0, 1.0);
+                let gp = crate::appearance::GlassParams {
+                    surf_w: self.width as f32,
+                    surf_h: self.height as f32,
+                    blur_radius: self.blur_radius,
+                    style_mode: eff_style,
+                    is_light: is_light_f32,
+                    alpha: ta,
+                    pointer: ptr,
+                    element_type: 27.0,
+                };
+                let push_t = |v: &mut Vec<GlassSurface>,
+                              x: f32,
+                              y: f32,
+                              tw: f32,
+                              th: f32,
+                              r: f32,
+                              hi: bool| {
+                    if is_frag {
+                        v.push(crate::appearance::floating_tile(
+                            left + x,
+                            top + y,
+                            tw,
+                            th,
+                            r,
+                            gp,
+                            hi,
+                        ));
+                    } else {
+                        v.push(crate::appearance::nested_tile(
+                            left + x,
+                            top + y,
+                            tw,
+                            th,
+                            r,
+                            gp,
+                            hi,
+                        ));
+                    }
+                };
+                // Header: tab track + power button
+                push_t(&mut surfaces, 19.0, 17.5, 212.0, 31.0, 10.0, false);
+                push_t(
+                    &mut surfaces,
+                    312.5,
+                    18.5,
+                    29.0,
+                    29.0,
+                    9.0,
+                    self.hovered_target == Some(HitTarget::PowerBtn),
+                );
+                if self.current_tab == 0 {
+                    if is_frag {
+                        // Top clock + telemetry card & calendar card float cleanly
+                        push_t(&mut surfaces, 10.0, 56.0, CARD_W - 20.0, 126.0, 18.0, false);
+                        push_t(
+                            &mut surfaces,
+                            10.0,
+                            194.0,
+                            CARD_W - 20.0,
+                            190.0,
+                            18.0,
+                            false,
+                        );
+                    } else if !self.weather_temp.is_empty() {
+                        let ww =
+                            self.font
+                                .measure_text(&self.weather_temp, 13.0, FontWeight::SemiBold)
+                                + 18.0;
+                        push_t(
+                            &mut surfaces,
+                            CARD_W - 22.0 - ww,
+                            63.0,
+                            ww,
+                            26.0,
+                            9.0,
+                            false,
+                        );
+                    }
+                    // 4 Quick launch pills
+                    let slot_w = (CARD_W - 40.0) / 4.0;
+                    for i in 0..4 {
+                        let cx = 20.0 + slot_w * (i as f32 + 0.5);
+                        let hw = slot_w * 0.44;
+                        push_t(&mut surfaces, cx - hw, 395.0, hw * 2.0, 42.0, 11.0, false);
+                    }
+                } else {
+                    // 4 tool tiles (2x2 grid)
+                    for row in 0..2 {
+                        for col in 0..2 {
+                            let tx = 20.0 + col as f32 * (154.0 + 12.0);
+                            let ty = 92.0 + row as f32 * (64.0 + 12.0);
+                            push_t(&mut surfaces, tx, ty, 154.0, 64.0, 14.0, false);
+                        }
+                    }
+                    if is_frag {
+                        // Appearance cluster card
+                        push_t(
+                            &mut surfaces,
+                            10.0,
+                            238.0,
+                            CARD_W - 20.0,
+                            108.0,
+                            16.0,
+                            false,
+                        );
+                    }
+                    // Eco & Hover toggle pills
+                    push_t(
+                        &mut surfaces,
+                        20.0,
+                        351.5,
+                        154.0,
+                        35.0,
+                        10.0,
+                        self.power_save,
+                    );
+                    push_t(
+                        &mut surfaces,
+                        186.0,
+                        351.5,
+                        154.0,
+                        35.0,
+                        10.0,
+                        self.hover_effects,
+                    );
+                    // Footer: Settings & Session Menu
+                    push_t(&mut surfaces, 20.0, 400.0, 154.0, 36.0, 11.0, false);
+                    push_t(&mut surfaces, 186.0, 400.0, 154.0, 36.0, 11.0, false);
+                }
+            }
+            let _ = renderer.render(&surfaces);
         }
         !self.size_spring.is_at_rest() || !self.tab_spring.is_at_rest()
     }
