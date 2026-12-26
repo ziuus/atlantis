@@ -45,6 +45,7 @@ pub enum SettingsAction {
     ToggleEco,
     ToggleHover,
     ToggleAppBackdrop,
+    ToggleTrayStrip,
     SetFontScale(f32),
     OpenWallpaper,
     OpenClipboard,
@@ -65,6 +66,7 @@ enum Hit {
     Eco,
     Hover,
     AppBg,
+    Tray,
     FontMinus,
     FontPlus,
     Wallpaper,
@@ -122,6 +124,7 @@ pub struct SettingsWidget {
     pub power_save: bool,
     pub hover_effects: bool,
     pub app_backdrop_solid: bool,
+    pub tray_strip: bool,
     pub dock_icon_style: DockIconStyle,
     pub dock_mode: BottomDockMode,
     pub edge_position: EdgePosition,
@@ -205,6 +208,7 @@ impl SettingsWidget {
             power_save: false,
             hover_effects: true,
             app_backdrop_solid: false,
+            tray_strip: false,
             dock_icon_style: DockIconStyle::Color,
             dock_mode: BottomDockMode::Floating,
             edge_position: EdgePosition::Middle,
@@ -370,10 +374,12 @@ impl SettingsWidget {
                 return Some(Hit::SubGlass(seg2()));
             }
             if (268.0..=304.0).contains(&ly) {
-                return Some(match seg3() {
+                let seg4 = ((lx - 166.0) / (348.0 / 4.0)).floor().clamp(0.0, 3.0) as u8;
+                return Some(match seg4 {
                     0 => Hit::Eco,
                     1 => Hit::Hover,
-                    _ => Hit::AppBg,
+                    2 => Hit::AppBg,
+                    _ => Hit::Tray,
                 });
             }
             if (326.0..=362.0).contains(&ly) {
@@ -483,6 +489,7 @@ impl SettingsWidget {
                     Hit::Eco => self.pending_action = SettingsAction::ToggleEco,
                     Hit::Hover => self.pending_action = SettingsAction::ToggleHover,
                     Hit::AppBg => self.pending_action = SettingsAction::ToggleAppBackdrop,
+                    Hit::Tray => self.pending_action = SettingsAction::ToggleTrayStrip,
                     Hit::FontMinus => {
                         let s = (self.font_scale - 0.05).clamp(0.85, 1.35);
                         self.pending_action = SettingsAction::SetFontScale(s);
@@ -552,6 +559,7 @@ impl SettingsWidget {
         self.power_save.hash(&mut h);
         self.hover_effects.hash(&mut h);
         self.app_backdrop_solid.hash(&mut h);
+        self.tray_strip.hash(&mut h);
         ((self.font_scale * 100.0) as i32).hash(&mut h);
         self.accent_color.hash(&mut h);
         if let Some(hit) = self.hovered {
@@ -819,11 +827,12 @@ impl SettingsWidget {
             [0, 0, 0, 0],
             FontWeight::SemiBold,
         );
-        let tw = 348.0 / 3.0;
+        let tw = 348.0 / 4.0;
         for (i, (label, on, hit)) in [
-            ("Eco Mode", self.power_save, Hit::Eco),
-            ("Hover FX", self.hover_effects, Hit::Hover),
-            ("Solid on App", self.app_backdrop_solid, Hit::AppBg),
+            ("Eco", self.power_save, Hit::Eco),
+            ("Hover", self.hover_effects, Hit::Hover),
+            ("Solid BG", self.app_backdrop_solid, Hit::AppBg),
+            ("Tray", self.tray_strip, Hit::Tray),
         ]
         .iter()
         .enumerate()
@@ -842,7 +851,7 @@ impl SettingsWidget {
                 self.height,
                 cx,
                 top + 286.0,
-                tw * 0.5 - 4.0,
+                tw * 0.5 - 3.0,
                 16.0,
                 10.0,
                 bg,
@@ -854,7 +863,7 @@ impl SettingsWidget {
                 label,
                 cx,
                 top + 286.0,
-                12.0,
+                11.8,
                 if *on { accent_ink } else { ink },
                 [0, 0, 0, 0],
                 FontWeight::SemiBold,
@@ -1203,10 +1212,10 @@ impl SettingsWidget {
                     for ry in [102.0f32, 148.0, 194.0, 240.0, 344.0, 390.0, 436.0] {
                         push_t(&mut surfaces, 166.0, ry - 16.5, 348.0, 33.0, 10.0, false);
                     }
-                    let tw = 348.0 / 3.0;
-                    for i in 0..3 {
-                        let x = 166.0 + tw * i as f32 + 4.0;
-                        push_t(&mut surfaces, x, 270.0, tw - 8.0, 32.0, 10.0, false);
+                    let tw = 348.0 / 4.0;
+                    for i in 0..4 {
+                        let x = 166.0 + tw * i as f32 + 3.0;
+                        push_t(&mut surfaces, x, 270.0, tw - 6.0, 32.0, 10.0, false);
                     }
                     push_t(
                         &mut surfaces,

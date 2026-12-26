@@ -122,6 +122,32 @@ unsafe extern "C" fn pam_conv_cb(
     PAM_SUCCESS
 }
 
+fn read_battery_badge() -> Option<String> {
+    let dir = std::fs::read_dir("/sys/class/power_supply").ok()?;
+    for entry in dir.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("BAT") {
+            continue;
+        }
+        let p = entry.path();
+        let cap = std::fs::read_to_string(p.join("capacity"))
+            .ok()?
+            .trim()
+            .parse::<u32>()
+            .ok()?;
+        let status = std::fs::read_to_string(p.join("status"))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        return Some(if status.eq_ignore_ascii_case("Charging") {
+            format!("+{cap}%")
+        } else {
+            format!("{cap}%")
+        });
+    }
+    None
+}
+
 fn pick_pam_service() -> &'static str {
     for name in ["hyprlock", "login", "system-auth", "passwd"] {
         if std::path::Path::new(&format!("/etc/pam.d/{name}")).exists() {
@@ -495,6 +521,66 @@ impl LockApp {
                 shadow,
                 FontWeight::Medium,
             );
+            // Submit arrow circle inside right end of password pill when typing
+            if !pw_dots.is_empty() && !verifying {
+                let ax = pill_x + pill_w - 24.0;
+                UIFont::draw_rounded_rect_fill(
+                    &mut st.overlay_buf,
+                    w,
+                    h,
+                    ax,
+                    pill_cy,
+                    15.0,
+                    15.0,
+                    15.0,
+                    [accent[0], accent[1], accent[2], 225],
+                );
+                let a_ink = crate::theme::contrast_ink(accent);
+                self.font.draw_text_centered(
+                    &mut st.overlay_buf,
+                    w,
+                    h,
+                    ">",
+                    ax + 0.5,
+                    pill_cy,
+                    13.5,
+                    a_ink,
+                    [0, 0, 0, 0],
+                    FontWeight::SemiBold,
+                );
+            }
+            // Top-right battery status pill (zero subprocess)
+            if let Some(bat) = read_battery_badge() {
+                let bw = self.font.measure_text(&bat, 12.0, FontWeight::SemiBold) + 20.0;
+                let bx = w as f32 - 28.0 - bw * 0.5;
+                UIFont::draw_rounded_rect_fill(
+                    &mut st.overlay_buf,
+                    w,
+                    h,
+                    bx,
+                    28.0,
+                    bw * 0.5,
+                    12.5,
+                    12.5,
+                    if is_light {
+                        [0, 0, 0, 22]
+                    } else {
+                        [255, 255, 255, 24]
+                    },
+                );
+                self.font.draw_text_centered(
+                    &mut st.overlay_buf,
+                    w,
+                    h,
+                    &bat,
+                    bx,
+                    28.0,
+                    12.0,
+                    ink,
+                    [0, 0, 0, 0],
+                    FontWeight::SemiBold,
+                );
+            }
 
             if let Some(renderer) = &mut st.renderer {
                 renderer.update_overlay(w, h, &st.overlay_buf);

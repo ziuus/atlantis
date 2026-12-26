@@ -867,6 +867,7 @@ impl ShellApp {
         self.settings.power_save = self.island.power_save;
         self.settings.hover_effects = self.island.hover_effects;
         self.settings.app_backdrop_solid = self.island.app_backdrop_solid;
+        self.settings.tray_strip = self.tray.enabled;
         self.settings.dock_icon_style = self.dock.icon_style;
         self.settings.dock_mode = self.dock.dock_mode;
         self.settings.edge_position = self.clock.edge_position;
@@ -1057,6 +1058,20 @@ impl ShellApp {
                 self.dock.needs_redraw = true;
                 self.island.needs_redraw = true;
                 self.settings.overlay_dirty = true;
+            }
+            SettingsAction::ToggleTrayStrip => {
+                let next = !self.tray.enabled;
+                self.tray.enabled = next;
+                self.settings.tray_strip = next;
+                self.persist_config_patch(|v| {
+                    v["tray_strip"] = serde_json::json!(next);
+                });
+                self.tray.overlay_dirty = true;
+                self.tray.needs_input_region_update = true;
+                self.tray.needs_redraw = true;
+                self.tray.poll_items();
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
             }
             SettingsAction::SetFontScale(fs) => {
                 glass_core::font::UIFont::set_global_scale(fs);

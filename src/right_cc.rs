@@ -1715,6 +1715,12 @@ impl ControlCenterWidget {
         self.pure_bw.hash(&mut h);
         self.panel_layout.hash(&mut h);
         self.sub_glass.hash(&mut h);
+        if self.is_hovered && !self.is_compact {
+            let hx = ((self.cursor_pos[0] * self.width as f32) / 36.0) as i32;
+            let hy = ((self.cursor_pos[1] * self.height as f32) / 30.0) as i32;
+            hx.hash(&mut h);
+            hy.hash(&mut h);
+        }
         h.finish()
     }
 
@@ -1972,6 +1978,16 @@ impl ControlCenterWidget {
                     pointer: (px, py),
                     element_type: 27.0,
                 };
+                let cx_px = if self.is_hovered {
+                    self.cursor_pos[0] * self.width as f32
+                } else {
+                    -999.0
+                };
+                let cy_px = if self.is_hovered {
+                    self.cursor_pos[1] * self.height as f32
+                } else {
+                    -999.0
+                };
                 let push_tile = |v: &mut Vec<GlassSurface>,
                                  x: f32,
                                  y: f32,
@@ -1979,26 +1995,16 @@ impl ControlCenterWidget {
                                  h: f32,
                                  r: f32,
                                  hi: bool| {
+                    let tx = left + x;
+                    let ty = top + y;
+                    let hovered =
+                        hi || (cx_px >= tx && cx_px <= tx + w && cy_px >= ty && cy_px <= ty + h);
                     if is_frag {
                         v.push(crate::appearance::floating_tile(
-                            left + x,
-                            top + y,
-                            w,
-                            h,
-                            r,
-                            gp,
-                            hi,
+                            tx, ty, w, h, r, gp, hovered,
                         ));
                     } else {
-                        v.push(crate::appearance::nested_tile(
-                            left + x,
-                            top + y,
-                            w,
-                            h,
-                            r,
-                            gp,
-                            hi,
-                        ));
+                        v.push(crate::appearance::nested_tile(tx, ty, w, h, r, gp, hovered));
                     }
                 };
                 let x0 = 18.0f32;
