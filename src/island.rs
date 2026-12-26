@@ -656,6 +656,7 @@ pub enum IslandIpcEvent {
     SetEdgePosition(u8),
     SetPanelLayout(u8),
     SetSubGlass(u8),
+    SetTrayStrip(u8),
     ToggleSettings,
     ToggleTray,
     OpenNotifs,
@@ -795,6 +796,7 @@ pub struct IslandWidget {
     pub pending_edge_position: Option<u8>,
     pub pending_panel_layout: Option<u8>,
     pub pending_sub_glass: Option<u8>,
+    pub pending_tray_strip: Option<u8>,
     pub pending_toggle_settings: bool,
     pub pending_toggle_tray: bool,
     pub pending_open_notifs: bool,
@@ -825,6 +827,8 @@ pub struct IslandWidget {
     pub wallpaper_crop: Option<Vec<u8>>,
     pub start_time: Instant,
     pub style_mode: f32,
+    pub panel_layout: crate::appearance::PanelLayout,
+    pub sub_glass: crate::appearance::SubGlassMode,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
     pub hover_effects: bool,
@@ -1451,6 +1455,7 @@ impl IslandWidget {
             pending_edge_position: None,
             pending_panel_layout: None,
             pending_sub_glass: None,
+            pending_tray_strip: None,
             pending_toggle_settings: false,
             pending_toggle_tray: false,
             pending_open_notifs: false,
@@ -1481,6 +1486,8 @@ impl IslandWidget {
             wallpaper_crop: None,
             start_time: Instant::now(),
             style_mode,
+            panel_layout: crate::appearance::PanelLayout::Unified,
+            sub_glass: crate::appearance::SubGlassMode::Flat,
             app_backdrop_solid: true,
             power_save: false,
             hover_effects: true,
@@ -2450,6 +2457,9 @@ impl IslandWidget {
                 }
                 IslandIpcEvent::SetSubGlass(mode) => {
                     self.pending_sub_glass = Some(mode);
+                }
+                IslandIpcEvent::SetTrayStrip(mode) => {
+                    self.pending_tray_strip = Some(mode);
                 }
                 IslandIpcEvent::ToggleSettings => {
                     self.pending_toggle_settings = true;
@@ -6095,41 +6105,78 @@ impl IslandWidget {
             if self.mode == IslandMode::ControlCenter
                 && self.transition_from_mode.is_none()
                 && smooth_t > 0.30
+                && (self.panel_layout == crate::appearance::PanelLayout::Fragmented
+                    || self.sub_glass == crate::appearance::SubGlassMode::Glass)
             {
                 let sw = self.width as f32;
                 let sh = self.height as f32;
                 let left = sw * 0.5 - 212.0;
                 let top = self.current_y;
                 let a = self.current_alpha * ((smooth_t - 0.30) / 0.70).clamp(0.0, 1.0);
-                let lens = |x: f32, y: f32, w: f32, h: f32, r: f32, alpha: f32| {
-                    GlassSurface::new()
-                        .material(Material::LiquidGlass)
-                        .shape(Shape::RoundedRectangle { radius: r })
-                        .bounds(x / sw, y / sh, w / sw, h / sh)
-                        .curvature(r.min(18.0))
-                        .bevel(12.0 + motion_speed * 4.0)
-                        .refraction(16.0 + motion_speed * 10.0)
-                        .dispersion(dynamic_dispersion)
-                        .blur(self.blur_radius)
-                        .specular(dynamic_specular)
-                        .fresnel(0.65)
-                        .rim_boost(dynamic_rim)
-                        .style_mode(eff_style)
-                        .tint(0.0, 0.0, alpha, is_light)
-                        .element_type(24.0)
-                        .deformation(0.0)
-                        .pointer_pos(ptr[0], ptr[1])
+                let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
+                let gp = crate::appearance::GlassParams {
+                    surf_w: sw,
+                    surf_h: sh,
+                    blur_radius: self.blur_radius,
+                    style_mode: eff_style,
+                    is_light,
+                    alpha: a,
+                    pointer: (ptr[0], ptr[1]),
+                    element_type: 24.0,
                 };
-                let mut surfaces = vec![
-                    // Row 1: Wi-Fi capsule, Bluetooth capsule, Ambient Audio circle, Mute circle
-                    lens(left, top + 24.0, 145.0, 52.0, 26.0, a),
-                    lens(left + 155.0, top + 24.0, 145.0, 52.0, 26.0, a),
-                    lens(left + 310.0, top + 24.0, 52.0, 52.0, 26.0, a),
-                    lens(left + 372.0, top + 24.0, 52.0, 52.0, 26.0, a),
-                    // Row 2 & 3: Chunky capsule sliders (Sound, Display)
-                    lens(left, top + 86.0, 424.0, 34.0, 17.0, a),
-                    lens(left, top + 128.0, 424.0, 34.0, 17.0, a),
-                ];
+                let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(16);
+                if !is_frag {
+                    surfaces.push(
+                        GlassSurface::new()
+                            .material(Material::LiquidGlass)
+                            .shape(island_shape)
+                            .bounds(x_norm, y_norm, w_norm, h_norm)
+                            .curvature(current_fillet)
+                            .bevel(dynamic_bevel)
+                            .refraction(dynamic_refraction)
+                            .dispersion(dynamic_dispersion)
+                            .blur(self.blur_radius)
+                            .specular(dynamic_specular)
+                            .fresnel(0.60 + motion_speed * 0.25)
+                            .rim_boost(dynamic_rim)
+                            .style_mode(eff_style)
+                            .tint(0.0, 0.0, self.current_alpha, is_light)
+                            .element_type(27.0)
+                            .deformation(self.dock_mode.deformation())
+                            .pointer_pos(ptr[0], ptr[1]),
+                    );
+                }
+                let push_lens = |v: &mut Vec<GlassSurface>,
+                                 x: f32,
+                                 y: f32,
+                                 w: f32,
+                                 h: f32,
+                                 r: f32,
+                                 alpha: f32| {
+                    let mut p = gp;
+                    p.alpha = alpha;
+                    if is_frag {
+                        v.push(crate::appearance::floating_tile(x, y, w, h, r, p, false));
+                    } else {
+                        v.push(crate::appearance::nested_tile(x, y, w, h, r, p, false));
+                    }
+                };
+                // Row 1: Wi-Fi capsule, Bluetooth capsule, Ambient Audio circle, Mute circle
+                push_lens(&mut surfaces, left, top + 24.0, 145.0, 52.0, 26.0, a);
+                push_lens(
+                    &mut surfaces,
+                    left + 155.0,
+                    top + 24.0,
+                    145.0,
+                    52.0,
+                    26.0,
+                    a,
+                );
+                push_lens(&mut surfaces, left + 310.0, top + 24.0, 52.0, 52.0, 26.0, a);
+                push_lens(&mut surfaces, left + 372.0, top + 24.0, 52.0, 52.0, 26.0, a);
+                // Row 2 & 3: Chunky capsule sliders (Sound, Display)
+                push_lens(&mut surfaces, left, top + 86.0, 424.0, 34.0, 17.0, a);
+                push_lens(&mut surfaces, left, top + 128.0, 424.0, 34.0, 17.0, a);
                 // Scroll-expanded drawer pills
                 let drawer_t =
                     ((self.current_h - (Tokens::ISLAND_EXPANDED_H + 16.0)) / 84.0).clamp(0.0, 1.0);
@@ -6139,27 +6186,29 @@ impl IslandWidget {
                     let r1_gap = 6.0f32;
                     let r1_pw = (424.0 - r1_gap * 4.0) / 5.0;
                     for idx in 0..5 {
-                        surfaces.push(lens(
+                        push_lens(
+                            &mut surfaces,
                             left + idx as f32 * (r1_pw + r1_gap),
                             r1_top,
                             r1_pw,
                             30.0,
                             15.0,
                             row_a,
-                        ));
+                        );
                     }
                     let r2_top = top + 162.0 + 65.0 * drawer_t - 15.0;
                     let r2_gap = 8.0f32;
                     let r2_pw = (424.0 - r2_gap * 3.0) / 4.0;
                     for idx in 0..4 {
-                        surfaces.push(lens(
+                        push_lens(
+                            &mut surfaces,
                             left + idx as f32 * (r2_pw + r2_gap),
                             r2_top,
                             r2_pw,
                             30.0,
                             15.0,
                             row_a,
-                        ));
+                        );
                     }
                 }
                 let _ = renderer.render(&surfaces);
@@ -6188,6 +6237,61 @@ impl IslandWidget {
                 .element_type(27.0)
                 .deformation(self.dock_mode.deformation())
                 .pointer_pos(ptr[0], ptr[1]);
+
+            if self.sub_glass == crate::appearance::SubGlassMode::Glass
+                && self.transition_from_mode.is_none()
+                && smooth_t > 0.35
+                && matches!(
+                    self.mode,
+                    IslandMode::SystemOverview | IslandMode::MusicExpanded
+                )
+            {
+                let sw = self.width as f32;
+                let sh = self.height as f32;
+                let a = self.current_alpha * ((smooth_t - 0.35) / 0.65).clamp(0.0, 1.0);
+                let gp = crate::appearance::GlassParams {
+                    surf_w: sw,
+                    surf_h: sh,
+                    blur_radius: self.blur_radius,
+                    style_mode: eff_style,
+                    is_light,
+                    alpha: a,
+                    pointer: (ptr[0], ptr[1]),
+                    element_type: 27.0,
+                };
+                let mut surfaces = vec![island];
+                let il = sw * 0.5 - self.current_w * 0.5;
+                let it = self.current_y;
+                if self.mode == IslandMode::SystemOverview {
+                    // 4 subtle glass metric tiles inside System Overview
+                    let item_w = (self.current_w - 48.0) / 4.0;
+                    for i in 0..4 {
+                        let tx = il + 24.0 + i as f32 * item_w + 5.0;
+                        surfaces.push(crate::appearance::nested_tile(
+                            tx,
+                            it + 48.0,
+                            item_w - 10.0,
+                            74.0,
+                            14.0,
+                            gp,
+                            false,
+                        ));
+                    }
+                } else if self.mode == IslandMode::MusicExpanded {
+                    // Transport controls capsule on right half of Music player
+                    surfaces.push(crate::appearance::nested_tile(
+                        sw * 0.5 - 88.0,
+                        it + 76.0,
+                        176.0,
+                        40.0,
+                        20.0,
+                        gp,
+                        false,
+                    ));
+                }
+                let _ = renderer.render(&surfaces);
+                return self.animating;
+            }
 
             let _ = renderer.render(&[island]);
             self.animating
@@ -6832,6 +6936,18 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                             send_evt(IslandIpcEvent::ToggleSettings);
                         } else if trimmed == "tray" || trimmed == "systray" {
                             send_evt(IslandIpcEvent::ToggleTray);
+                        } else if let Some(rest) = trimmed
+                            .strip_prefix("tray-strip ")
+                            .or_else(|| trimmed.strip_prefix("tray_strip "))
+                        {
+                            let mode = match rest.trim().to_ascii_lowercase().as_str() {
+                                "on" | "true" | "1" | "show" => 1u8,
+                                "off" | "false" | "0" | "hide" => 0u8,
+                                _ => 2u8, // toggle
+                            };
+                            send_evt(IslandIpcEvent::SetTrayStrip(mode));
+                        } else if trimmed == "tray-strip" || trimmed == "tray_strip" {
+                            send_evt(IslandIpcEvent::SetTrayStrip(2u8));
                         } else if trimmed == "notifs" || trimmed == "notif-history" {
                             send_evt(IslandIpcEvent::OpenNotifs);
                         } else if trimmed == "notifs clear" || trimmed == "clear-notifs" {

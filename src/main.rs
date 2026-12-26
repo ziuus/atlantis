@@ -41,6 +41,7 @@ mod ripple;
 mod settings;
 mod theme;
 mod todo;
+mod tray;
 use center_clock::CenterHeroClock;
 use clock::{ClockWidget, HubAction};
 use dock::DockWidget;
@@ -52,6 +53,7 @@ use right_cc::{ControlAction, ControlCenterWidget};
 use ripple::RippleOverlay;
 use settings::{SettingsAction, SettingsWidget};
 use todo::TodoWidget;
+use tray::TrayWidget;
 
 struct ShellApp {
     registry_state: RegistryState,
@@ -81,6 +83,7 @@ struct ShellApp {
     control_center: ControlCenterWidget,
     power_menu: PowerMenuWidget,
     settings: SettingsWidget,
+    tray: TrayWidget,
     dock: DockWidget,
     center_hero: CenterHeroClock,
     launcher: LauncherWidget,
@@ -150,6 +153,7 @@ impl OutputHandler for ShellApp {
             self.control_center.set_screen_geometry(w, h);
             self.power_menu.set_screen_geometry(w, h);
             self.settings.set_screen_geometry(w, h);
+            self.tray.set_screen_geometry(w, h);
             self.center_hero.set_screen_geometry(w, h);
             self.launcher.set_screen_geometry(w, h);
             self.ripple.set_screen_geometry(w, h);
@@ -180,6 +184,7 @@ impl OutputHandler for ShellApp {
             self.control_center.set_screen_geometry(w, h);
             self.power_menu.set_screen_geometry(w, h);
             self.settings.set_screen_geometry(w, h);
+            self.tray.set_screen_geometry(w, h);
             self.center_hero.set_screen_geometry(w, h);
             self.launcher.set_screen_geometry(w, h);
             self.ripple.set_screen_geometry(w, h);
@@ -258,6 +263,13 @@ impl LayerShellHandler for ShellApp {
                     .apply_input_region(&self.compositor_state, _qh);
             }
             self.settings.draw();
+        } else if sid == self.tray.surface_id() {
+            self.tray.configure(configure);
+            if self.tray.renderer.is_none() {
+                self.tray.init_gpu(&self.gpu);
+                self.tray.apply_input_region(&self.compositor_state, _qh);
+            }
+            self.tray.draw();
         } else if sid == self.osd.surface_id() {
             self.osd.configure(configure);
             if self.osd.renderer.is_none() {
@@ -643,6 +655,10 @@ impl PointerHandler for ShellApp {
                     self.settings.needs_redraw = true;
                 }
                 self.handle_settings_action();
+            } else if sid == self.tray.surface_id() {
+                if self.tray.on_pointer_event(event) {
+                    self.tray.needs_redraw = true;
+                }
             } else if sid == self.dock.surface_id() {
                 if self.dock.on_pointer_event(event) {
                     self.dock.needs_redraw = true;
@@ -906,6 +922,7 @@ impl ShellApp {
                 self.control_center.style_mode = s;
                 self.power_menu.style_mode = s;
                 self.settings.style_mode = s;
+                self.tray.style_mode = s;
                 self.dock.style_mode = s;
                 self.launcher.style_mode = s;
                 self.center_hero.style_mode = s;
@@ -925,6 +942,8 @@ impl ShellApp {
                 self.todo.panel_layout = pl;
                 self.control_center.panel_layout = pl;
                 self.power_menu.panel_layout = pl;
+                self.island.panel_layout = pl;
+                self.tray.panel_layout = pl;
                 self.settings.panel_layout = pl;
                 self.persist_config_patch(|v| {
                     v["panel_layout"] = serde_json::json!(pl.as_str());
@@ -933,11 +952,13 @@ impl ShellApp {
                 self.todo.overlay_dirty = true;
                 self.control_center.overlay_dirty = true;
                 self.power_menu.overlay_dirty = true;
+                self.island.overlay_dirty = true;
                 self.settings.overlay_dirty = true;
                 self.clock.needs_redraw = true;
                 self.todo.needs_redraw = true;
                 self.control_center.needs_redraw = true;
                 self.power_menu.needs_redraw = true;
+                self.island.needs_redraw = true;
                 self.settings.needs_redraw = true;
             }
             SettingsAction::SetSubGlass(sg) => {
@@ -945,6 +966,7 @@ impl ShellApp {
                 self.todo.sub_glass = sg;
                 self.control_center.sub_glass = sg;
                 self.power_menu.sub_glass = sg;
+                self.island.sub_glass = sg;
                 self.settings.sub_glass = sg;
                 self.persist_config_patch(|v| {
                     v["sub_glass"] = serde_json::json!(sg.as_str());
@@ -953,11 +975,13 @@ impl ShellApp {
                 self.todo.overlay_dirty = true;
                 self.control_center.overlay_dirty = true;
                 self.power_menu.overlay_dirty = true;
+                self.island.overlay_dirty = true;
                 self.settings.overlay_dirty = true;
                 self.clock.needs_redraw = true;
                 self.todo.needs_redraw = true;
                 self.control_center.needs_redraw = true;
                 self.power_menu.needs_redraw = true;
+                self.island.needs_redraw = true;
                 self.settings.needs_redraw = true;
             }
             SettingsAction::SetDockIcons(st) => {
@@ -1220,7 +1244,17 @@ impl ShellApp {
                     self.todo.panel_layout = pl;
                     self.control_center.panel_layout = pl;
                     self.power_menu.panel_layout = pl;
+                    self.island.panel_layout = pl;
+                    self.tray.panel_layout = pl;
                     self.settings.panel_layout = pl;
+                }
+                if let Some(ts) = val.get("tray_strip").and_then(|v| v.as_bool()) {
+                    if self.tray.enabled != ts {
+                        self.tray.enabled = ts;
+                        self.tray.overlay_dirty = true;
+                        self.tray.needs_input_region_update = true;
+                        self.tray.needs_redraw = true;
+                    }
                 }
                 if let Some(sg_s) = val.get("sub_glass").and_then(|v| v.as_str()) {
                     let sg = crate::appearance::SubGlassMode::from_str(sg_s);
@@ -1228,6 +1262,7 @@ impl ShellApp {
                     self.todo.sub_glass = sg;
                     self.control_center.sub_glass = sg;
                     self.power_menu.sub_glass = sg;
+                    self.island.sub_glass = sg;
                     self.settings.sub_glass = sg;
                 }
                 if let Some(wp) = val.get("wallpaper") {
@@ -1577,6 +1612,7 @@ fn print_cli_help() {
            edges <middle|bottom|toggle>   Move Left Hub & Tasks to side middle or bottom corners\n  \
            settings                       Open in-shell Liquid Glass Settings panel\n  \
            tray                           Open live StatusNotifierItem System Tray in Launcher\n  \
+           tray-strip <on|off|toggle>     Toggle inline top-right System Tray icon strip\n  \
            notifs                         Open Notification History (>notif) in Launcher\n  \
            windows                        Open live Window Switcher (>win) across workspaces\n  \
            notifications | control | system | quick | power\n                                 Switch Dynamic Island page\n  \
@@ -2147,6 +2183,7 @@ fn main() {
         ControlCenterWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut power_menu = PowerMenuWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut settings = SettingsWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
+    let mut tray = TrayWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut dock = DockWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut center_hero = CenterHeroClock::new(&qh, &compositor_state, &layer_shell, display_ptr);
     let mut launcher = LauncherWidget::new(&qh, &compositor_state, &layer_shell, display_ptr);
@@ -2166,6 +2203,9 @@ fn main() {
     power_menu.style_mode = island.style_mode;
     power_menu.theme_mode = island.theme_mode;
     power_menu.blur_radius = island.blur_radius;
+    tray.style_mode = island.style_mode;
+    tray.theme_mode = island.theme_mode;
+    tray.blur_radius = island.blur_radius;
     dock.style_mode = island.style_mode;
     dock.theme_mode = island.theme_mode;
     dock.blur_radius = island.blur_radius;
@@ -2226,6 +2266,15 @@ fn main() {
             osd.height,
         );
         osd.update_wallpaper(osd_crop);
+
+        let tray_crop = WallpaperManager::get_wallpaper_crop(
+            cache,
+            tray.pos_x.max(0) as u32,
+            tray.pos_y.max(0) as u32,
+            tray.width,
+            tray.height,
+        );
+        tray.update_wallpaper(tray_crop);
 
         let island_crop = WallpaperManager::get_wallpaper_crop(
             cache,
@@ -2337,6 +2386,7 @@ fn main() {
         control_center,
         power_menu,
         settings,
+        tray,
         dock,
         center_hero,
 
@@ -2612,6 +2662,8 @@ fn main() {
             app.todo.panel_layout = next;
             app.control_center.panel_layout = next;
             app.power_menu.panel_layout = next;
+            app.island.panel_layout = next;
+            app.tray.panel_layout = next;
             app.settings.panel_layout = next;
             app.persist_config_patch(|v| {
                 v["panel_layout"] = serde_json::json!(next.as_str());
@@ -2620,11 +2672,15 @@ fn main() {
             app.todo.overlay_dirty = true;
             app.control_center.overlay_dirty = true;
             app.power_menu.overlay_dirty = true;
+            app.island.overlay_dirty = true;
+            app.tray.overlay_dirty = true;
             app.settings.overlay_dirty = true;
             app.clock.draw();
             app.todo.draw();
             app.control_center.draw();
             app.power_menu.draw();
+            app.island.draw();
+            app.tray.draw();
             app.settings.draw();
         }
         if let Some(mode) = app.island.pending_sub_glass.take() {
@@ -2637,6 +2693,7 @@ fn main() {
             app.todo.sub_glass = next;
             app.control_center.sub_glass = next;
             app.power_menu.sub_glass = next;
+            app.island.sub_glass = next;
             app.settings.sub_glass = next;
             app.persist_config_patch(|v| {
                 v["sub_glass"] = serde_json::json!(next.as_str());
@@ -2645,12 +2702,33 @@ fn main() {
             app.todo.overlay_dirty = true;
             app.control_center.overlay_dirty = true;
             app.power_menu.overlay_dirty = true;
+            app.island.overlay_dirty = true;
+            app.tray.overlay_dirty = true;
             app.settings.overlay_dirty = true;
             app.clock.draw();
             app.todo.draw();
             app.control_center.draw();
             app.power_menu.draw();
+            app.island.draw();
+            app.tray.draw();
             app.settings.draw();
+        }
+        if let Some(mode) = app.island.pending_tray_strip.take() {
+            let next = match mode {
+                0 => false,
+                1 => true,
+                _ => !app.tray.enabled,
+            };
+            app.tray.enabled = next;
+            app.persist_config_patch(|v| {
+                v["tray_strip"] = serde_json::json!(next);
+            });
+            app.tray.overlay_dirty = true;
+            app.tray.needs_input_region_update = true;
+            app.tray.needs_redraw = true;
+            app.tray.poll_items();
+            app.tray.apply_input_region(&app.compositor_state, &qh);
+            app.tray.draw();
         }
         if toggle_clock {
             app.clock.toggle_expand();
@@ -2870,6 +2948,10 @@ fn main() {
         app.launcher.check_window_overlap();
         app.todo.check_todos();
         app.todo.check_calendar();
+        app.tray.poll_items();
+        if app.tray.needs_input_region_update {
+            app.tray.apply_input_region(&app.compositor_state, &qh);
+        }
 
         if let Some(hk) = app.held_key.clone() {
             let active_input =
@@ -3143,6 +3225,7 @@ fn main() {
             paced!(app.control_center, cc_active);
             paced!(app.power_menu, pm_active);
             paced!(app.settings, set_active);
+            paced!(app.tray, false);
             paced!(app.dock, dock_active);
             paced!(app.launcher, launcher_active);
             paced!(app.ripple, ripple_active);

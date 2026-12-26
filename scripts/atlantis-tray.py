@@ -31,11 +31,11 @@ STATE_PATH = Path.home() / ".local" / "state" / "atlantis_tray.json"
 
 
 def parse_item_ref(raw: str, sender: str):
+    if raw.startswith("/"):
+        return sender, raw
     if "/" in raw and not raw.startswith(":"):
         idx = raw.find("/")
         return raw[:idx], raw[idx:]
-    if raw.startswith("/"):
-        return sender, raw
     return raw, "/StatusNotifierItem"
 
 
@@ -111,14 +111,19 @@ class StatusNotifierWatcher(dbus.service.Object):
     @dbus.service.method(WATCHER_IFACE, in_signature="s", out_signature="", sender_keyword="sender")
     def RegisterStatusNotifierItem(self, service, sender=None):
         svc, obj_path = parse_item_ref(str(service), str(sender or ""))
+        fallback_name = obj_path.rsplit("/", 1)[-1] or svc.split(".")[-1] or "Tray App"
         meta = query_item_meta(self.bus, svc, obj_path) or {
-            "id": svc,
-            "title": svc.split(".")[-1],
+            "id": svc or fallback_name,
+            "title": fallback_name,
             "service": svc,
             "path": obj_path,
             "icon_name": "",
             "status": "Active",
         }
+        if not meta.get("title"):
+            meta["title"] = meta.get("id") or fallback_name
+        if not meta.get("service"):
+            meta["service"] = svc
         self.items[(svc, obj_path)] = meta
         self._flush()
         self.StatusNotifierItemRegistered(f"{svc}{obj_path}")
