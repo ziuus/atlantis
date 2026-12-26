@@ -83,6 +83,42 @@ pub struct GlassParams {
     pub element_type: f32,
 }
 
+/// Samples the exact wallpaper region behind a text label or control so pure
+/// Liquid Glass keeps full transparency while every letter stays razor-sharp.
+/// Returns `(primary_ink, secondary_ink, shadow_rgba, region_is_light)`.
+pub fn adaptive_ink(
+    crop: Option<&[u8]>,
+    dims: (usize, usize),
+    center: (f32, f32),
+    half: (i32, i32),
+    theme_mode: u32,
+    fallback_is_light: bool,
+) -> ([u8; 4], [u8; 4], [u8; 4], bool) {
+    let is_light = match theme_mode {
+        1 => false,
+        2 => true,
+        _ => crate::dock::DockWidget::region_is_light(crop, dims, center, half, fallback_is_light),
+    };
+    if is_light {
+        // Bright local region (snow, clouds, pale sky): crisp obsidian ink, no white halo.
+        (
+            [10, 14, 22, 255],
+            [24, 32, 46, 235],
+            [255, 255, 255, 0],
+            true,
+        )
+    } else {
+        // Dark or busy mid-tone region: pure white ink + subtle dark optical shadow.
+        let shadow_a = if theme_mode == 1 { 150 } else { 115 };
+        (
+            [252, 253, 255, 255],
+            [236, 240, 250, 238],
+            [0, 0, 0, shadow_a],
+            false,
+        )
+    }
+}
+
 /// Builds a floating top-level Liquid Glass tile (used in `PanelLayout::Fragmented`).
 pub fn floating_tile(
     x: f32,

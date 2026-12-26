@@ -765,8 +765,13 @@ impl DockWidget {
 
     /// Pure single-ink typography without colliding light/dark duplicate shadows.
     pub fn optical_shadow(is_light: bool, is_liquid: bool, alpha: f32) -> [u8; 4] {
-        let _ = (is_light, is_liquid, alpha);
-        [0, 0, 0, 0]
+        // Pure Liquid Glass legibility: never draw ugly white halos behind dark ink.
+        // Behind white ink on clear glass, add a delicate dark optical shadow only.
+        if is_light || !is_liquid {
+            [0, 0, 0, 0]
+        } else {
+            [0, 0, 0, (112.0 * alpha.clamp(0.0, 1.0)).round() as u8]
+        }
     }
 
     pub fn expand(&mut self) {

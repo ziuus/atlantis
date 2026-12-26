@@ -517,10 +517,11 @@ impl RightControlState {
         } else {
             [218, 226, 240, 195]
         };
-        let col_shadow = if fragmented {
-            crate::dock::DockWidget::optical_shadow(is_light, style_mode >= 1.5, 0.85)
-        } else {
+        let col_shadow = if is_light {
             [0, 0, 0, 0]
+        } else {
+            let a = if fragmented { 130 } else { 105 };
+            [0, 0, 0, a]
         };
         let tile_bg = if use_glass_tiles {
             [0, 0, 0, 0]

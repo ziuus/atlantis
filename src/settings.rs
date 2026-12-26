@@ -585,15 +585,11 @@ impl SettingsWidget {
         let left = (self.width as f32 - CARD_W) * 0.5;
         let top = (self.height as f32 - CARD_H) * 0.5;
         let is_light = self.effective_is_light();
-        let ink = if is_light {
-            [14, 18, 26, 255]
-        } else {
-            [250, 252, 255, 255]
-        };
-        let sub = if is_light {
-            [40, 48, 64, 195]
-        } else {
-            [216, 224, 240, 185]
+        let dims = (self.width as usize, self.height as usize);
+        let crop = self.wallpaper_crop.as_deref();
+        let theme_mode = self.theme_mode;
+        let ink_at = |cx: f32, cy: f32, hw: i32, hh: i32| {
+            crate::appearance::adaptive_ink(crop, dims, (cx, cy), (hw, hh), theme_mode, is_light)
         };
         let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
             || self.sub_glass == crate::appearance::SubGlassMode::Glass;
@@ -605,30 +601,26 @@ impl SettingsWidget {
             [255, 255, 255, 18]
         };
         let tile_hi = if is_light {
-            [0, 0, 0, 26]
+            [0, 0, 0, 28]
         } else {
-            [255, 255, 255, 34]
-        };
-        let pill_on = if is_light {
-            [255, 255, 255, 210]
-        } else {
-            [255, 255, 255, 48]
+            [255, 255, 255, 38]
         };
         let accent = [
             self.accent_color[0],
             self.accent_color[1],
             self.accent_color[2],
-            255,
+            232,
         ];
         let accent_ink = crate::theme::contrast_ink(self.accent_color);
         let div = if is_light {
-            [0, 0, 0, 20]
+            [0, 0, 0, 26]
         } else {
-            [255, 255, 255, 22]
+            [255, 255, 255, 30]
         };
         let buf = &mut self.overlay_buffer;
 
-        // Header
+        // Header — sample exact local pixels behind title and subtitle.
+        let (h_ink, _, h_sh, _) = ink_at(left + 115.0, top + 32.0, 90, 14);
         self.font.draw_text_centered_y(
             buf,
             self.width,
@@ -637,10 +629,11 @@ impl SettingsWidget {
             left + 28.0,
             top + 32.0,
             18.0,
-            ink,
-            [0, 0, 0, 0],
+            h_ink,
+            h_sh,
             FontWeight::SemiBold,
         );
+        let (_, sub_ink, sub_sh, _) = ink_at(left + 150.0, top + 54.0, 120, 10);
         self.font.draw_text_centered_y(
             buf,
             self.width,
@@ -649,8 +642,8 @@ impl SettingsWidget {
             left + 28.0,
             top + 54.0,
             11.8,
-            sub,
-            [0, 0, 0, 0],
+            sub_ink,
+            sub_sh,
             FontWeight::Medium,
         );
         let close_bg = if self.hovered == Some(Hit::Close) {
@@ -669,6 +662,7 @@ impl SettingsWidget {
             9.0,
             close_bg,
         );
+        let (cl_ink, _, cl_sh, _) = ink_at(left + CARD_W - 36.0, top + 36.0, 14, 14);
         self.font.draw_text_centered(
             buf,
             self.width,
@@ -677,8 +671,8 @@ impl SettingsWidget {
             left + CARD_W - 36.0,
             top + 35.5,
             14.0,
-            ink,
-            [0, 0, 0, 0],
+            cl_ink,
+            cl_sh,
             FontWeight::SemiBold,
         );
         UIFont::draw_segment(
@@ -692,6 +686,7 @@ impl SettingsWidget {
         );
 
         let seg_row = |buf: &mut [u8], y: f32, label: &str, opts: &[(&str, bool, Hit)]| {
+            let (_, lbl_ink, lbl_sh, _) = ink_at(left + 78.0, top + y, 52, 12);
             self.font.draw_text_centered_y(
                 buf,
                 self.width,
@@ -700,8 +695,8 @@ impl SettingsWidget {
                 left + 28.0,
                 top + y,
                 13.0,
-                sub,
-                [0, 0, 0, 0],
+                lbl_ink,
+                lbl_sh,
                 FontWeight::SemiBold,
             );
             let n = opts.len() as f32;
@@ -721,7 +716,15 @@ impl SettingsWidget {
             );
             for (i, &(text, active, hit)) in opts.iter().enumerate() {
                 let scx = track_x + sw * (i as f32 + 0.5);
-                if active {
+                let (opt_ink, opt_sub, opt_sh, opt_light) =
+                    ink_at(scx, top + y, (sw * 0.42) as i32, 12);
+                let fg = if active {
+                    // High-contrast solid selection capsule matching Behavior pills
+                    let sel_bg = if opt_light {
+                        [12, 16, 26, 218]
+                    } else {
+                        [248, 250, 255, 224]
+                    };
                     UIFont::draw_rounded_rect_fill(
                         buf,
                         self.width,
@@ -731,21 +734,30 @@ impl SettingsWidget {
                         sw * 0.5 - 3.0,
                         13.5,
                         8.0,
-                        pill_on,
+                        sel_bg,
                     );
-                } else if self.hovered == Some(hit) {
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        scx,
-                        top + y,
-                        sw * 0.5 - 3.0,
-                        13.5,
-                        8.0,
-                        tile_hi,
-                    );
-                }
+                    if opt_light {
+                        [252, 253, 255, 255]
+                    } else {
+                        [10, 14, 22, 255]
+                    }
+                } else {
+                    if self.hovered == Some(hit) {
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            scx,
+                            top + y,
+                            sw * 0.5 - 3.0,
+                            13.5,
+                            8.0,
+                            tile_hi,
+                        );
+                    }
+                    let _ = opt_ink;
+                    opt_sub
+                };
                 self.font.draw_text_centered(
                     buf,
                     self.width,
@@ -754,8 +766,8 @@ impl SettingsWidget {
                     scx,
                     top + y,
                     12.2,
-                    if active { ink } else { sub },
-                    [0, 0, 0, 0],
+                    fg,
+                    if active { [0, 0, 0, 0] } else { opt_sh },
                     FontWeight::SemiBold,
                 );
             }
@@ -822,6 +834,7 @@ impl SettingsWidget {
         );
 
         // Toggle pills row
+        let (_, b_ink, b_sh, _) = ink_at(left + 72.0, top + 286.0, 48, 12);
         self.font.draw_text_centered_y(
             buf,
             self.width,
@@ -830,8 +843,8 @@ impl SettingsWidget {
             left + 28.0,
             top + 286.0,
             13.0,
-            sub,
-            [0, 0, 0, 0],
+            b_ink,
+            b_sh,
             FontWeight::SemiBold,
         );
         let tw = 348.0 / 4.0;
@@ -845,6 +858,7 @@ impl SettingsWidget {
         .enumerate()
         {
             let cx = left + 166.0 + tw * (i as f32 + 0.5);
+            let (p_ink, _, p_sh, _) = ink_at(cx, top + 286.0, (tw * 0.42) as i32, 12);
             let bg = if *on {
                 accent
             } else if self.hovered == Some(*hit) {
@@ -871,8 +885,8 @@ impl SettingsWidget {
                 cx,
                 top + 286.0,
                 11.8,
-                if *on { accent_ink } else { ink },
-                [0, 0, 0, 0],
+                if *on { accent_ink } else { p_ink },
+                if *on { [0, 0, 0, 0] } else { p_sh },
                 FontWeight::SemiBold,
             );
         }
@@ -950,6 +964,7 @@ impl SettingsWidget {
         );
 
         // Font Scale stepper
+        let (_, fs_lbl, fs_sh, _) = ink_at(left + 72.0, top + 480.0, 48, 12);
         self.font.draw_text_centered_y(
             buf,
             self.width,
@@ -958,11 +973,14 @@ impl SettingsWidget {
             left + 28.0,
             top + 480.0,
             13.0,
-            sub,
-            [0, 0, 0, 0],
+            fs_lbl,
+            fs_sh,
             FontWeight::SemiBold,
         );
         let pct_str = format!("{}%", (self.font_scale * 100.0).round() as u32);
+        let (fm_ink, _, fm_sh, _) = ink_at(left + 220.0, top + 480.0, 36, 12);
+        let (fv_ink, _, fv_sh, _) = ink_at(left + 340.0, top + 480.0, 36, 12);
+        let (fp_ink, _, fp_sh, _) = ink_at(left + 460.0, top + 480.0, 36, 12);
         UIFont::draw_rounded_rect_fill(
             buf,
             self.width,
@@ -986,8 +1004,8 @@ impl SettingsWidget {
             left + 220.0,
             top + 480.0,
             16.0,
-            ink,
-            [0, 0, 0, 0],
+            fm_ink,
+            fm_sh,
             FontWeight::SemiBold,
         );
         self.font.draw_text_centered(
@@ -998,8 +1016,8 @@ impl SettingsWidget {
             left + 340.0,
             top + 480.0,
             13.5,
-            ink,
-            [0, 0, 0, 0],
+            fv_ink,
+            fv_sh,
             FontWeight::SemiBold,
         );
         UIFont::draw_rounded_rect_fill(
@@ -1025,8 +1043,8 @@ impl SettingsWidget {
             left + 460.0,
             top + 480.0,
             16.0,
-            ink,
-            [0, 0, 0, 0],
+            fp_ink,
+            fp_sh,
             FontWeight::SemiBold,
         );
 
@@ -1043,6 +1061,7 @@ impl SettingsWidget {
         .enumerate()
         {
             let cx = left + 26.0 + fw * (i as f32 + 0.5);
+            let (fi_ink, _, fi_sh, _) = ink_at(cx, top + 518.0, (fw * 0.42) as i32, 12);
             UIFont::draw_rounded_rect_fill(
                 buf,
                 self.width,
@@ -1066,8 +1085,8 @@ impl SettingsWidget {
                 cx,
                 top + 518.0,
                 11.6,
-                ink,
-                [0, 0, 0, 0],
+                fi_ink,
+                fi_sh,
                 FontWeight::SemiBold,
             );
         }
