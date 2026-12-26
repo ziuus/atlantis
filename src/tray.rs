@@ -33,6 +33,31 @@ pub const TRAY_W: u32 = 212;
 pub const TRAY_H: u32 = 38;
 const PILL_H: f32 = 34.0;
 const SLOT_W: f32 = 30.0;
+
+/// Resolve `atlantis-tray.py` across user-local source installs, sibling binary
+/// installs (`PREFIX`), and Arch/system package installs (`/usr/bin`).
+pub fn tray_script_path() -> Option<String> {
+    if let Ok(home) = std::env::var("HOME") {
+        let local = format!("{home}/.local/bin/atlantis-tray.py");
+        if std::path::Path::new(&local).exists() {
+            return Some(local);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("atlantis-tray.py");
+            if sibling.exists() {
+                return Some(sibling.to_string_lossy().into_owned());
+            }
+        }
+    }
+    for sys_path in ["/usr/bin/atlantis-tray.py", "/usr/local/bin/atlantis-tray.py"] {
+        if std::path::Path::new(sys_path).exists() {
+            return Some(sys_path.to_string());
+        }
+    }
+    None
+}
 const ICON_SZ: u32 = 20;
 const MAX_ITEMS: usize = 6;
 const RIGHT_MARGIN: i32 = 104;
@@ -324,8 +349,9 @@ impl TrayWidget {
     }
 
     fn run_helper(cmd: &str, item: &TrayItem, x: i32, y: i32) {
-        let home = std::env::var("HOME").unwrap_or_default();
-        let script = format!("{home}/.local/bin/atlantis-tray.py");
+        let Some(script) = tray_script_path() else {
+            return;
+        };
         let _ = Command::new("python3")
             .args([
                 &script,
@@ -456,9 +482,9 @@ impl TrayWidget {
                 self.overlay_buffer.fill(0);
             }
             let ink = if is_light {
-                [14, 18, 26, 255]
+                [0, 0, 0, 255]
             } else {
-                [248, 250, 255, 255]
+                [255, 255, 255, 255]
             };
             let hover_bg = if is_light {
                 [0, 0, 0, 20]

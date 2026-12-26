@@ -503,26 +503,21 @@ impl RightControlState {
         theme_mode: u32,
         power_save: bool,
         use_glass_tiles: bool,
-        fragmented: bool,
+        _fragmented: bool,
     ) {
         let x0 = 18.0 + offset_x;
         let full_w = 324.0f32;
         let col_ink = if is_light {
-            [14, 18, 26, 255]
+            [0, 0, 0, 255]
         } else {
-            [248, 250, 255, 255]
+            [255, 255, 255, 255]
         };
         let col_sub = if is_light {
-            [40, 48, 64, 200]
+            [0, 0, 0, 215]
         } else {
-            [218, 226, 240, 195]
+            [255, 255, 255, 215]
         };
-        let col_shadow = if is_light {
-            [0, 0, 0, 0]
-        } else {
-            let a = if fragmented { 130 } else { 105 };
-            [0, 0, 0, a]
-        };
+        let col_shadow = [0, 0, 0, 0];
         let tile_bg = if use_glass_tiles {
             [0, 0, 0, 0]
         } else if is_light {
@@ -1828,7 +1823,7 @@ impl ControlCenterWidget {
             if t < 0.35 {
                 let comp_a = ((0.35 - t) / 0.35).clamp(0.0, 1.0);
                 let ink = if is_light {
-                    [10, 14, 22, (255.0 * comp_a) as u8]
+                    [0, 0, 0, (255.0 * comp_a) as u8]
                 } else {
                     [255, 255, 255, (255.0 * comp_a) as u8]
                 };

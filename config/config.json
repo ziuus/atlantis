@@ -1,9 +1,11 @@
 {
   "animation_speed": 1.0,
+  "app_backdrop_solid": false,
   "blur_radius": 0.0,
   "clock": {
     "animation_speed": 1.0,
     "blur_radius": 0.0,
+    "edge_position": "middle",
     "edge_style": "curved",
     "enabled": true,
     "style_mode": 2.0
@@ -45,11 +47,15 @@
     "blur_radius": 0.0,
     "enabled": true,
     "hover_to_expand": true,
+    "icon_style": "color",
     "mode": "floating",
     "style_mode": 2.0
   },
+  "font_scale": 1.08,
+  "hover_effects": true,
   "island": {
     "animation_speed": 1.0,
+    "auto_hide": false,
     "blur_radius": 0.0,
     "edge_style": "curved",
     "fillet_radius_compact": 10.0,
@@ -84,13 +90,20 @@
     ],
     "style_mode": 2.0
   },
+  "launcher_descriptions": true,
+  "launcher_details": false,
+  "panel_layout": "unified",
+  "power_save": false,
   "style_mode": 2.0,
+  "sub_glass": "flat",
   "theme_mode": 0,
   "todo": {
     "animation_speed": 1.0,
     "blur_radius": 0.0,
+    "edge_position": "middle",
     "edge_style": "straight",
     "enabled": true,
     "style_mode": 2.0
-  }
+  },
+  "tray_strip": true
 }

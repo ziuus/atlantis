@@ -365,16 +365,16 @@ impl LockApp {
                 _ => st.is_light,
             };
             let ink = if is_light {
-                [14, 18, 26, 255]
+                [0, 0, 0, 255]
             } else {
-                [250, 252, 255, 255]
+                [255, 255, 255, 255]
             };
             let sub = if is_light {
-                [38, 46, 62, 210]
+                [0, 0, 0, 215]
             } else {
-                [220, 228, 244, 210]
+                [255, 255, 255, 220]
             };
-            let shadow = crate::dock::DockWidget::optical_shadow(is_light, style_mode >= 1.5, 0.9);
+            let shadow = [0, 0, 0, 0];
             let cx = w as f32 * 0.5;
             let cy = h as f32 * 0.5;
 

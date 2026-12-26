@@ -947,18 +947,14 @@ impl ClockWidget {
         let t = self.size_spring.value.clamp(0.0, 1.0);
         let is_light = self.effective_is_light();
         let ink = if is_light {
-            if self.pure_bw {
-                [0, 0, 0, 255]
-            } else {
-                [14, 18, 26, 255]
-            }
+            [0, 0, 0, 255]
         } else {
             [255, 255, 255, 255]
         };
         let sub_ink = if is_light {
-            [36, 44, 58, 195]
+            [0, 0, 0, 215]
         } else {
-            [225, 232, 244, 180]
+            [255, 255, 255, 215]
         };
         let muted = if is_light {
             [52, 62, 78, 140]

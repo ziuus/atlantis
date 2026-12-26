@@ -317,9 +317,9 @@ impl OsdWidget {
             }
             let is_light = self.effective_is_light();
             let ink = if is_light {
-                [14, 18, 26, 255]
+                [0, 0, 0, 255]
             } else {
-                [248, 250, 255, 255]
+                [255, 255, 255, 255]
             };
             let track = if is_light {
                 [0, 0, 0, 32]

@@ -1629,6 +1629,8 @@ impl LauncherWidget {
     fn tray_entries(filter: &str) -> Vec<DesktopApp> {
         let home = std::env::var("HOME").unwrap_or_default();
         let path = format!("{home}/.local/state/atlantis_tray.json");
+        let tray_bin = crate::tray::tray_script_path()
+            .unwrap_or_else(|| format!("{home}/.local/bin/atlantis-tray.py"));
         let mut items = Vec::new();
         if let Ok(content) = std::fs::read_to_string(&path) {
             if let Ok(serde_json::Value::Array(list)) = serde_json::from_str(&content) {
@@ -1666,7 +1668,7 @@ impl LauncherWidget {
                     items.push(DesktopApp {
                         name: title,
                         exec: format!(
-                            "\"{home}/.local/bin/atlantis-tray.py\" activate '{svc_esc}' '{path_esc}'"
+                            "\"{tray_bin}\" activate '{svc_esc}' '{path_esc}'"
                         ),
                         comment: format!("{status} · Enter to activate"),
                         icon,
@@ -1678,7 +1680,7 @@ impl LauncherWidget {
         if items.is_empty() {
             items.push(DesktopApp {
                 name: "No tray apps registered".into(),
-                exec: format!("\"{home}/.local/bin/atlantis-tray.py\" daemon &"),
+                exec: format!("\"{tray_bin}\" daemon &"),
                 comment: "Background SNI watcher active — start Discord/Steam/OBS".into(),
                 icon: "preferences-desktop-notification".into(),
                 is_action: true,

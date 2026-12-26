@@ -2153,17 +2153,13 @@ fn main() {
 
     // Start async cold-cache wallpaper decode BEFORE GPU init so they overlap
     // Launch optional lightweight SNI StatusNotifierWatcher helper (exits silently if another owns the bus).
-    {
-        let tray_home = std::env::var("HOME").unwrap_or_default();
-        let tray_script = format!("{}/.local/bin/atlantis-tray.py", tray_home);
-        if std::path::Path::new(&tray_script).exists() {
-            let _ = std::process::Command::new("python3")
-                .args([&tray_script, "daemon"])
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
-        }
+    if let Some(tray_script) = tray::tray_script_path() {
+        let _ = std::process::Command::new("python3")
+            .args([&tray_script, "daemon"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
     }
 
     let mut wallpaper_mgr = WallpaperManager::new_async(Some(wakeup_write_fd));

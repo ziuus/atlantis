@@ -695,6 +695,68 @@ impl DockWidget {
     }
 
     /// Sample wallpaper luminance over a configurable rectangular region around `center`.
+    pub fn region_luminance(
+        crop_opt: Option<&[u8]>,
+        dims: (usize, usize),
+        center: (f32, f32),
+        half: (i32, i32),
+    ) -> Option<f32> {
+        let (w, h) = dims;
+        let (cx, cy) = center;
+        let (half_w, half_h) = half;
+        let crop = crop_opt?;
+        if crop.len() != w * h * 4 || w == 0 || h == 0 {
+            return None;
+        }
+        let lut = Self::srgb_lin_lut();
+        let icx = cx as i32;
+        let icy = cy as i32;
+        let step = if half_w.max(half_h) > 22 {
+            5usize
+        } else {
+            2usize
+        };
+        let mut total_lum = 0.0f64;
+        let mut count = 0usize;
+        for dy in (-half_h..=half_h).step_by(step) {
+            let y = icy + dy;
+            if y < 0 || y >= h as i32 {
+                continue;
+            }
+            for dx in (-half_w..=half_w).step_by(step) {
+                let x = icx + dx;
+                if x < 0 || x >= w as i32 {
+                    continue;
+                }
+                let idx = (y as usize * w + x as usize) * 4;
+                if idx + 2 < crop.len() {
+                    let y_lin = 0.2126 * lut[crop[idx] as usize]
+                        + 0.7152 * lut[crop[idx + 1] as usize]
+                        + 0.0722 * lut[crop[idx + 2] as usize];
+                    total_lum += y_lin as f64;
+                    count += 1;
+                }
+            }
+        }
+        (count > 0).then_some((total_lum / count as f64) as f32)
+    }
+
+    /// Exact WCAG equal-contrast crossover between pitch white (`#FFFFFF`) and pitch black
+    /// (`#000000`): `(1.05)/(L+0.05) == (L+0.05)/(0.05)` -> `L ≈ 0.179`.
+    /// Returns `true` when pitch black ink has higher contrast than pitch white ink.
+    pub fn text_is_light(
+        crop_opt: Option<&[u8]>,
+        dims: (usize, usize),
+        center: (f32, f32),
+        half: (i32, i32),
+        fallback_is_light: bool,
+    ) -> bool {
+        Self::region_luminance(crop_opt, dims, center, half)
+            .map(|avg| avg > 0.179)
+            .unwrap_or(fallback_is_light)
+    }
+
+    /// Sample wallpaper luminance over a configurable rectangular region around `center`.
     pub fn region_is_light(
         crop_opt: Option<&[u8]>,
         dims: (usize, usize),
@@ -702,50 +764,10 @@ impl DockWidget {
         half: (i32, i32),
         fallback_is_light: bool,
     ) -> bool {
-        let (w, h) = dims;
-        let (cx, cy) = center;
-        let (half_w, half_h) = half;
-        if let Some(crop) = crop_opt {
-            if crop.len() != w * h * 4 || w == 0 || h == 0 {
-                return fallback_is_light;
-            }
-            let lut = Self::srgb_lin_lut();
-            let icx = cx as i32;
-            let icy = cy as i32;
-            let step = if half_w.max(half_h) > 22 {
-                5usize
-            } else {
-                2usize
-            };
-            let mut total_lum = 0.0f64;
-            let mut count = 0usize;
-            for dy in (-half_h..=half_h).step_by(step) {
-                let y = icy + dy;
-                if y < 0 || y >= h as i32 {
-                    continue;
-                }
-                for dx in (-half_w..=half_w).step_by(step) {
-                    let x = icx + dx;
-                    if x < 0 || x >= w as i32 {
-                        continue;
-                    }
-                    let idx = (y as usize * w + x as usize) * 4;
-                    if idx + 2 < crop.len() {
-                        let y_lin = 0.2126 * lut[crop[idx] as usize]
-                            + 0.7152 * lut[crop[idx + 1] as usize]
-                            + 0.0722 * lut[crop[idx + 2] as usize];
-                        total_lum += y_lin as f64;
-                        count += 1;
-                    }
-                }
-            }
-            if count > 0 {
-                let avg = (total_lum / count as f64) as f32;
-                // Dark ink only on truly bright areas; keep mid-tones crisp white.
-                return avg > 0.45;
-            }
-        }
-        fallback_is_light
+        Self::region_luminance(crop_opt, dims, center, half)
+            // Dark ink only on truly bright areas; keep mid-tones crisp white.
+            .map(|avg| avg > 0.45)
+            .unwrap_or(fallback_is_light)
     }
 
     /// Sample wallpaper luminance locally around a given surface coordinate (e.g. icon center).

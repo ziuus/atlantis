@@ -555,18 +555,14 @@ impl PowerMenuWidget {
             let is_light = self.effective_is_light();
             let a_u8 = |v: f32| (v * t).round().clamp(0.0, 255.0) as u8;
             let ink = if is_light {
-                if self.pure_bw {
-                    [0, 0, 0, a_u8(255.0)]
-                } else {
-                    [14, 18, 26, a_u8(255.0)]
-                }
+                [0, 0, 0, a_u8(255.0)]
             } else {
-                [248, 250, 255, a_u8(255.0)]
+                [255, 255, 255, a_u8(255.0)]
             };
             let sub = if is_light {
-                [40, 48, 64, a_u8(190.0)]
+                [0, 0, 0, a_u8(215.0)]
             } else {
-                [214, 224, 238, a_u8(190.0)]
+                [255, 255, 255, a_u8(215.0)]
             };
             let shadow = [0, 0, 0, 0];
 
