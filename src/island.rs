@@ -356,6 +356,7 @@ pub struct NotificationData {
 
 type ArtPendingPayload = (String, Vec<u8>, Vec<u8>, Vec<u8>, bool);
 type ArtPendingSlot = std::sync::Arc<std::sync::Mutex<Option<ArtPendingPayload>>>;
+type LyricsPendingSlot = std::sync::Arc<std::sync::Mutex<Option<(String, Vec<(f32, String)>)>>>;
 
 #[derive(Debug, Clone)]
 pub struct MusicState {
@@ -373,7 +374,89 @@ pub struct MusicState {
     pub art_thumb_small: Option<Vec<u8>>,
     pub art_thumb_wide: Option<Vec<u8>>,
     pub art_pending: ArtPendingSlot,
+    pub lyrics_key: String,
+    pub lyrics_lines: Vec<(f32, String)>,
+    pub lyrics_pending: LyricsPendingSlot,
     pub disc_rotation: f32,
+}
+
+impl MusicState {
+    /// Return the synced lyric line matching `elapsed_sec`, if loaded.
+    pub fn current_lyric(&self) -> Option<&str> {
+        if self.lyrics_lines.is_empty() {
+            return None;
+        }
+        let mut cur: Option<&str> = None;
+        for (ts, line) in &self.lyrics_lines {
+            if *ts <= self.elapsed_sec + 0.35 {
+                if !line.trim().is_empty() {
+                    cur = Some(line.as_str());
+                }
+            } else {
+                break;
+            }
+        }
+        cur
+    }
+}
+
+fn parse_lrc(raw: &str) -> Vec<(f32, String)> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let Some(rest) = line.strip_prefix('[') else {
+            continue;
+        };
+        let Some((ts_str, text)) = rest.split_once(']') else {
+            continue;
+        };
+        let Some((mm_s, ss_s)) = ts_str.split_once(':') else {
+            continue;
+        };
+        let (Ok(mm), Ok(ss)) = (mm_s.trim().parse::<f32>(), ss_s.trim().parse::<f32>()) else {
+            continue;
+        };
+        let clean = text.trim();
+        if !clean.is_empty() {
+            out.push((mm * 60.0 + ss, clean.to_string()));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+fn spawn_lyrics_fetch(artist: String, title: String, key: String, slot: LyricsPendingSlot) {
+    if artist.is_empty() || title.is_empty() || artist == "System Idle" {
+        return;
+    }
+    std::thread::spawn(move || {
+        let out = Command::new("curl")
+            .args([
+                "-sS",
+                "--max-time",
+                "4",
+                "--get",
+                "--data-urlencode",
+                &format!("track_name={title}"),
+                "--data-urlencode",
+                &format!("artist_name={artist}"),
+                "https://lrclib.net/api/get",
+            ])
+            .output();
+        if let Ok(o) = out {
+            if o.status.success() {
+                if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&o.stdout) {
+                    if let Some(synced) = val.get("syncedLyrics").and_then(|v| v.as_str()) {
+                        let parsed = parse_lrc(synced);
+                        if !parsed.is_empty() {
+                            if let Ok(mut guard) = slot.lock() {
+                                *guard = Some((key, parsed));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
 }
 
 #[derive(Debug, Clone)]
@@ -1336,6 +1419,9 @@ impl IslandWidget {
                 art_thumb_small: None,
                 art_thumb_wide: None,
                 art_pending: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                lyrics_key: String::new(),
+                lyrics_lines: Vec::new(),
+                lyrics_pending: std::sync::Arc::new(std::sync::Mutex::new(None)),
                 disc_rotation: 0.0,
             },
             last_music_poll: Instant::now() - Duration::from_secs(10),
@@ -2942,6 +3028,28 @@ impl IslandWidget {
                         if parts.len() > 1 && !parts[1].is_empty() {
                             self.music.artist = parts[1].to_string();
                         }
+                        if let Ok(mut guard) = self.music.lyrics_pending.try_lock() {
+                            if let Some((k, lines)) = guard.take() {
+                                if k == self.music.lyrics_key {
+                                    self.music.lyrics_lines = lines;
+                                    self.overlay_dirty = true;
+                                }
+                            }
+                        }
+                        let new_lk = format!("{}|{}", self.music.artist, self.music.title);
+                        if new_lk != self.music.lyrics_key
+                            && !self.music.title.is_empty()
+                            && self.music.artist != "System Idle"
+                        {
+                            self.music.lyrics_key = new_lk.clone();
+                            self.music.lyrics_lines.clear();
+                            spawn_lyrics_fetch(
+                                self.music.artist.clone(),
+                                self.music.title.clone(),
+                                new_lk,
+                                self.music.lyrics_pending.clone(),
+                            );
+                        }
                         if parts.len() > 2 {
                             if let Ok(len_us) = parts[2].parse::<f32>() {
                                 if len_us > 1000.0 {
@@ -3985,14 +4093,23 @@ impl IslandWidget {
                     FontWeight::Medium,
                 );
 
-                let subtitle =
-                    if !self.music.album.is_empty() && self.music.album != self.music.title {
+                let subtitle = if self.music.is_playing {
+                    if let Some(lyric) = self.music.current_lyric() {
+                        lyric.to_string()
+                    } else if !self.music.album.is_empty() && self.music.album != self.music.title {
                         format!("{} • {}", self.music.artist, self.music.album)
                     } else if !self.music.artist.is_empty() {
                         self.music.artist.clone()
                     } else {
                         "Ready to stream".to_string()
-                    };
+                    }
+                } else if !self.music.album.is_empty() && self.music.album != self.music.title {
+                    format!("{} • {}", self.music.artist, self.music.album)
+                } else if !self.music.artist.is_empty() {
+                    self.music.artist.clone()
+                } else {
+                    "Ready to stream".to_string()
+                };
                 let subtitle = safe_truncate(&subtitle, 32);
                 self.font.draw_text(
                     buf,
@@ -5866,6 +5983,7 @@ impl IslandWidget {
         }
         self.music.title.hash(&mut h);
         self.music.artist.hash(&mut h);
+        self.music.current_lyric().hash(&mut h);
         self.music.art_thumb_small.is_some().hash(&mut h);
         self.music.art_thumb_wide.is_some().hash(&mut h);
         Self::query_active_workspace().hash(&mut h);
