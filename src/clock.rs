@@ -197,6 +197,9 @@ pub struct ClockWidget {
     hovered_target: Option<HitTarget>,
     pub pending_action: HubAction,
     pub pending_ripple: Option<[f32; 2]>,
+    pub weather_temp: String,
+    pub weather_cond: String,
+    pub last_weather_poll: Instant,
 
     pub is_window_overlapping: bool,
     pub app_backdrop_solid: bool,
@@ -330,6 +333,9 @@ impl ClockWidget {
             hovered_target: None,
             pending_action: HubAction::None,
             pending_ripple: None,
+            weather_temp: String::new(),
+            weather_cond: String::new(),
+            last_weather_poll: Instant::now() - Duration::from_secs(3600),
 
             is_window_overlapping: false,
             app_backdrop_solid: false,
@@ -834,7 +840,23 @@ impl ClockWidget {
     pub fn update_physics(&mut self, dt: f32) -> bool {
         if self.sys_stats.last_poll.elapsed() >= Duration::from_secs(2) {
             self.sys_stats.poll();
+            if let Ok(raw) = std::fs::read_to_string(Self::weather_cache_path()) {
+                let trimmed = raw.trim();
+                if let Some((temp, cond)) = trimmed.split_once(' ') {
+                    let t = temp.trim_start_matches('+').to_string();
+                    let c = cond.trim().chars().take(16).collect::<String>();
+                    if t != self.weather_temp || c != self.weather_cond {
+                        self.weather_temp = t;
+                        self.weather_cond = c;
+                    }
+                }
+            }
             self.overlay_dirty = true;
+        }
+        // Async weather refresh every 15 min via background thread (zero UI stall)
+        if self.last_weather_poll.elapsed() >= Duration::from_secs(900) {
+            self.last_weather_poll = Instant::now();
+            Self::spawn_weather_fetch();
         }
         if !self.is_compact
             && !self.is_hovered
@@ -897,6 +919,8 @@ impl ClockWidget {
         ((self.sys_stats.ram_used_gb * 10.0) as i32).hash(&mut h);
         self.sys_stats.bat_pct.hash(&mut h);
         self.sys_stats.bat_charging.hash(&mut h);
+        self.weather_temp.hash(&mut h);
+        self.weather_cond.hash(&mut h);
         self.accent_color.hash(&mut h);
         if let Some(t) = self.hovered_target {
             (t as u8).hash(&mut h);
@@ -1164,7 +1188,43 @@ impl ClockWidget {
             [0, 0, 0, 0],
             FontWeight::SemiBold,
         );
-        let subtitle = if self.sys_stats.cpu_temp_c > 0 {
+        if !self.weather_temp.is_empty() {
+            let wt = self.weather_temp.as_str();
+            let ww = self.font.measure_text(wt, 13.0, FontWeight::SemiBold) + 18.0;
+            let wcx = left + CARD_W - 22.0 - ww * 0.5;
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                self.width,
+                self.height,
+                wcx,
+                top + 76.0,
+                ww * 0.5,
+                13.0,
+                9.0,
+                tile_bg,
+            );
+            self.font.draw_text_centered(
+                buf,
+                self.width,
+                self.height,
+                wt,
+                wcx,
+                top + 76.0,
+                12.5,
+                ink,
+                [0, 0, 0, 0],
+                FontWeight::SemiBold,
+            );
+        }
+        let subtitle = if !self.weather_cond.is_empty() {
+            format!(
+                "{} · {} · Up {}h {}m",
+                now.format("%a, %b %-d"),
+                self.weather_cond,
+                self.sys_stats.uptime_hrs,
+                self.sys_stats.uptime_mins
+            )
+        } else if self.sys_stats.cpu_temp_c > 0 {
             format!(
                 "{} · Up {}h {}m · {}°C",
                 now.format("%a, %b %-d"),
@@ -1880,4 +1940,32 @@ pub fn is_recording_active() -> bool {
         .args(["-x", "wf-recorder"])
         .output()
         .is_ok_and(|o| o.status.success())
+}
+
+impl ClockWidget {
+    fn weather_cache_path() -> String {
+        let home = std::env::var("HOME").unwrap_or_default();
+        format!("{home}/.local/state/atlantis_weather.txt")
+    }
+
+    fn spawn_weather_fetch() {
+        let path = Self::weather_cache_path();
+        std::thread::spawn(move || {
+            if let Ok(out) = Command::new("curl")
+                .args(["-sS", "--max-time", "5", "https://wttr.in/?format=%t+%C"])
+                .output()
+            {
+                if out.status.success() {
+                    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    // Guard against HTML error pages / empty output
+                    if !text.is_empty() && !text.contains('<') && text.len() < 48 {
+                        if let Some(parent) = std::path::Path::new(&path).parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        let _ = std::fs::write(&path, text);
+                    }
+                }
+            }
+        });
+    }
 }
