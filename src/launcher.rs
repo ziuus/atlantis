@@ -1275,6 +1275,13 @@ impl LauncherWidget {
     fn system_actions() -> Vec<DesktopApp> {
         vec![
             DesktopApp {
+                name: "Keybinds".into(),
+                exec: "echo launcher > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Browse live Hyprland shortcuts (>keys)".into(),
+                icon: "input-keyboard".into(),
+                is_action: true,
+            },
+            DesktopApp {
                 name: "Open Windows".into(),
                 exec: "echo windows > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
                 comment: "Switch open windows across workspaces (>win)".into(),
@@ -1680,6 +1687,125 @@ impl LauncherWidget {
         items
     }
 
+    fn keybind_entries(filter: &str) -> Vec<DesktopApp> {
+        let mut items = Vec::new();
+        if let Ok(out) = Command::new("hyprctl").args(["binds", "-j"]).output() {
+            if out.status.success() {
+                if let Ok(serde_json::Value::Array(list)) = serde_json::from_slice(&out.stdout) {
+                    for b in list {
+                        let key = b.get("key").and_then(|v| v.as_str()).unwrap_or("");
+                        if key.is_empty() {
+                            continue;
+                        }
+                        let mask = b.get("modmask").and_then(|v| v.as_u64()).unwrap_or(0);
+                        let mut mods = Vec::new();
+                        if mask & 64 != 0 {
+                            mods.push("Super");
+                        }
+                        if mask & 4 != 0 {
+                            mods.push("Ctrl");
+                        }
+                        if mask & 8 != 0 {
+                            mods.push("Alt");
+                        }
+                        if mask & 1 != 0 {
+                            mods.push("Shift");
+                        }
+                        let combo = if mods.is_empty() {
+                            key.to_string()
+                        } else {
+                            format!("{}+{}", mods.join("+"), key)
+                        };
+                        let disp = b.get("dispatcher").and_then(|v| v.as_str()).unwrap_or("");
+                        let arg = b.get("arg").and_then(|v| v.as_str()).unwrap_or("");
+                        let desc = b.get("description").and_then(|v| v.as_str()).unwrap_or("");
+                        let comment = if !desc.is_empty() {
+                            desc.to_string()
+                        } else if arg.is_empty() {
+                            disp.to_string()
+                        } else {
+                            format!("{disp} {arg}")
+                        };
+                        if !filter.is_empty()
+                            && !combo.to_lowercase().contains(filter)
+                            && !comment.to_lowercase().contains(filter)
+                        {
+                            continue;
+                        }
+                        let combo_esc = combo.replace('\'', "'\\''");
+                        items.push(DesktopApp {
+                            name: combo,
+                            exec: format!("wl-copy '{combo_esc}'"),
+                            comment,
+                            icon: "input-keyboard".into(),
+                            is_action: true,
+                        });
+                    }
+                }
+            }
+        }
+        if items.is_empty() {
+            items.push(DesktopApp {
+                name: "No matching keybinds".into(),
+                exec: "true".into(),
+                comment: "Type >keys <term> to filter live Hyprland binds".into(),
+                icon: "input-keyboard".into(),
+                is_action: true,
+            });
+        }
+        items
+    }
+
+    fn todo_entries(raw_arg: &str) -> Vec<DesktopApp> {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let path = format!("{home}/.local/state/todos.json");
+        let mut items = Vec::new();
+        let trimmed = raw_arg.trim();
+        if !trimmed.is_empty() {
+            items.push(DesktopApp {
+                name: format!("Add task: {trimmed}"),
+                exec: format!("__atlantis_todo_add__:{trimmed}"),
+                comment: "Enter saves directly to ~/.local/state/todos.json".into(),
+                icon: "checkbox-checked".into(),
+                is_action: true,
+            });
+        }
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
+                if let Some(arr) = val.get("tasks").and_then(|v| v.as_array()) {
+                    for t in arr.iter().take(10) {
+                        let text = t.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                        let done = t.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
+                        if text.is_empty() {
+                            continue;
+                        }
+                        items.push(DesktopApp {
+                            name: if done {
+                                format!("[done] {text}")
+                            } else {
+                                text.to_string()
+                            },
+                            exec: "echo todo > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                            comment: "Enter opens Tasks panel".into(),
+                            icon: "emblem-ok-symbolic".into(),
+                            is_action: true,
+                        });
+                    }
+                }
+            }
+        }
+        if items.is_empty() {
+            items.push(DesktopApp {
+                name: "Open Tasks Panel".into(),
+                exec: "echo todo > \"$XDG_RUNTIME_DIR/atlantis.fifo\"".into(),
+                comment: "Type >todo <task> to quick-add from keyboard".into(),
+                icon: "checkbox-checked".into(),
+                is_action: true,
+            });
+        }
+        items
+    }
+
     fn refilter(&mut self) {
         self.filtered.clear();
         let q = self.query.trim().to_lowercase();
@@ -1737,6 +1863,31 @@ impl LauncherWidget {
             for item in Self::window_entries(rest.trim()) {
                 self.filtered.push(SearchResult::App(item));
             }
+        } else if let Some(rest) = q
+            .strip_prefix(">keys")
+            .or_else(|| q.strip_prefix(">binds"))
+            .or_else(|| q.strip_prefix("keys "))
+            .or_else(|| {
+                if q == "keys" || q == "binds" {
+                    Some("")
+                } else {
+                    None
+                }
+            })
+        {
+            for item in Self::keybind_entries(rest.trim()) {
+                self.filtered.push(SearchResult::App(item));
+            }
+        } else if let Some(raw_rest) = self
+            .query
+            .trim()
+            .strip_prefix(">todo")
+            .or_else(|| self.query.trim().strip_prefix(">task"))
+            .or_else(|| self.query.trim().strip_prefix("todo "))
+        {
+            for item in Self::todo_entries(raw_rest) {
+                self.filtered.push(SearchResult::App(item));
+            }
         } else if let Some(cmd_q) = q.strip_prefix('>') {
             let cq = cmd_q.trim();
             for act in Self::system_actions() {
@@ -1789,6 +1940,34 @@ impl LauncherWidget {
                 self.close();
             }
             SearchResult::App(app) => {
+                if let Some(task_text) = app.exec.strip_prefix("__atlantis_todo_add__:") {
+                    let task_text = task_text.trim();
+                    if !task_text.is_empty() {
+                        let home = std::env::var("HOME").unwrap_or_default();
+                        let dir = format!("{home}/.local/state");
+                        let _ = std::fs::create_dir_all(&dir);
+                        let path = format!("{dir}/todos.json");
+                        let mut val = std::fs::read_to_string(&path)
+                            .ok()
+                            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                            .unwrap_or_else(
+                                || serde_json::json!({ "lastResetDate": "", "tasks": [] }),
+                            );
+                        if let Some(arr) = val.get_mut("tasks").and_then(|v| v.as_array_mut()) {
+                            arr.push(serde_json::json!({
+                                "text": task_text,
+                                "done": false,
+                                "type": "general",
+                                "lastCompletedDate": ""
+                            }));
+                        }
+                        if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+                            let _ = std::fs::write(&path, pretty);
+                        }
+                    }
+                    self.close();
+                    return;
+                }
                 *self.freq.entry(app.name.clone()).or_insert(0) += 1;
                 self.save_freq();
                 let _ = Command::new("sh").args(["-c", &app.exec]).spawn();
@@ -1804,6 +1983,12 @@ impl LauncherWidget {
         let is_tray = q.starts_with(">tray") || q == "tray" || q.starts_with("tray ");
         let is_notif = q.starts_with(">notif") || q == "notifs" || q.starts_with("notifs ");
         let is_win = q.starts_with(">win") || q == "win" || q == "windows" || q.starts_with("win ");
+        let is_keys = q.starts_with(">keys")
+            || q.starts_with(">binds")
+            || q == "keys"
+            || q == "binds"
+            || q.starts_with("keys ");
+        let is_todo = q.starts_with(">todo") || q.starts_with(">task") || q.starts_with("todo ");
         let is_actions_mode = q.starts_with('>');
         let is_calc_mode = Self::eval_math(&self.query).is_some();
         let mode_label = if is_clip {
@@ -1816,6 +2001,10 @@ impl LauncherWidget {
             "Notifs"
         } else if is_win {
             "Windows"
+        } else if is_keys {
+            "Keys"
+        } else if is_todo {
+            "Todo"
         } else if is_actions_mode {
             "Actions"
         } else if is_calc_mode {
