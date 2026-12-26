@@ -624,10 +624,11 @@ impl SettingsWidget {
             [255, 255, 255, 34]
         };
         // ONE calm unified active pill style across the whole panel (no checkerboard).
+        // High alpha prevents linear-space snow bleed from turning black pills mid-grey.
         let (active_bg, active_fg) = if is_light {
-            ([0, 0, 0, 212], [255, 255, 255, 255])
+            ([0, 0, 0, 245], [255, 255, 255, 255])
         } else {
-            ([255, 255, 255, 226], [0, 0, 0, 255])
+            ([255, 255, 255, 245], [0, 0, 0, 255])
         };
         let div = if is_light {
             [0, 0, 0, 24]
