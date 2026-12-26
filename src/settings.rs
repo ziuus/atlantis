@@ -585,11 +585,11 @@ impl SettingsWidget {
         let left = (self.width as f32 - CARD_W) * 0.5;
         let top = (self.height as f32 - CARD_H) * 0.5;
         let is_light = self.effective_is_light();
-        // ONE calm, cohesive surface polarity across the entire panel — never checkerboard!
+        // ONE calm, cohesive surface polarity across the entire panel — crisp ink, light shadow.
         let (ink, sub, shadow) = if is_light {
-            ([12, 16, 24, 255], [24, 32, 46, 232], [0, 0, 0, 0])
+            ([12, 16, 24, 255], [22, 28, 40, 244], [0, 0, 0, 0])
         } else {
-            ([252, 253, 255, 255], [228, 234, 246, 224], [0, 0, 0, 118])
+            ([255, 255, 255, 255], [244, 247, 255, 248], [0, 0, 0, 68])
         };
         let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
             || self.sub_glass == crate::appearance::SubGlassMode::Glass;
