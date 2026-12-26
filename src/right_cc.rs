@@ -518,6 +518,25 @@ impl RightControlState {
             [255, 255, 255, 215]
         };
         let col_shadow = [0, 0, 0, 0];
+        // Subtle zero-blur translucent glass separation so the card reads cleanly over busy trees/snow.
+        if !_fragmented {
+            let card_wash = if is_light {
+                [255, 255, 255, 72]
+            } else {
+                [8, 10, 16, 98]
+            };
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                content_w,
+                content_h,
+                offset_x + content_w as f32 * 0.5,
+                content_h as f32 * 0.5,
+                content_w as f32 * 0.5,
+                content_h as f32 * 0.5,
+                Tokens::RADIUS_OUTER,
+                card_wash,
+            );
+        }
         let tile_bg = if use_glass_tiles {
             [0, 0, 0, 0]
         } else if is_light {

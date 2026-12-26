@@ -2397,7 +2397,57 @@ impl LauncherWidget {
 
         let mut buf = std::mem::take(&mut self.static_overlay);
 
-        // ── 1. PURE CRYSTAL SEARCH CAPSULE (ZERO SHADE/TINT FILL) ────────────
+        // ── 1. SEARCH CAPSULE (ZERO BLUR + AIRY TRANSLUCENT GLASS WASH) ──────
+        let search_wash = if search_light {
+            [255, 255, 255, 96]
+        } else {
+            [8, 10, 16, 108]
+        };
+        let panel_wash = if panel_light {
+            [255, 255, 255, 90]
+        } else {
+            [8, 10, 16, 102]
+        };
+        UIFont::draw_rounded_rect_fill(
+            &mut buf,
+            self.width,
+            self.height,
+            l.search_x + l.search_w * 0.5,
+            l.search_y + l.search_h * 0.5 + slide_y,
+            l.search_w * 0.5,
+            l.search_h * 0.5,
+            l.search_h * 0.5,
+            search_wash,
+        );
+        UIFont::draw_rounded_rect_fill(
+            &mut buf,
+            self.width,
+            self.height,
+            l.panel_x + l.panel_w * 0.5,
+            l.panel_y + l.panel_h * 0.5 + slide_y,
+            l.panel_w * 0.5,
+            l.panel_h * 0.5,
+            PANEL_RADIUS,
+            panel_wash,
+        );
+        if self.show_details {
+            let detail_wash = if detail_light {
+                [255, 255, 255, 90]
+            } else {
+                [8, 10, 16, 102]
+            };
+            UIFont::draw_rounded_rect_fill(
+                &mut buf,
+                self.width,
+                self.height,
+                l.detail_x + l.detail_w * 0.5,
+                l.detail_y + l.detail_h * 0.5 + slide_y,
+                l.detail_w * 0.5,
+                l.detail_h * 0.5,
+                PANEL_RADIUS,
+                detail_wash,
+            );
+        }
         let search_cy = l.search_y + l.search_h * 0.5 + slide_y;
         Self::draw_search_icon(
             &mut buf,
@@ -2410,8 +2460,8 @@ impl LauncherWidget {
 
         let p = self.search_pills(&l);
 
-        let q_weight = FontWeight::Medium;
-        let q_size = 15.5;
+        let q_weight = FontWeight::SemiBold;
+        let q_size = 16.0;
         let q_start = l.search_x + 52.0;
         let max_q_w = (p.desc_cx - p.desc_hw - 12.0 - q_start).max(120.0);
         let display_q = if self.query.is_empty() {
