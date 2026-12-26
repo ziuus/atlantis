@@ -59,20 +59,26 @@
 
 ---
 
-## 🚀 Turnkey Installation
+## 🚀 Turnkey Installation (100% Reversible)
 
-### One-Line Automated Installer
+Every file Atlantis overwrites is backed up to `~/.local/state/atlantis-backup/` (`initial` symlink preserved across upgrades) so you can revert byte-for-byte at any time.
+
+### From Source (Recommended)
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/ziuus/atlantis/master/install.sh | bash
+git clone -b design/glass-contrast https://github.com/ziuus/atlantis.git
+cd atlantis
+./install.sh --dry-run            # Preview every planned change
+./install.sh --deps               # Install system deps + build + enable atlantis.service
+./install.sh --disable-conflicts  # Optional: stop waybar/swaync/mako/dunst (restored on uninstall)
 ```
 
-### From Source
+### Status & Exact Revert
 
 ```bash
-git clone https://github.com/ziuus/atlantis.git
-cd atlantis
-./install.sh --systemd
+./install.sh --status    # Check binary, systemd unit, and snapshot state
+./uninstall.sh           # Stop Atlantis, restore snapshot & re-enable stopped services
+./uninstall.sh --purge   # Same, plus remove config, cache, state, and backups (keeps todos.json)
 ```
 
 ### Arch Linux (PKGBUILD)

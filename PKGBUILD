@@ -10,6 +10,7 @@ depends=(
     'wayland'
     'wayland-protocols'
     'libxkbcommon'
+    'pam'
     'vulkan-icd-loader'
     'wireplumber'
     'playerctl'
@@ -18,9 +19,14 @@ depends=(
     'python-gobject'
 )
 optdepends=(
-    'brightnessctl: display brightness controls in dynamic island'
+    'brightnessctl: display brightness controls in Control Center'
     'btop: system resource monitoring launcher'
-    'hyprlock: lock screen trigger in power menu'
+    'wl-clipboard: clipboard copy support for >clip, >keys, and calculator'
+    'grim: screenshot capture'
+    'slurp: region selection for screenshots and recording'
+    'cliphist: clipboard history (>clip)'
+    'wf-recorder: screen recording'
+    'hyprlock: fallback lock screen when ext-session-lock-v1 is unavailable'
     'foot: default lightweight terminal emulator'
 )
 makedepends=('cargo' 'git')
@@ -48,6 +54,8 @@ package() {
     cd "$srcdir/$pkgname"
     install -Dm755 "target/release/atlantis" "$pkgdir/usr/bin/atlantis"
     ln -sf atlantis "$pkgdir/usr/bin/liquid-shell"
+
+    install -Dm755 "scripts/atlantis-tray.py" "$pkgdir/usr/bin/atlantis-tray.py"
 
     install -Dm755 "bin/atlantis-ctl" "$pkgdir/usr/bin/atlantis-ctl"
     ln -sf atlantis-ctl "$pkgdir/usr/bin/island-ctl"
