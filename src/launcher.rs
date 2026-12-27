@@ -687,45 +687,21 @@ impl LauncherWidget {
         if self.theme_mode != 0 {
             return self.effective_is_light();
         }
-        let l = self.layout();
-        crate::dock::DockWidget::text_is_light(
-            self.wallpaper_crop.as_deref(),
-            (self.width as usize, self.height as usize),
-            (
-                l.search_x + l.search_w * 0.35,
-                l.search_y + l.search_h * 0.5,
-            ),
-            ((l.search_w * 0.30) as i32, (l.search_h * 0.45) as i32),
-            self.effective_is_light(),
-        )
+        self.cached_search_light
     }
 
     fn panel_light_cached(&self) -> bool {
         if self.theme_mode != 0 {
             return self.effective_is_light();
         }
-        let l = self.layout();
-        crate::dock::DockWidget::text_is_light(
-            self.wallpaper_crop.as_deref(),
-            (self.width as usize, self.height as usize),
-            (l.panel_x + l.panel_w * 0.5, l.panel_y + l.panel_h * 0.5),
-            ((l.panel_w * 0.42) as i32, (l.panel_h * 0.42) as i32),
-            self.effective_is_light(),
-        )
+        self.cached_panel_light
     }
 
     fn detail_light_cached(&self) -> bool {
         if self.theme_mode != 0 {
             return self.effective_is_light();
         }
-        let l = self.layout();
-        crate::dock::DockWidget::text_is_light(
-            self.wallpaper_crop.as_deref(),
-            (self.width as usize, self.height as usize),
-            (l.detail_x + l.detail_w * 0.5, l.detail_y + l.detail_h * 0.5),
-            ((l.detail_w * 0.42) as i32, (l.detail_h * 0.42) as i32),
-            self.effective_is_light(),
-        )
+        self.cached_detail_light
     }
 
     fn lens_palette(&self, lens_light: bool, alpha: f32) -> LensColors {

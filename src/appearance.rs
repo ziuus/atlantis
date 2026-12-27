@@ -143,7 +143,7 @@ pub fn nested_tile(
         .fresnel(0.28 + boost * 0.3)
         .rim_boost(0.42 + boost)
         .style_mode(p.style_mode)
-        .element_type(p.element_type)
+        .element_type(27.5)
         .deformation(0.0)
         .pointer_pos(p.pointer.0, p.pointer.1)
 }

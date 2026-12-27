@@ -519,7 +519,11 @@ impl RightControlState {
         };
         let col_shadow = [0, 0, 0, 0];
         let tile_bg = if use_glass_tiles {
-            [0, 0, 0, 0]
+            if is_light {
+                [0, 0, 0, 12]
+            } else {
+                [255, 255, 255, 16]
+            }
         } else if is_light {
             [0, 0, 0, 14]
         } else {
