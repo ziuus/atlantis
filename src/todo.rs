@@ -1553,23 +1553,26 @@ impl TodoWidget {
         let agenda_offset_x = (1.0 - self.tab_spring.value) * CARD_W;
 
         let is_light = self.effective_is_light();
-        let is_liquid = self.effective_style_mode() >= 1.5;
-        let opt_shadow = crate::dock::DockWidget::optical_shadow(is_light, is_liquid, 1.0);
+        let col_shadow = if is_light {
+            [0, 0, 0, 0]
+        } else {
+            [0, 0, 0, 105]
+        };
 
-        // Single solid pure black / pure white typography with zero color mixing or drop shadows.
+        // Single solid pure black / pure white typography with delicate dark micro-shadow on white ink.
         let col_ink = if is_light {
             [0, 0, 0, 255]
         } else {
             [255, 255, 255, 255]
         };
         let (col_primary, col_secondary, col_dimmed, _col_accent, col_shadow) =
-            (col_ink, col_ink, col_ink, col_ink, opt_shadow);
+            (col_ink, col_ink, col_ink, col_ink, col_shadow);
 
         // ── Top Segmented Tabs: "Tasks ({count})" & "Agenda" (cy = 32.5) ──
         let selected_ink = if is_light {
-            [0, 0, 0, 255]
-        } else {
             [255, 255, 255, 255]
+        } else {
+            [0, 0, 0, 255]
         };
         let tab_t = self.tab_spring.value.clamp(0.0, 1.0);
 
@@ -1587,19 +1590,19 @@ impl TodoWidget {
                 16.0,
                 10.0,
                 if is_light {
-                    [0, 0, 0, 14]
+                    [0, 0, 0, 8]
                 } else {
-                    [255, 255, 255, 7]
+                    [255, 255, 255, 5]
                 },
             );
         }
 
-        // Sliding Active Tab Pill (2 segments: Tasks 94, Agenda 214)
+        // Sliding Active Tab Pill (crisp Apple ceramic pill)
         let tab_pill_cx = 94.0 + tab_t * 120.0;
         let pill_fill = if is_light {
-            [255, 255, 255, 130]
+            [0, 0, 0, 226]
         } else {
-            [255, 255, 255, 26]
+            [255, 255, 255, 236]
         };
         UIFont::draw_rounded_rect_fill(
             buf,
@@ -1613,18 +1616,16 @@ impl TodoWidget {
             pill_fill,
         );
 
-        // Top Right: Settings Icon Button
+        // Top Right: Clean SF-style sliders icon button (matches Control Center)
         let is_settings_active = self.is_cal_editing;
         let settings_bg = if is_settings_active {
             if is_light {
-                Tokens::INNER_TILE_BG_HOVER_LIGHT
+                [0, 0, 0, 24]
             } else {
-                Tokens::INNER_TILE_BG_HOVER_DARK
+                [255, 255, 255, 22]
             }
-        } else if is_light {
-            Tokens::INNER_TILE_BG_LIGHT
         } else {
-            Tokens::INNER_TILE_BG_DARK
+            [0, 0, 0, 0]
         };
         UIFont::draw_rounded_rect_fill(
             buf,
@@ -1637,34 +1638,62 @@ impl TodoWidget {
             8.0,
             settings_bg,
         );
-        let settings_col = if is_light {
-            if self.pure_bw {
-                [0, 0, 0, 255]
-            } else {
-                [12, 16, 24, 255]
-            }
-        } else {
-            if self.pure_bw {
-                [255, 255, 255, 255]
-            } else {
-                Tokens::TEXT_PRIMARY
-            }
-        };
-        UIFont::draw_settings_icon(buf, content_w, content_h, 330.0, 32.5, settings_col);
+        let settings_col = col_ink;
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            content_w,
+            content_h,
+            330.0,
+            29.5,
+            6.0,
+            0.9,
+            0.9,
+            [settings_col[0], settings_col[1], settings_col[2], 190],
+        );
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            content_w,
+            content_h,
+            327.4,
+            29.5,
+            2.1,
+            2.1,
+            2.1,
+            settings_col,
+        );
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            content_w,
+            content_h,
+            330.0,
+            35.5,
+            6.0,
+            0.9,
+            0.9,
+            [settings_col[0], settings_col[1], settings_col[2], 190],
+        );
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            content_w,
+            content_h,
+            332.6,
+            35.5,
+            2.1,
+            2.1,
+            2.1,
+            settings_col,
+        );
 
         let tasks_count = self.todos.tasks.len();
         let tasks_label = format!("Tasks {}", tasks_count);
         let tab_col = |active: bool| {
             if active {
                 selected_ink
-            } else if self.pure_bw {
-                col_primary
-            } else if is_light {
-                [18, 24, 34, 255]
             } else {
-                [210, 220, 235, 230]
+                col_primary
             }
         };
+        let tab_sh = |active: bool| if active { [0, 0, 0, 0] } else { col_shadow };
         self.font.draw_text_centered(
             buf,
             content_w,
@@ -1674,7 +1703,7 @@ impl TodoWidget {
             32.5,
             13.2,
             tab_col(tab_t < 0.5),
-            [0, 0, 0, 0],
+            tab_sh(tab_t < 0.5),
             FontWeight::SemiBold,
         );
         self.font.draw_text_centered(
@@ -1686,7 +1715,7 @@ impl TodoWidget {
             32.5,
             13.2,
             tab_col(tab_t >= 0.5),
-            [0, 0, 0, 0],
+            tab_sh(tab_t >= 0.5),
             FontWeight::SemiBold,
         );
 
@@ -1709,18 +1738,18 @@ impl TodoWidget {
                     13.0,
                     8.0,
                     if is_light {
-                        [0, 0, 0, 14]
+                        [0, 0, 0, 8]
                     } else {
-                        [255, 255, 255, 7]
+                        [255, 255, 255, 5]
                     },
                 );
             }
 
-            // Sliding active filter pill (Liquid Glass Lens)
+            // Sliding active filter pill (crisp Apple ceramic pill)
             let filter_pill_fill = if is_light {
-                [255, 255, 255, 110]
+                [0, 0, 0, 224]
             } else {
-                [255, 255, 255, 20]
+                [255, 255, 255, 236]
             };
             UIFont::draw_rounded_rect_fill(
                 buf,

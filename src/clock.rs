@@ -959,7 +959,7 @@ impl ClockWidget {
         let muted = if is_light {
             [0, 0, 0, 185]
         } else {
-            [255, 255, 255, 195]
+            [255, 255, 255, 205]
         };
         let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
             || self.sub_glass == crate::appearance::SubGlassMode::Glass;
@@ -1257,6 +1257,11 @@ impl ClockWidget {
             FontWeight::Medium,
         );
 
+        let bar_track = apply_a(if ink[0] == 0 {
+            [0, 0, 0, 30]
+        } else {
+            [255, 255, 255, 36]
+        });
         // 3 floating telemetry columns (zero heavy boxes — hairline dividers only)
         let col_w = (CARD_W - 44.0) / 3.0;
         let ram_pct = if self.sys_stats.ram_total_gb > 0.1 {
@@ -1323,7 +1328,7 @@ impl ClockWidget {
                 [0, 0, 0, 0],
                 FontWeight::SemiBold,
             );
-            // Sleek thin glass rail bar
+            // Sleek macOS-grade telemetry rail bar (always visible even in glass-tile mode)
             let bw = col_w - 28.0;
             let bar_y = top + 168.0;
             UIFont::draw_rounded_rect_fill(
@@ -1333,9 +1338,9 @@ impl ClockWidget {
                 cx,
                 bar_y,
                 bw * 0.5,
-                2.2,
-                2.2,
-                tile_bg,
+                2.5,
+                2.5,
+                bar_track,
             );
             let fw = (bw * frac.clamp(0.06, 1.0)).max(5.0);
             let bar_col = if i == 2 && self.sys_stats.bat_charging {
@@ -1350,8 +1355,8 @@ impl ClockWidget {
                 cx - bw * 0.5 + fw * 0.5,
                 bar_y,
                 fw * 0.5,
-                2.2,
-                2.2,
+                2.5,
+                2.5,
                 bar_col,
             );
         }
@@ -1856,9 +1861,13 @@ impl ClockWidget {
                 label,
                 cx,
                 top + 418.0,
-                12.5,
+                12.8,
                 ink,
-                [0, 0, 0, 0],
+                if is_light {
+                    [0, 0, 0, 0]
+                } else {
+                    [0, 0, 0, 96]
+                },
                 FontWeight::SemiBold,
             );
         }
