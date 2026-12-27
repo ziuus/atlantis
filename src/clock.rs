@@ -957,42 +957,40 @@ impl ClockWidget {
             [255, 255, 255, 215]
         };
         let muted = if is_light {
-            [52, 62, 78, 140]
+            [0, 0, 0, 185]
         } else {
-            [210, 218, 234, 130]
+            [255, 255, 255, 195]
         };
         let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
             || self.sub_glass == crate::appearance::SubGlassMode::Glass;
         let tile_bg = if use_glass_tiles {
             [0, 0, 0, 0]
         } else if is_light {
-            [0, 0, 0, 14]
+            [0, 0, 0, 6]
         } else {
-            [255, 255, 255, 16]
+            [255, 255, 255, 4]
         };
         let tile_hover = if is_light {
-            [0, 0, 0, 24]
+            [0, 0, 0, 14]
         } else {
-            [255, 255, 255, 30]
+            [255, 255, 255, 12]
         };
         let div_col = if is_light {
-            [0, 0, 0, 22]
+            [0, 0, 0, 18]
         } else {
-            [255, 255, 255, 24]
+            [255, 255, 255, 18]
         };
-        let accent = [
-            self.accent_color[0],
-            self.accent_color[1],
-            self.accent_color[2],
-            255,
-        ];
-        let ac_luma =
-            0.2126 * accent[0] as f32 + 0.7152 * accent[1] as f32 + 0.0722 * accent[2] as f32;
-        let accent_ink = if ac_luma > 155.0 {
-            [12, 16, 24, 255]
+        let active_rgb = if self.accent_color == [0, 0, 0] {
+            if is_light {
+                [0, 0, 0]
+            } else {
+                [255, 255, 255]
+            }
         } else {
-            [255, 255, 255, 255]
+            self.accent_color
         };
+        let accent = [active_rgb[0], active_rgb[1], active_rgb[2], 238];
+        let accent_ink = crate::theme::contrast_ink(active_rgb);
 
         let (left, top, w, h) = self.card_rect();
         let buf = &mut self.overlay_buffer;
