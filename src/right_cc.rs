@@ -469,7 +469,8 @@ impl RightControlState {
     }
 
     fn apply_slider(&mut self, which: u8, lx: f32) {
-        let ratio = ((lx - 62.0) / 260.0).clamp(0.0, 1.0);
+        // Full-capsule slider spans x0 = 18.0..342.0 (width 324.0)
+        let ratio = ((lx - 18.0) / 324.0).clamp(0.0, 1.0);
         if which == 0 {
             let pct = (ratio * 100.0).round() as u32;
             if pct != self.vol_pct {
@@ -987,17 +988,17 @@ impl RightControlState {
             );
         }
 
-        // ── Rows 3 & 4: Sleek macOS 26 Glass Rail Sliders (no heavy white slab overlay) ──
+        // ── Rows 3 & 4: Full-Sized Apple iOS / macOS 26 Capsule Sliders ──
         let sliders = [
             (
-                208.0f32,
+                209.0f32,
                 "Sound",
                 self.vol_pct as f32 / 100.0,
                 format!("{}%", self.vol_pct),
                 true,
             ),
             (
-                264.0f32,
+                265.0f32,
                 "Display",
                 self.bright_pct as f32 / 100.0,
                 format!("{}%", self.bright_pct),
@@ -1005,48 +1006,89 @@ impl RightControlState {
             ),
         ];
         for (sy, label, ratio, pct_s, is_vol) in sliders {
-            // Subtle label above the rail with clean breathing room below top bezel
-            let label_y = sy - 7.5;
-            let rail_y = sy + 10.5;
-            let rail_left = x0 + 44.0;
-            let rail_right = x0 + full_w - 20.0;
-            let rail_w = (rail_right - rail_left).max(80.0);
-            let rail_cx = (rail_left + rail_right) * 0.5;
+            let cap_h = 46.0f32;
+            let cap_r = 18.0f32;
+            let clamped = ratio.clamp(0.0, 1.0);
+            let fill_w = (full_w * clamped).max(if clamped > 0.01 { 26.0 } else { 0.0 });
+            let cap_fill = if is_light {
+                [0, 0, 0, 224]
+            } else {
+                [255, 255, 255, 236]
+            };
+            let inv_ink = if is_light {
+                [255, 255, 255, 255]
+            } else {
+                [0, 0, 0, 255]
+            };
 
-            font.draw_text_centered_y(
-                buf,
-                content_w,
-                content_h,
-                label,
-                x0 + 18.0,
-                label_y,
-                12.8,
-                col_sub,
-                col_shadow,
-                FontWeight::SemiBold,
-            );
-            let pct_w = font.measure_text(&pct_s, 12.6, FontWeight::SemiBold);
-            font.draw_text_centered_y(
-                buf,
-                content_w,
-                content_h,
-                &pct_s,
-                x0 + full_w - pct_w - 16.0,
-                label_y,
-                12.6,
-                col_sub,
-                col_shadow,
-                FontWeight::SemiBold,
-            );
+            // Subtle capsule backing in Flat mode (zero flat grey slab in Glass mode)
+            if !use_glass_tiles {
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    content_w,
+                    content_h,
+                    x0 + full_w * 0.5,
+                    sy,
+                    full_w * 0.5,
+                    cap_h * 0.5,
+                    cap_r,
+                    tile_bg,
+                );
+            }
 
+            // Full-height rounded-SDF-clipped liquid white fill inside the glass capsule
+            if fill_w > 1.0 {
+                let x_min = x0.max(0.0) as i32;
+                let x_max = (x0 + fill_w).min(content_w as f32) as i32;
+                let y_min = (sy - cap_h * 0.5 - 1.0).max(0.0) as i32;
+                let y_max = (sy + cap_h * 0.5 + 1.0).min(content_h as f32) as i32;
+                let cx = x0 + full_w * 0.5;
+                let hw = full_w * 0.5 - cap_r;
+                let hh = cap_h * 0.5 - cap_r;
+                let fill_edge = x0 + fill_w;
+                for py in y_min..y_max {
+                    for px in x_min..x_max {
+                        let fx = px as f32 + 0.5;
+                        let fy = py as f32 + 0.5;
+                        let qx = (fx - cx).abs() - hw;
+                        let qy = (fy - sy).abs() - hh;
+                        let ox = qx.max(0.0);
+                        let oy = qy.max(0.0);
+                        let sdf = (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - cap_r;
+                        let cov_outer = (0.5 - sdf).clamp(0.0, 1.0);
+                        let cov_right = (fill_edge - fx + 0.5).clamp(0.0, 1.0);
+                        let cov = cov_outer * cov_right;
+                        if cov > 0.004 {
+                            let idx = (py as usize * content_w as usize + px as usize) * 4;
+                            let a = (cap_fill[3] as f32 / 255.0) * cov;
+                            let inv = 1.0 - a;
+                            let dst_a = buf[idx + 3] as f32 / 255.0;
+                            let out_a = a + dst_a * inv;
+                            if out_a > 0.001 {
+                                for c in 0..3 {
+                                    let src_p = cap_fill[c] as f32 / 255.0 * a;
+                                    let dst_p = buf[idx + c] as f32 / 255.0 * inv;
+                                    buf[idx + c] =
+                                        ((src_p + dst_p) / out_a * 255.0).clamp(0.0, 255.0) as u8;
+                                }
+                                buf[idx + 3] = (out_a * 255.0).clamp(0.0, 255.0) as u8;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Adaptive ink flip: dark ink over the white ceramic fill, white ink over clear glass
+            let over_icon = fill_w >= 30.0;
+            let icon_ink = if over_icon { inv_ink } else { col_ink };
             if is_vol {
                 crate::island::IslandWidget::draw_speaker_icon(
                     buf,
                     content_w,
                     content_h,
-                    x0 + 22.0,
-                    rail_y,
-                    col_ink,
+                    x0 + 24.0,
+                    sy,
+                    icon_ink,
                     !self.vol_muted && self.vol_pct > 0,
                 );
             } else {
@@ -1054,92 +1096,43 @@ impl RightControlState {
                     buf,
                     content_w,
                     content_h,
-                    x0 + 22.0,
-                    rail_y,
-                    col_ink,
+                    x0 + 24.0,
+                    sy,
+                    icon_ink,
                 );
             }
 
-            // Sleek macOS 26 Tahoe capsule track + elongated ceramic pill thumb
-            let track_col = if is_light {
-                [0, 0, 0, 28]
-            } else {
-                [255, 255, 255, 34]
-            };
-            let fill_col = if is_light {
-                [0, 0, 0, 232]
-            } else {
-                [255, 255, 255, 244]
-            };
-            let thumb_col = if is_light {
-                [18, 22, 30, 248]
-            } else {
-                [255, 255, 255, 252]
-            };
-            UIFont::draw_rounded_rect_fill(
+            let over_label = fill_w >= 68.0;
+            let lbl_ink = if over_label { inv_ink } else { col_ink };
+            let lbl_sh = if over_label { [0, 0, 0, 0] } else { col_shadow };
+            font.draw_text_centered_y(
                 buf,
                 content_w,
                 content_h,
-                rail_cx,
-                rail_y,
-                rail_w * 0.5,
-                3.0,
-                3.0,
-                track_col,
+                label,
+                x0 + 46.0,
+                sy,
+                13.5,
+                lbl_ink,
+                lbl_sh,
+                FontWeight::SemiBold,
             );
-            let clamped = ratio.clamp(0.0, 1.0);
-            let fill_w = (rail_w * clamped).max(6.0);
-            UIFont::draw_rounded_rect_fill(
+
+            let pct_w = font.measure_text(&pct_s, 13.0, FontWeight::SemiBold);
+            let over_pct = fill_w >= full_w - 30.0;
+            let pct_ink = if over_pct { inv_ink } else { col_ink };
+            let pct_sh = if over_pct { [0, 0, 0, 0] } else { col_shadow };
+            font.draw_text_centered_y(
                 buf,
                 content_w,
                 content_h,
-                rail_left + fill_w * 0.5,
-                rail_y,
-                fill_w * 0.5,
-                3.0,
-                3.0,
-                fill_col,
-            );
-            let thumb_x = (rail_left + rail_w * clamped).clamp(rail_left + 11.0, rail_right - 11.0);
-            // Soft contact shadow directly under the ceramic pill thumb
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                content_w,
-                content_h,
-                thumb_x,
-                rail_y + 1.2,
-                11.5,
-                7.0,
-                7.0,
-                [0, 0, 0, 92],
-            );
-            // Elongated Apple Liquid Glass pill thumb
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                content_w,
-                content_h,
-                thumb_x,
-                rail_y,
-                11.0,
-                6.5,
-                6.5,
-                thumb_col,
-            );
-            UIFont::draw_rounded_rect_stroke(
-                buf,
-                content_w,
-                content_h,
-                thumb_x,
-                rail_y,
-                10.5,
-                6.0,
-                6.0,
-                0.8,
-                if is_light {
-                    [255, 255, 255, 90]
-                } else {
-                    [0, 0, 0, 26]
-                },
+                &pct_s,
+                x0 + full_w - pct_w - 18.0,
+                sy,
+                13.0,
+                pct_ink,
+                pct_sh,
+                FontWeight::SemiBold,
             );
         }
 
