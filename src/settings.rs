@@ -139,6 +139,7 @@ pub struct SettingsWidget {
     pub cursor_pos: [f32; 2],
     pub is_hovered: bool,
     hovered: Option<Hit>,
+    hover_ramp: crate::appearance::HoverRamp,
     tab: SettingsTab,
 
     pub style_mode: f32,
@@ -231,6 +232,7 @@ impl SettingsWidget {
             cursor_pos: [-10.0, -10.0],
             is_hovered: false,
             hovered: None,
+            hover_ramp: crate::appearance::HoverRamp::new(),
             tab: SettingsTab::Look,
             style_mode: 2.0,
             theme_mode: 0,
@@ -345,6 +347,7 @@ impl SettingsWidget {
         }
         self.is_open = false;
         self.hovered = None;
+        self.hover_ramp.clear();
         self.open_spring.set_target(0.0);
         if self.power_save {
             self.open_spring.snap_to_target();
@@ -509,15 +512,17 @@ impl SettingsWidget {
                 let changed = hit != self.hovered;
                 self.hovered = hit;
                 if changed {
-                    self.overlay_dirty = true;
+                    self.hover_ramp.set_active(hit.map(Self::hit_key));
+                    self.needs_redraw = true;
                 }
-                changed || self.hover_effects
+                changed || self.hover_effects || self.hover_ramp.is_animating()
             }
             PointerEventKind::Leave { .. } => {
                 self.is_hovered = false;
                 self.hovered = None;
+                self.hover_ramp.set_active(None);
                 self.cursor_pos = [-10.0, -10.0];
-                self.overlay_dirty = true;
+                self.needs_redraw = true;
                 true
             }
             PointerEventKind::Press { button: 272, .. } => {
@@ -540,9 +545,7 @@ impl SettingsWidget {
                         self.pending_action = SettingsAction::SetBlur(r);
                     }
                     Hit::PureBw(b) => self.pending_action = SettingsAction::SetPureBw(b),
-                    Hit::LauncherDet => {
-                        self.pending_action = SettingsAction::ToggleLauncherDetails
-                    }
+                    Hit::LauncherDet => self.pending_action = SettingsAction::ToggleLauncherDetails,
                     Hit::LauncherDesc => self.pending_action = SettingsAction::ToggleLauncherDesc,
                     Hit::IslandAutoHide => {
                         self.pending_action = SettingsAction::ToggleIslandAutoHide
@@ -626,18 +629,44 @@ impl SettingsWidget {
         }
     }
 
+    fn hit_key(hit: Hit) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        std::mem::discriminant(&hit).hash(&mut h);
+        match hit {
+            Hit::Tab(t) => (t as u8).hash(&mut h),
+            Hit::Theme(v) => v.hash(&mut h),
+            Hit::Style(v)
+            | Hit::Blur(v)
+            | Hit::DockIcon(v)
+            | Hit::DockMode(v)
+            | Hit::EdgePos(v)
+            | Hit::PanelLayout(v)
+            | Hit::SubGlass(v) => v.hash(&mut h),
+            Hit::PureBw(b) | Hit::HeroClock(b) => b.hash(&mut h),
+            _ => {}
+        }
+        h.finish()
+    }
+
     pub fn update_physics(&mut self, dt: f32) -> bool {
         if self.power_save {
-            let changed = !self.open_spring.is_at_rest();
+            let changed = !self.open_spring.is_at_rest() || self.hover_ramp.is_animating();
             self.open_spring.snap_to_target();
+            self.hover_ramp.set_active(self.hovered.map(Self::hit_key));
+            self.hover_ramp.update(1.0);
             if changed {
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
             }
             return false;
         }
+        let hover_anim = self.hover_ramp.update(dt);
+        if hover_anim {
+            self.needs_redraw = true;
+        }
         if self.open_spring.is_at_rest() {
-            return false;
+            return self.hover_ramp.is_animating();
         }
         let eff_dt = dt.clamp(0.001, 0.05);
         let steps = (eff_dt * 240.0).ceil().clamp(1.0, 12.0) as usize;
@@ -677,9 +706,7 @@ impl SettingsWidget {
         self.tray_strip.hash(&mut h);
         ((self.font_scale * 100.0) as i32).hash(&mut h);
         self.accent_color.hash(&mut h);
-        if let Some(hit) = self.hovered {
-            std::mem::discriminant(&hit).hash(&mut h);
-        }
+        self.hover_ramp.hash_into(&mut h);
         h.finish()
     }
 
@@ -714,14 +741,20 @@ impl SettingsWidget {
         let tile = if use_glass_tiles {
             [0, 0, 0, 0]
         } else if is_light {
-            [0, 0, 0, 14]
+            [0, 0, 0, 5]
         } else {
-            [255, 255, 255, 18]
+            [255, 255, 255, 6]
         };
-        let tile_hi = if is_light {
-            [0, 0, 0, 28]
+        let tile_hi = if use_glass_tiles {
+            if is_light {
+                [0, 0, 0, 5]
+            } else {
+                [255, 255, 255, 6]
+            }
+        } else if is_light {
+            [0, 0, 0, 10]
         } else {
-            [255, 255, 255, 34]
+            [255, 255, 255, 12]
         };
         // ONE calm unified active pill style across the whole panel (no checkerboard).
         // High alpha prevents linear-space snow bleed from turning black pills mid-grey.
@@ -794,18 +827,21 @@ impl SettingsWidget {
                     8.0,
                     active_bg,
                 );
-            } else if self.hovered == Some(Hit::Tab(*t)) {
-                UIFont::draw_rounded_rect_fill(
-                    buf,
-                    self.width,
-                    self.height,
-                    cx,
-                    top + 34.0,
-                    41.0,
-                    13.5,
-                    8.0,
-                    tile_hi,
-                );
+            } else {
+                let ht = self.hover_ramp.get(Self::hit_key(Hit::Tab(*t)));
+                if ht > 0.01 {
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        cx,
+                        top + 34.0,
+                        41.0,
+                        13.5,
+                        8.0,
+                        crate::appearance::HoverRamp::lerp_rgba([0, 0, 0, 0], tile_hi, ht),
+                    );
+                }
             }
             let (ti, ts) = if active {
                 (active_fg, [0, 0, 0, 0])
@@ -825,11 +861,11 @@ impl SettingsWidget {
                 FontWeight::SemiBold,
             );
         }
-        let close_bg = if self.hovered == Some(Hit::Close) {
-            tile_hi
-        } else {
-            tile
-        };
+        let close_bg = crate::appearance::HoverRamp::lerp_rgba(
+            tile,
+            tile_hi,
+            self.hover_ramp.get(Self::hit_key(Hit::Close)),
+        );
         UIFont::draw_rounded_rect_fill(
             buf,
             self.width,
@@ -841,18 +877,15 @@ impl SettingsWidget {
             9.0,
             close_bg,
         );
-        let (x_ink, x_sh) = text_ink(left + CARD_W - 36.0, top + 35.5, 12, 12);
-        self.font.draw_text_centered(
+        let (x_ink, _x_sh) = text_ink(left + CARD_W - 36.0, top + 35.5, 12, 12);
+        UIFont::draw_close_icon(
             buf,
             self.width,
             self.height,
-            "x",
             left + CARD_W - 36.0,
-            top + 35.5,
-            14.0,
+            top + 36.0,
+            5.5,
             x_ink,
-            x_sh,
-            FontWeight::SemiBold,
         );
         UIFont::draw_segment(
             buf,
@@ -907,18 +940,21 @@ impl SettingsWidget {
                         8.0,
                         active_bg,
                     );
-                } else if self.hovered == Some(hit) {
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        scx,
-                        top + y,
-                        sw * 0.5 - 3.0,
-                        13.5,
-                        8.0,
-                        tile_hi,
-                    );
+                } else {
+                    let ht = self.hover_ramp.get(Self::hit_key(hit));
+                    if ht > 0.01 {
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            scx,
+                            top + y,
+                            sw * 0.5 - 3.0,
+                            13.5,
+                            8.0,
+                            crate::appearance::HoverRamp::lerp_rgba([0, 0, 0, 0], tile_hi, ht),
+                        );
+                    }
                 }
                 let (opt_ink, opt_sh) = if active {
                     (active_fg, [0, 0, 0, 0])
@@ -959,10 +995,12 @@ impl SettingsWidget {
                 let cx = left + 166.0 + tw * (i as f32 + 0.5);
                 let bg = if on {
                     active_bg
-                } else if self.hovered == Some(hit) {
-                    tile_hi
                 } else {
-                    tile
+                    crate::appearance::HoverRamp::lerp_rgba(
+                        tile,
+                        tile_hi,
+                        self.hover_ramp.get(Self::hit_key(hit)),
+                    )
                 };
                 UIFont::draw_rounded_rect_fill(
                     buf,
@@ -1108,11 +1146,11 @@ impl SettingsWidget {
                     46.0,
                     15.5,
                     9.0,
-                    if self.hovered == Some(Hit::FontMinus) {
-                        tile_hi
-                    } else {
-                        tile
-                    },
+                    crate::appearance::HoverRamp::lerp_rgba(
+                        tile,
+                        tile_hi,
+                        self.hover_ramp.get(Self::hit_key(Hit::FontMinus)),
+                    ),
                 );
                 let (fm_ink, fm_sh) = text_ink(left + 220.0, top + 448.0, 22, 9);
                 self.font.draw_text_centered(
@@ -1149,11 +1187,11 @@ impl SettingsWidget {
                     46.0,
                     15.5,
                     9.0,
-                    if self.hovered == Some(Hit::FontPlus) {
-                        tile_hi
-                    } else {
-                        tile
-                    },
+                    crate::appearance::HoverRamp::lerp_rgba(
+                        tile,
+                        tile_hi,
+                        self.hover_ramp.get(Self::hit_key(Hit::FontPlus)),
+                    ),
                 );
                 let (fp_ink, fp_sh) = text_ink(left + 460.0, top + 448.0, 22, 9);
                 self.font.draw_text_centered(
@@ -1248,7 +1286,11 @@ impl SettingsWidget {
                     "Launcher",
                     &[
                         ("Details", self.launcher_details, Hit::LauncherDet),
-                        ("Descriptions", self.launcher_descriptions, Hit::LauncherDesc),
+                        (
+                            "Descriptions",
+                            self.launcher_descriptions,
+                            Hit::LauncherDesc,
+                        ),
                     ],
                 );
                 toggle_row(
@@ -1303,11 +1345,11 @@ impl SettingsWidget {
                 fw * 0.5 - 4.0,
                 15.0,
                 9.0,
-                if self.hovered == Some(*hit) {
-                    tile_hi
-                } else {
-                    tile
-                },
+                crate::appearance::HoverRamp::lerp_rgba(
+                    tile,
+                    tile_hi,
+                    self.hover_ramp.get(Self::hit_key(*hit)),
+                ),
             );
             let (btn_ink, btn_sh) = text_ink(cx, top + 518.0, 32, 9);
             self.font.draw_text_centered(
@@ -1367,8 +1409,8 @@ impl SettingsWidget {
             );
             let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
             let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
-            // Opt in to silky interior bokeh ONLY for dense Settings menu cards.
-            let menu_blur = self.blur_radius.max(16.0);
+            // Balanced interior bokeh for dense Settings menu cards (respects user blur > 8px).
+            let menu_blur = self.blur_radius.max(8.0);
             let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(20);
             if !is_frag {
                 surfaces.push(

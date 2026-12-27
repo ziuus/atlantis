@@ -374,7 +374,20 @@ impl LockApp {
             } else {
                 [255, 255, 255, 220]
             };
-            let shadow = [0, 0, 0, 0];
+            let shadow = if is_light {
+                [0, 0, 0, 0]
+            } else {
+                [0, 0, 0, 110]
+            };
+            let accent_ui = if accent == [0, 0, 0] {
+                if is_light {
+                    [0, 0, 0]
+                } else {
+                    [255, 255, 255]
+                }
+            } else {
+                accent
+            };
             let cx = w as f32 * 0.5;
             let cy = h as f32 * 0.5;
 
@@ -501,7 +514,7 @@ impl LockApp {
                     cx,
                     pill_y + pill_h + 24.0,
                     12.5,
-                    [accent[0], accent[1], accent[2], 245],
+                    [accent_ui[0], accent_ui[1], accent_ui[2], 245],
                     shadow,
                     FontWeight::SemiBold,
                 );
@@ -533,9 +546,9 @@ impl LockApp {
                     15.0,
                     15.0,
                     15.0,
-                    [accent[0], accent[1], accent[2], 225],
+                    [accent_ui[0], accent_ui[1], accent_ui[2], 235],
                 );
-                let a_ink = crate::theme::contrast_ink(accent);
+                let a_ink = crate::theme::contrast_ink(accent_ui);
                 self.font.draw_text_centered(
                     &mut st.overlay_buf,
                     w,
@@ -563,9 +576,25 @@ impl LockApp {
                     12.5,
                     12.5,
                     if is_light {
-                        [0, 0, 0, 22]
+                        [0, 0, 0, 8]
                     } else {
-                        [255, 255, 255, 24]
+                        [255, 255, 255, 8]
+                    },
+                );
+                UIFont::draw_rounded_rect_stroke(
+                    &mut st.overlay_buf,
+                    w,
+                    h,
+                    bx,
+                    28.0,
+                    bw * 0.5,
+                    12.5,
+                    12.5,
+                    1.0,
+                    if is_light {
+                        [0, 0, 0, 42]
+                    } else {
+                        [255, 255, 255, 62]
                     },
                 );
                 self.font.draw_text_centered(

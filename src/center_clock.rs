@@ -482,22 +482,6 @@ impl CenterHeroClock {
         }
 
         let profile = self.zone_profile.as_ref();
-        let (col_day, col_day_shadow, col_day_halo) = self.zone_text_styling(
-            profile.map(|p| &p.day_zone),
-            COL_DAY_BASE_LIGHT,
-            COL_DAY_BASE_DARK,
-        );
-        let (col_date, col_date_shadow, col_date_halo) = self.zone_text_styling(
-            profile.map(|p| &p.date_zone),
-            COL_DATE_BASE_LIGHT,
-            COL_DATE_BASE_DARK,
-        );
-        let (period, period_shadow, period_halo) = self.zone_text_styling(
-            profile.map(|p| &p.numeral_zone),
-            COL_AMPM_BASE_LIGHT,
-            COL_AMPM_BASE_DARK,
-        );
-
         let now = Local::now();
         let wday_full = now.format("%A").to_string().to_uppercase();
         let date_full = now.format("%B %d, %Y").to_string().to_uppercase();
@@ -508,6 +492,114 @@ impl CenterHeroClock {
 
         let cx = (self.width as f32) * 0.5;
         let cy = (self.height as f32) * 0.5;
+
+        // Tight local background sampling so blazing streaks (e.g. lightning/sunbeams on dark walls)
+        // flip text ink or add a crisp 1px dark micro-shadow instead of vanishing white-on-white.
+        let sample_local_ink = |tx: f32,
+                                ty: f32,
+                                hw: i32,
+                                hh: i32,
+                                zone: Option<&ZoneMetrics>,
+                                base_l: [u8; 4],
+                                base_d: [u8; 4]|
+         -> ([u8; 4], [u8; 4], Option<[u8; 4]>) {
+            let (base_col, base_sh, base_halo) = self.zone_text_styling(zone, base_l, base_d);
+            if !matches!(self.clock_theme, ClockTheme::Auto) || self.theme_mode != 0 {
+                return (base_col, base_sh, base_halo);
+            }
+            let Some(crop) = self.wallpaper_crop.as_deref() else {
+                return (base_col, base_sh, base_halo);
+            };
+            let mut samples = Vec::new();
+            let mut total_lum = 0.0f64;
+            let mut dark_px = 0usize;
+            let mut bright_px = 0usize;
+            let icx = tx as i32;
+            let icy = ty as i32;
+            let w_i = self.width as i32;
+            let h_i = self.height as i32;
+            let stride = self.width as usize;
+            if crop.len() != stride * self.height as usize * 4 || stride == 0 {
+                return (base_col, base_sh, base_halo);
+            }
+            for dy in (-hh..=hh).step_by(2) {
+                let y = icy + dy;
+                if y < 0 || y >= h_i {
+                    continue;
+                }
+                for dx in (-hw..=hw).step_by(2) {
+                    let x = icx + dx;
+                    if x < 0 || x >= w_i {
+                        continue;
+                    }
+                    let off = (y as usize * stride + x as usize) * 4;
+                    let r = crop[off] as f32 / 255.0;
+                    let g = crop[off + 1] as f32 / 255.0;
+                    let b = crop[off + 2] as f32 / 255.0;
+                    let srgb_lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    let lin = |c: f32| {
+                        if c <= 0.04045 {
+                            c / 12.92
+                        } else {
+                            ((c + 0.055) / 1.055).powf(2.4)
+                        }
+                    };
+                    let l = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+                    samples.push(l);
+                    total_lum += l as f64;
+                    if l < 0.14 {
+                        dark_px += 1;
+                    }
+                    if srgb_lum > 0.56 {
+                        bright_px += 1;
+                    }
+                }
+            }
+            if !samples.is_empty() {
+                samples.sort_by(|a, b| a.total_cmp(b));
+                let n = samples.len();
+                let avg = (total_lum / n as f64) as f32;
+                let p25 = samples[n / 4];
+                let dark_frac = dark_px as f32 / n as f32;
+                let bright_frac = bright_px as f32 / n as f32;
+                if avg > 0.45 && p25 > 0.28 && dark_frac < 0.10 {
+                    // Truly bright local region -> crisp pure black ink, zero shadow
+                    return ([base_l[0], base_l[1], base_l[2], 255], [0, 0, 0, 0], None);
+                }
+                if bright_frac > 0.04 || avg > 0.22 {
+                    return ([255, 255, 255, 255], [0, 0, 0, 185], None);
+                }
+            }
+            (base_col, base_sh, base_halo)
+        };
+
+        let (col_day, col_day_shadow, col_day_halo) = sample_local_ink(
+            cx,
+            cy - 32.0,
+            180,
+            34,
+            profile.map(|p| &p.day_zone),
+            COL_DAY_BASE_LIGHT,
+            COL_DAY_BASE_DARK,
+        );
+        let (col_date, col_date_shadow, col_date_halo) = sample_local_ink(
+            cx,
+            if self.show_time { cy - 66.0 } else { cy + 46.0 },
+            110,
+            20,
+            profile.map(|p| &p.date_zone),
+            COL_DATE_BASE_LIGHT,
+            COL_DATE_BASE_DARK,
+        );
+        let (period, period_shadow, period_halo) = sample_local_ink(
+            cx + 185.0,
+            cy + 74.0,
+            34,
+            18,
+            profile.map(|p| &p.numeral_zone),
+            COL_AMPM_BASE_LIGHT,
+            COL_AMPM_BASE_DARK,
+        );
         let buf = &mut self.overlay_buffer;
 
         let draw_glyph = |buf: &mut [u8],
@@ -644,9 +736,9 @@ impl CenterHeroClock {
                 self.width,
                 self.height,
                 ampm,
-                clock_right + 10.0,
-                cy + 80.0,
-                16.0,
+                clock_right + 16.0,
+                cy + 74.0,
+                18.0,
                 period,
                 period_shadow,
                 period_halo,

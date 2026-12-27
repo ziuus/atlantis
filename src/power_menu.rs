@@ -69,6 +69,7 @@ pub struct PowerMenuWidget {
     pub selected: usize,
     pub armed: Option<usize>, // Second-click safety confirmation for Reboot / Power Off
     pub hovered: Option<usize>,
+    hover_ramp: crate::appearance::HoverRamp,
     pub cursor_pos: [f32; 2],
     pub open_spring: Spring,
 
@@ -142,6 +143,7 @@ impl PowerMenuWidget {
             selected: 0,
             armed: None,
             hovered: None,
+            hover_ramp: crate::appearance::HoverRamp::new(),
             cursor_pos: [-10.0, -10.0],
             open_spring: Spring::with_params(
                 0.0,
@@ -245,6 +247,7 @@ impl PowerMenuWidget {
             self.is_open = false;
             self.armed = None;
             self.hovered = None;
+            self.hover_ramp.clear();
             self.open_spring.set_target(0.0);
             if let Some(ls) = &self.layer_surface {
                 ls.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -355,7 +358,8 @@ impl PowerMenuWidget {
                     self.selected = i;
                 }
                 if prev != self.hovered {
-                    self.overlay_dirty = true;
+                    self.hover_ramp.set_active(self.hovered.map(|i| i as u64));
+                    self.needs_redraw = true;
                 }
                 self.needs_redraw = true;
                 true
@@ -364,7 +368,7 @@ impl PowerMenuWidget {
                 self.cursor_pos = [-10.0, -10.0];
                 if self.hovered.is_some() {
                     self.hovered = None;
-                    self.overlay_dirty = true;
+                    self.hover_ramp.set_active(None);
                     self.needs_redraw = true;
                 }
                 true
@@ -436,8 +440,10 @@ impl PowerMenuWidget {
 
     pub fn update_physics(&mut self, dt: f32) -> bool {
         if self.power_save {
-            let changed = !self.open_spring.is_at_rest();
+            let changed = !self.open_spring.is_at_rest() || self.hover_ramp.is_animating();
             self.open_spring.snap_to_target();
+            self.hover_ramp.set_active(self.hovered.map(|i| i as u64));
+            self.hover_ramp.update(1.0);
             if changed {
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
@@ -445,6 +451,10 @@ impl PowerMenuWidget {
             return false;
         }
         let eff_dt = dt.clamp(0.001, 0.033);
+        let hover_anim = self.hover_ramp.update(eff_dt);
+        if hover_anim {
+            self.needs_redraw = true;
+        }
         let was_active = !self.open_spring.is_at_rest();
         self.open_spring.update(eff_dt);
         if (self.open_spring.value - self.open_spring.target).abs() < 0.003
@@ -456,7 +466,7 @@ impl PowerMenuWidget {
             self.needs_input_region_update = true;
             self.needs_redraw = true;
         }
-        !self.open_spring.is_at_rest()
+        !self.open_spring.is_at_rest() || self.hover_ramp.is_animating()
     }
 
     fn overlay_key(&self, t: f32) -> u64 {
@@ -465,7 +475,7 @@ impl PowerMenuWidget {
         ((t * 100.0) as i32).hash(&mut h);
         self.selected.hash(&mut h);
         self.armed.hash(&mut h);
-        self.hovered.hash(&mut h);
+        self.hover_ramp.hash_into(&mut h);
         self.effective_is_light().hash(&mut h);
         self.accent_color.hash(&mut h);
         self.pure_bw.hash(&mut h);
@@ -564,7 +574,11 @@ impl PowerMenuWidget {
             } else {
                 [255, 255, 255, a_u8(215.0)]
             };
-            let shadow = [0, 0, 0, 0];
+            let shadow = if is_light {
+                [0, 0, 0, 0]
+            } else {
+                [0, 0, 0, a_u8(135.0)]
+            };
 
             let card_left = ((self.width as f32) - CARD_W) * 0.5;
             let card_right = card_left + CARD_W;
@@ -610,27 +624,34 @@ impl PowerMenuWidget {
             for (i, label) in labels.iter().enumerate() {
                 let (cx, cy, hw, hh) = self.slot_geometry(i);
                 let is_sel = self.selected == i || self.hovered == Some(i);
+                let hov_t =
+                    self.hover_ramp
+                        .get(i as u64)
+                        .max(if self.selected == i { 0.85 } else { 0.0 });
                 let is_armed = self.armed == Some(i);
                 let bg = if is_armed {
                     [232, 64, 58, a_u8(215.0)]
                 } else if use_glass_tiles {
                     [0, 0, 0, 0]
-                } else if is_sel {
-                    if is_light {
-                        [0, 0, 0, a_u8(26.0)]
-                    } else {
-                        [255, 255, 255, a_u8(34.0)]
-                    }
                 } else if is_light {
-                    [0, 0, 0, a_u8(10.0)]
+                    crate::appearance::HoverRamp::lerp_rgba(
+                        [0, 0, 0, a_u8(5.0)],
+                        [0, 0, 0, a_u8(10.0)],
+                        hov_t,
+                    )
                 } else {
-                    [255, 255, 255, a_u8(12.0)]
+                    crate::appearance::HoverRamp::lerp_rgba(
+                        [255, 255, 255, a_u8(5.0)],
+                        [255, 255, 255, a_u8(12.0)],
+                        hov_t,
+                    )
                 };
                 let tile_ink = if is_armed {
                     [255, 255, 255, a_u8(255.0)]
                 } else {
                     ink
                 };
+                let tile_shadow = if is_armed { [0, 0, 0, 0] } else { shadow };
                 UIFont::draw_rounded_rect_fill(
                     &mut self.overlay_buffer,
                     self.width,
@@ -642,6 +663,25 @@ impl PowerMenuWidget {
                     18.0,
                     bg,
                 );
+                if (is_sel || hov_t > 0.02) && !is_armed {
+                    let rim_a = a_u8((if is_light { 85.0 } else { 110.0 }) * hov_t);
+                    UIFont::draw_rounded_rect_stroke(
+                        &mut self.overlay_buffer,
+                        self.width,
+                        self.height,
+                        cx,
+                        cy,
+                        hw,
+                        hh,
+                        18.0,
+                        1.1,
+                        if is_light {
+                            [0, 0, 0, rim_a]
+                        } else {
+                            [255, 255, 255, rim_a]
+                        },
+                    );
+                }
                 let icon_y = cy - 11.0;
                 match i {
                     0 => UIFont::draw_lock_icon(
@@ -694,7 +734,7 @@ impl PowerMenuWidget {
                     cy + 20.0,
                     12.5,
                     tile_ink,
-                    shadow,
+                    tile_shadow,
                     FontWeight::SemiBold,
                 );
             }

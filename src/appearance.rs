@@ -147,3 +147,117 @@ pub fn nested_tile(
         .deformation(0.0)
         .pointer_pos(p.pointer.0, p.pointer.1)
 }
+
+/// Smoothly interpolates per-control hover intensities (`0.0..1.0`) so highlights
+/// ease in/out (~140ms rise / ~200ms release) instead of snapping instantaneously.
+/// Removes settled zero entries so idle CPU drops back to zero.
+#[derive(Debug, Default)]
+pub struct HoverRamp {
+    active_key: Option<u64>,
+    values: Vec<(u64, f32)>,
+}
+
+impl HoverRamp {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_active(&mut self, key: Option<u64>) {
+        self.active_key = key;
+        if let Some(k) = key {
+            if !self.values.iter().any(|(ek, _)| *ek == k) {
+                self.values.push((k, 0.0));
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.active_key = None;
+        self.values.clear();
+    }
+
+    /// Current eased hover weight (`0.0..1.0`) for `key`.
+    pub fn get(&self, key: u64) -> f32 {
+        self.values
+            .iter()
+            .find(|(ek, _)| *ek == key)
+            .map(|(_, v)| *v)
+            .unwrap_or(0.0)
+    }
+
+    pub fn is_animating(&self) -> bool {
+        self.values.iter().any(|(k, v)| {
+            let target = if self.active_key == Some(*k) {
+                1.0
+            } else {
+                0.0
+            };
+            (target - *v).abs() > 0.004
+        })
+    }
+
+    /// Advances all hover weights by `dt` seconds. Returns `true` if any value changed.
+    pub fn update(&mut self, dt: f32) -> bool {
+        if self.values.is_empty() {
+            return false;
+        }
+        let eff_dt = dt.clamp(0.001, 0.05);
+        let rise = 1.0 - (-20.0 * eff_dt).exp(); // ~140ms settle to 95%
+        let fall = 1.0 - (-13.0 * eff_dt).exp(); // ~220ms settle to 95%
+        let mut changed = false;
+        let active = self.active_key;
+        self.values.retain_mut(|(k, v)| {
+            let target = if active == Some(*k) { 1.0 } else { 0.0 };
+            let diff = target - *v;
+            if diff.abs() <= 0.004 {
+                if *v != target {
+                    *v = target;
+                    changed = true;
+                }
+                return target > 0.0;
+            }
+            let alpha = if target > *v { rise } else { fall };
+            *v = (*v + diff * alpha).clamp(0.0, 1.0);
+            changed = true;
+            true
+        });
+        changed
+    }
+
+    /// Hash quantized hover weights into an overlay cache key.
+    pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        let mut items: Vec<(u64, u8)> = self
+            .values
+            .iter()
+            .filter(|(_, v)| *v > 0.01)
+            .map(|(k, v)| (*k, (*v * 64.0).round() as u8))
+            .collect();
+        items.sort_unstable_by_key(|(k, _)| *k);
+        items.len().hash(h);
+        for (k, q) in items {
+            k.hash(h);
+            q.hash(h);
+        }
+    }
+
+    /// Linearly blends `base` and `hover` RGBA colors by `t` (`0.0..1.0`).
+    #[inline]
+    pub fn lerp_rgba(base: [u8; 4], hover: [u8; 4], t: f32) -> [u8; 4] {
+        let w = t.clamp(0.0, 1.0);
+        if w <= 0.001 {
+            return base;
+        }
+        if w >= 0.999 {
+            return hover;
+        }
+        let inv = 1.0 - w;
+        [
+            (base[0] as f32 * inv + hover[0] as f32 * w).round() as u8,
+            (base[1] as f32 * inv + hover[1] as f32 * w).round() as u8,
+            (base[2] as f32 * inv + hover[2] as f32 * w).round() as u8,
+            (base[3] as f32 * inv + hover[3] as f32 * w).round() as u8,
+        ]
+    }
+}
+
+use std::hash::Hash;

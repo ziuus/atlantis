@@ -326,7 +326,11 @@ impl OsdWidget {
             } else {
                 [0, 0, 0, 255]
             };
-            let shadow = if is_light { [0, 0, 0, 0] } else { [0, 0, 0, 100] };
+            let shadow = if is_light {
+                [0, 0, 0, 0]
+            } else {
+                [0, 0, 0, 100]
+            };
             let cx = self.width as f32 * 0.5;
             let cy = self.height as f32 * 0.5;
             let left = cx - PILL_W * 0.5;
@@ -361,7 +365,8 @@ impl OsdWidget {
                         let ox = qx.max(0.0);
                         let oy = qy.max(0.0);
                         let sdf = (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - cap_r;
-                        let cov = (0.5 - sdf).clamp(0.0, 1.0) * (fill_edge - fx + 0.5).clamp(0.0, 1.0);
+                        let cov =
+                            (0.5 - sdf).clamp(0.0, 1.0) * (fill_edge - fx + 0.5).clamp(0.0, 1.0);
                         if cov > 0.004 {
                             let idx = (py as usize * self.width as usize + px as usize) * 4;
                             let a = (cap_fill[3] as f32 / 255.0) * cov;
@@ -375,7 +380,8 @@ impl OsdWidget {
                                     self.overlay_buffer[idx + c] =
                                         ((sp + dp) / out_a * 255.0).clamp(0.0, 255.0) as u8;
                                 }
-                                self.overlay_buffer[idx + 3] = (out_a * 255.0).clamp(0.0, 255.0) as u8;
+                                self.overlay_buffer[idx + 3] =
+                                    (out_a * 255.0).clamp(0.0, 255.0) as u8;
                             }
                         }
                     }

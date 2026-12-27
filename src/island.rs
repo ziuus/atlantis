@@ -5352,16 +5352,24 @@ impl IslandWidget {
                 let ws_y = island_top + 22.0;
                 let ws_step = 26.0f32;
                 let ws_start_x = cx - 2.0 * ws_step;
-                let ac = self.accent_color;
+                let ac = if self.pure_bw || self.accent_color == [0, 0, 0] {
+                    if is_light {
+                        [0, 0, 0]
+                    } else {
+                        [255, 255, 255]
+                    }
+                } else {
+                    self.accent_color
+                };
                 for ws in 1..=5 {
                     let wx = ws_start_x + ((ws - 1) as f32) * ws_step;
                     let is_act = ws == active_ws;
                     let bg = if is_act {
-                        [ac[0], ac[1], ac[2], 215]
+                        [ac[0], ac[1], ac[2], 242]
                     } else if is_light {
-                        [0, 0, 0, 14]
+                        [0, 0, 0, 6]
                     } else {
-                        [255, 255, 255, 16]
+                        [255, 255, 255, 6]
                     };
                     UIFont::draw_rounded_rect_fill(
                         buf,

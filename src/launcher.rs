@@ -1646,9 +1646,7 @@ impl LauncherWidget {
                     let path_esc = obj_path.replace('\'', "'\\''");
                     items.push(DesktopApp {
                         name: title,
-                        exec: format!(
-                            "\"{tray_bin}\" activate '{svc_esc}' '{path_esc}'"
-                        ),
+                        exec: format!("\"{tray_bin}\" activate '{svc_esc}' '{path_esc}'"),
                         comment: format!("{status} · Enter to activate"),
                         icon,
                         is_action: true,
@@ -2604,8 +2602,12 @@ impl LauncherWidget {
                                 shadow,
                                 FontWeight::SemiBold,
                             );
-                            let desc =
-                                self.truncate_text(&app.comment, avail_w, 13.6, FontWeight::SemiBold);
+                            let desc = self.truncate_text(
+                                &app.comment,
+                                avail_w,
+                                13.6,
+                                FontWeight::SemiBold,
+                            );
                             self.font.draw_text_centered_y(
                                 &mut buf,
                                 self.width,

@@ -195,6 +195,7 @@ pub struct ClockWidget {
     pub tab_spring: Spring,
     pub recording: bool,
     hovered_target: Option<HitTarget>,
+    hover_ramp: crate::appearance::HoverRamp,
     pub pending_action: HubAction,
     pub pending_ripple: Option<[f32; 2]>,
     pub weather_temp: String,
@@ -333,6 +334,7 @@ impl ClockWidget {
             tab_spring: Spring::with_params(0.0, tab_params),
             recording: is_recording_active(),
             hovered_target: None,
+            hover_ramp: crate::appearance::HoverRamp::new(),
             pending_action: HubAction::None,
             pending_ripple: None,
             weather_temp: String::new(),
@@ -717,6 +719,8 @@ impl ClockWidget {
                     self.expand();
                 }
                 self.hovered_target = self.hit_test(px, py);
+                self.hover_ramp
+                    .set_active(self.hovered_target.map(|t| t as u64));
                 self.overlay_dirty = true;
                 true
             }
@@ -728,16 +732,18 @@ impl ClockWidget {
                 let changed = hit != self.hovered_target;
                 self.hovered_target = hit;
                 if changed {
-                    self.overlay_dirty = true;
+                    self.hover_ramp.set_active(hit.map(|t| t as u64));
+                    self.needs_redraw = true;
                 }
-                changed || self.hover_effects
+                changed || self.hover_effects || self.hover_ramp.is_animating()
             }
             PointerEventKind::Leave { .. } => {
                 self.is_hovered = false;
                 self.hovered_target = None;
+                self.hover_ramp.set_active(None);
                 self.cursor_pos = [-10.0, -10.0];
                 self.last_hover_time = Instant::now();
-                self.overlay_dirty = true;
+                self.needs_redraw = true;
                 true
             }
             PointerEventKind::Press { button: 272, .. } => {
@@ -870,9 +876,14 @@ impl ClockWidget {
         }
 
         if self.power_save {
-            let changed = !self.size_spring.is_at_rest() || !self.tab_spring.is_at_rest();
+            let changed = !self.size_spring.is_at_rest()
+                || !self.tab_spring.is_at_rest()
+                || self.hover_ramp.is_animating();
             self.size_spring.snap_to_target();
             self.tab_spring.snap_to_target();
+            self.hover_ramp
+                .set_active(self.hovered_target.map(|t| t as u64));
+            self.hover_ramp.update(1.0);
             let (_, _, w, h) = self.card_rect();
             self.current_w = w;
             self.current_h = h;
@@ -882,6 +893,9 @@ impl ClockWidget {
                 self.needs_input_region_update = true;
             }
             return false;
+        }
+        if self.hover_ramp.update(dt) {
+            self.needs_redraw = true;
         }
 
         let eff_dt = (dt * self.anim_speed).clamp(0.001, 0.05);
@@ -928,9 +942,7 @@ impl ClockWidget {
         self.accent_color.hash(&mut h);
         self.panel_layout.hash(&mut h);
         self.sub_glass.hash(&mut h);
-        if let Some(t) = self.hovered_target {
-            (t as u8).hash(&mut h);
-        }
+        self.hover_ramp.hash_into(&mut h);
         let now = Local::now();
         now.minute().hash(&mut h);
         now.day().hash(&mut h);
@@ -1115,11 +1127,11 @@ impl ClockWidget {
         );
 
         let pwr_cx = left + 327.0;
-        let pwr_bg = if self.hovered_target == Some(HitTarget::PowerBtn) {
-            tile_hover
-        } else {
-            tile_bg
-        };
+        let pwr_bg = crate::appearance::HoverRamp::lerp_rgba(
+            tile_bg,
+            tile_hover,
+            self.hover_ramp.get(HitTarget::PowerBtn as u64),
+        );
         UIFont::draw_rounded_rect_fill(
             buf,
             self.width,
@@ -1473,11 +1485,11 @@ impl ClockWidget {
         let btn_cy = top + 416.0;
         for (i, (target, icon, label)) in quick.iter().enumerate() {
             let cx = left + 20.0 + slot_w * (i as f32 + 0.5);
-            let bg = if self.hovered_target == Some(*target) {
-                tile_hover
-            } else {
-                tile_bg
-            };
+            let bg = crate::appearance::HoverRamp::lerp_rgba(
+                tile_bg,
+                tile_hover,
+                self.hover_ramp.get(*target as u64),
+            );
             UIFont::draw_rounded_rect_fill(
                 buf,
                 self.width,
@@ -1593,10 +1605,12 @@ impl ClockWidget {
             let is_rec_active = target == HitTarget::UtilRecord && self.recording;
             let bg = if is_rec_active {
                 apply_a([239, 68, 68, 190])
-            } else if self.hovered_target == Some(target) {
-                tile_hover
             } else {
-                tile_bg
+                crate::appearance::HoverRamp::lerp_rgba(
+                    tile_bg,
+                    tile_hover,
+                    self.hover_ramp.get(target as u64),
+                )
             };
             let t_ink = if is_rec_active {
                 apply_a([255, 255, 255, 255])
@@ -1726,23 +1740,26 @@ impl ClockWidget {
                         13.5,
                         8.0,
                         apply_a(if is_light {
-                            [255, 255, 255, 190]
+                            [0, 0, 0, 232]
                         } else {
-                            [255, 255, 255, 42]
+                            [255, 255, 255, 238]
                         }),
                     );
-                } else if self.hovered_target == Some(target) {
-                    UIFont::draw_rounded_rect_fill(
-                        buf,
-                        self.width,
-                        self.height,
-                        scx,
-                        y,
-                        40.0,
-                        13.5,
-                        8.0,
-                        tile_hover,
-                    );
+                } else {
+                    let ht = self.hover_ramp.get(target as u64);
+                    if ht > 0.01 {
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            scx,
+                            y,
+                            40.0,
+                            13.5,
+                            8.0,
+                            crate::appearance::HoverRamp::lerp_rgba([0, 0, 0, 0], tile_hover, ht),
+                        );
+                    }
                 }
                 self.font.draw_text_centered(
                     buf,
@@ -1752,7 +1769,15 @@ impl ClockWidget {
                     scx,
                     y,
                     12.0,
-                    if active { ink } else { sub_ink },
+                    if active {
+                        apply_a(if is_light {
+                            [255, 255, 255, 255]
+                        } else {
+                            [0, 0, 0, 255]
+                        })
+                    } else {
+                        sub_ink
+                    },
                     [0, 0, 0, 0],
                     FontWeight::SemiBold,
                 );
@@ -1802,10 +1827,12 @@ impl ClockWidget {
         for (cx, target, label, active) in toggles {
             let bg = if active {
                 accent
-            } else if self.hovered_target == Some(target) {
-                tile_hover
             } else {
-                tile_bg
+                crate::appearance::HoverRamp::lerp_rgba(
+                    tile_bg,
+                    tile_hover,
+                    self.hover_ramp.get(target as u64),
+                )
             };
             UIFont::draw_rounded_rect_fill(
                 buf,
@@ -1838,11 +1865,11 @@ impl ClockWidget {
             (left + 263.0, HitTarget::FooterSession, "Session Menu"),
         ];
         for (cx, target, label) in foot {
-            let bg = if self.hovered_target == Some(target) {
-                tile_hover
-            } else {
-                tile_bg
-            };
+            let bg = crate::appearance::HoverRamp::lerp_rgba(
+                tile_bg,
+                tile_hover,
+                self.hover_ramp.get(target as u64),
+            );
             UIFont::draw_rounded_rect_fill(
                 buf,
                 self.width,

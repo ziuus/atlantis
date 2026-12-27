@@ -96,6 +96,7 @@ pub struct TodoWidget {
 
     pub cursor_pos: [f32; 2],
     pub is_hovered: bool,
+    hover_ramp: crate::appearance::HoverRamp,
 
     pub pos_x: i32,
     pub pos_y: i32,
@@ -269,6 +270,7 @@ impl TodoWidget {
 
             cursor_pos: [-10.0, -10.0],
             is_hovered: false,
+            hover_ramp: crate::appearance::HoverRamp::new(),
 
             pos_x,
             pos_y,
@@ -725,6 +727,25 @@ impl TodoWidget {
                 self.needs_input_region_update = true;
                 let inside = self.is_inside(px, py);
                 self.is_hovered = inside;
+                let mut next_hover: Option<u64> = None;
+                if inside && !self.is_compact {
+                    let local_x = px - (self.card_left() + 180.0);
+                    let local_y = py - self.card_top_expanded();
+                    if local_x.abs() <= 156.0 {
+                        if (local_y - self.get_tasks_add_bar_cy()).abs() <= 16.0 {
+                            next_hover = Some(100);
+                        } else {
+                            for r in 0..6u64 {
+                                let cy = 122.5 + (r as f32) * 44.0;
+                                if (local_y - cy).abs() <= 18.0 {
+                                    next_hover = Some(r);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                self.hover_ramp.set_active(next_hover);
                 self.sync_keyboard_interactivity();
                 if inside {
                     self.last_hover_time = Instant::now();
@@ -736,6 +757,7 @@ impl TodoWidget {
             }
             PointerEventKind::Leave { .. } => {
                 self.is_hovered = false;
+                self.hover_ramp.set_active(None);
                 self.task_pressed_row = None;
                 self.is_sliding = false;
                 self.cursor_pos = [-10.0, -10.0];
@@ -758,6 +780,25 @@ impl TodoWidget {
 
                 let inside = self.is_inside(px, py);
                 self.is_hovered = inside;
+                let mut next_hover: Option<u64> = None;
+                if inside && !self.is_compact {
+                    let local_x = px - (self.card_left() + 180.0);
+                    let local_y = py - self.card_top_expanded();
+                    if local_x.abs() <= 156.0 {
+                        if (local_y - self.get_tasks_add_bar_cy()).abs() <= 16.0 {
+                            next_hover = Some(100);
+                        } else {
+                            for r in 0..6u64 {
+                                let cy = 122.5 + (r as f32) * 44.0;
+                                if (local_y - cy).abs() <= 18.0 {
+                                    next_hover = Some(r);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                self.hover_ramp.set_active(next_hover);
                 if self.is_hidden_by_window {
                     self.is_hidden_by_window = false;
                     self.needs_redraw = true;
@@ -1535,6 +1576,10 @@ impl TodoWidget {
             }
         }
 
+        let hover_anim = self.hover_ramp.update(eff_dt);
+        if hover_anim {
+            self.needs_redraw = true;
+        }
         !self.tab_spring.is_at_rest()
             || !self.filter_spring.is_at_rest()
             || !self.size_spring.is_at_rest()
@@ -1542,6 +1587,7 @@ impl TodoWidget {
             || self.is_cal_editing
             || slide_animating
             || self.is_sliding
+            || self.hover_ramp.is_animating()
     }
 
     fn render_ui_overlay(&self, buf: &mut [u8]) {
@@ -1974,18 +2020,15 @@ impl TodoWidget {
                         slide_rim,
                     );
                 } else {
-                    let cur_lx = self.cursor_pos[0] * (self.width as f32) - self.card_left();
-                    let cur_ly =
-                        self.cursor_pos[1] * (self.height as f32) - self.card_top_expanded();
-                    let is_row_hover = self.is_hovered
-                        && (cur_lx - (180.0 + slide_x + tasks_offset_x)).abs() <= 156.0
-                        && (cur_ly - cy).abs() <= 18.0;
+                    let row_ht = self.hover_ramp.get(row_idx as u64);
 
-                    if is_row_hover {
-                        let hover_fill = if row_is_light {
-                            [0, 0, 0, 14]
+                    if row_ht > 0.01 {
+                        let hover_fill = if use_glass_tiles {
+                            [0, 0, 0, 0]
+                        } else if row_is_light {
+                            [0, 0, 0, (6.0 * row_ht).round() as u8]
                         } else {
-                            [255, 255, 255, 18]
+                            [255, 255, 255, (6.0 * row_ht).round() as u8]
                         };
                         UIFont::draw_rounded_rect_fill(
                             buf,
@@ -1998,6 +2041,25 @@ impl TodoWidget {
                             Tokens::RADIUS_INNER_TILE,
                             hover_fill,
                         );
+                        if use_glass_tiles {
+                            let hover_rim = if row_is_light {
+                                [0, 0, 0, (48.0 * row_ht).round() as u8]
+                            } else {
+                                [255, 255, 255, (58.0 * row_ht).round() as u8]
+                            };
+                            UIFont::draw_rounded_rect_stroke(
+                                buf,
+                                content_w,
+                                content_h,
+                                180.0 + slide_x + tasks_offset_x,
+                                cy,
+                                156.0,
+                                18.0,
+                                Tokens::RADIUS_INNER_TILE,
+                                1.0,
+                                hover_rim,
+                            );
+                        }
                     }
 
                     // Delicate hairline divider between rows (clean Apple Reminders / Linear list design)
@@ -2108,22 +2170,19 @@ impl TodoWidget {
                 )
             };
 
-            let cur_lx = self.cursor_pos[0] * (self.width as f32) - self.card_left();
-            let cur_ly = self.cursor_pos[1] * (self.height as f32) - self.card_top_expanded();
-            let is_add_hover = self.is_hovered
-                && (cur_lx - (180.0 + tasks_offset_x)).abs() <= 156.0
-                && (cur_ly - add_bar_cy).abs() <= 16.0;
-
+            let add_ht = self.hover_ramp.get(100);
             if self.is_editing {
-                let edit_bg = if is_light {
-                    [0, 0, 0, 12]
+                let edit_bg = if use_glass_tiles {
+                    [0, 0, 0, 0]
+                } else if is_light {
+                    [0, 0, 0, 6]
                 } else {
-                    [255, 255, 255, 18]
+                    [255, 255, 255, 6]
                 };
                 let edit_stroke = if is_light {
-                    [0, 0, 0, 30]
+                    [0, 0, 0, 56]
                 } else {
-                    [255, 255, 255, 60]
+                    [255, 255, 255, 86]
                 };
                 UIFont::draw_rounded_rect_fill(
                     buf,
@@ -2145,14 +2204,16 @@ impl TodoWidget {
                     156.0,
                     15.0,
                     Tokens::RADIUS_INNER_TILE,
-                    1.0,
+                    1.1,
                     edit_stroke,
                 );
-            } else if is_add_hover {
-                let hover_bg = if is_light {
-                    [0, 0, 0, 10]
+            } else if add_ht > 0.01 {
+                let hover_bg = if use_glass_tiles {
+                    [0, 0, 0, 0]
+                } else if is_light {
+                    [0, 0, 0, (6.0 * add_ht).round() as u8]
                 } else {
-                    [255, 255, 255, 14]
+                    [255, 255, 255, (6.0 * add_ht).round() as u8]
                 };
                 UIFont::draw_rounded_rect_fill(
                     buf,
@@ -2165,6 +2226,25 @@ impl TodoWidget {
                     Tokens::RADIUS_INNER_TILE,
                     hover_bg,
                 );
+                if use_glass_tiles {
+                    let hover_rim = if is_light {
+                        [0, 0, 0, (48.0 * add_ht).round() as u8]
+                    } else {
+                        [255, 255, 255, (58.0 * add_ht).round() as u8]
+                    };
+                    UIFont::draw_rounded_rect_stroke(
+                        buf,
+                        content_w,
+                        content_h,
+                        180.0 + tasks_offset_x,
+                        add_bar_cy,
+                        156.0,
+                        15.0,
+                        Tokens::RADIUS_INNER_TILE,
+                        1.0,
+                        hover_rim,
+                    );
+                }
             }
 
             if self.is_editing {
@@ -2250,9 +2330,9 @@ impl TodoWidget {
                     11.0,
                     11.0,
                     if is_light {
-                        [0, 0, 0, 16]
+                        [0, 0, 0, 232]
                     } else {
-                        [255, 255, 255, 28]
+                        [255, 255, 255, 232]
                     },
                 );
                 self.font.draw_text_centered(
@@ -2263,9 +2343,13 @@ impl TodoWidget {
                     315.0 + tasks_offset_x,
                     add_bar_cy,
                     16.0,
-                    add_primary,
-                    col_shadow,
-                    FontWeight::Medium,
+                    if is_light {
+                        [255, 255, 255, 255]
+                    } else {
+                        [0, 0, 0, 255]
+                    },
+                    [0, 0, 0, 0],
+                    FontWeight::SemiBold,
                 );
             }
         }
@@ -2312,10 +2396,12 @@ impl TodoWidget {
                         156.0,
                         18.0,
                         Tokens::RADIUS_INNER_TILE,
-                        if is_light {
-                            Tokens::INNER_TILE_BG_LIGHT
+                        if use_glass_tiles {
+                            [0, 0, 0, 0]
+                        } else if is_light {
+                            [0, 0, 0, 5]
                         } else {
-                            Tokens::INNER_TILE_BG_DARK
+                            [255, 255, 255, 5]
                         },
                     );
 
@@ -2433,10 +2519,12 @@ impl TodoWidget {
                     FontWeight::Medium,
                 );
             } else {
-                let btn_bg = if is_light {
-                    [0, 0, 0, 8]
+                let btn_bg = if use_glass_tiles {
+                    [0, 0, 0, 0]
+                } else if is_light {
+                    [0, 0, 0, 5]
                 } else {
-                    [255, 255, 255, 6]
+                    [255, 255, 255, 5]
                 };
 
                 // 1. Sync button pill (cx = 64.0) with Lucide Sync icon
@@ -2598,6 +2686,7 @@ impl TodoWidget {
             }
         }
         hover_zone.hash(&mut h);
+        self.hover_ramp.hash_into(&mut h);
         h.finish()
     }
 
@@ -2747,9 +2836,9 @@ impl TodoWidget {
                 .measure_text(&badge_str, 12.0, FontWeight::SemiBold);
             let badge_cx = pill_cx + 35.0;
             let badge_bg = if is_light {
-                [0, 0, 0, (18.0 * comp_alpha) as u8]
+                [0, 0, 0, (10.0 * comp_alpha) as u8]
             } else {
-                [255, 255, 255, (20.0 * comp_alpha) as u8]
+                [255, 255, 255, (10.0 * comp_alpha) as u8]
             };
             UIFont::draw_rounded_rect_fill(
                 &mut overlay_buf,

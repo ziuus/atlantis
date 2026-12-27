@@ -79,6 +79,7 @@ pub struct RightControlState {
     pub view: CcView,
     pub wifi_nets: Vec<WifiNet>,
     pub bt_devices: Vec<BtDevice>,
+    pub hover_ramp: crate::appearance::HoverRamp,
 }
 
 impl Default for RightControlState {
@@ -102,6 +103,7 @@ impl RightControlState {
             view: CcView::Main,
             wifi_nets: Vec::new(),
             bt_devices: Vec::new(),
+            hover_ramp: crate::appearance::HoverRamp::new(),
         }
     }
 
@@ -272,6 +274,44 @@ impl RightControlState {
             d.mac.hash(h);
             d.connected.hash(h);
         }
+        self.hover_ramp.hash_into(h);
+    }
+
+    pub fn update_hover_at(&mut self, lx: f32, y_rel: f32) {
+        if self.view != CcView::Main {
+            self.hover_ramp.set_active(None);
+            return;
+        }
+        let x0 = 18.0f32;
+        let full_w = 324.0f32;
+        let key = if (y_rel - 74.0).abs() <= 31.0 {
+            if (x0..=x0 + 156.0).contains(&lx) {
+                Some(10)
+            } else if (x0 + 168.0..=x0 + full_w).contains(&lx) {
+                Some(11)
+            } else {
+                None
+            }
+        } else if (y_rel - 144.0).abs() <= 25.0 && (x0..=x0 + full_w).contains(&lx) {
+            let slot_w = (full_w - 30.0) / 4.0;
+            let idx = ((lx - x0) / (slot_w + 10.0)).floor().clamp(0.0, 3.0) as u64;
+            Some(20 + idx)
+        } else if (y_rel - 318.0).abs() <= 21.0 {
+            if (x0 + full_w - 48.0..=x0 + full_w).contains(&lx) {
+                Some(31)
+            } else if (x0..=x0 + full_w - 58.0).contains(&lx) {
+                Some(30)
+            } else {
+                None
+            }
+        } else if (y_rel - 370.0).abs() <= 20.0 && (x0..=x0 + full_w).contains(&lx) {
+            let seg_w = (full_w - 16.0) / 3.0;
+            let idx = ((lx - x0) / (seg_w + 8.0)).floor().clamp(0.0, 2.0) as u64;
+            Some(40 + idx)
+        } else {
+            None
+        };
+        self.hover_ramp.set_active(key);
     }
 
     pub fn handle_press_button(
@@ -827,7 +867,10 @@ impl RightControlState {
                 glass_core::font::icons::ICON_BLUETOOTH,
             ),
         ];
-        for (tx, tw, title, sub, is_on, icon) in row1_tiles {
+        for (idx, (tx, tw, title, sub, is_on, icon)) in row1_tiles.iter().enumerate() {
+            let tx = *tx;
+            let tw = *tw;
+            let is_on = *is_on;
             UIFont::draw_rounded_rect_fill(
                 buf,
                 content_w,
@@ -839,17 +882,55 @@ impl RightControlState {
                 22.0,
                 tile_bg,
             );
+            let ht = self.hover_ramp.get(10 + idx as u64);
+            if ht > 0.01 {
+                let ra = ((if is_light { 72.0 } else { 100.0 }) * ht).round() as u8;
+                UIFont::draw_rounded_rect_stroke(
+                    buf,
+                    content_w,
+                    content_h,
+                    tx + tw * 0.5,
+                    74.0,
+                    tw * 0.5,
+                    31.0,
+                    22.0,
+                    1.1,
+                    if is_light {
+                        [0, 0, 0, ra]
+                    } else {
+                        [255, 255, 255, ra]
+                    },
+                );
+            }
             let badge_cx = tx + 28.0;
             let badge_bg = if is_on {
                 accent_rgba
             } else if is_light {
-                [0, 0, 0, 26]
+                [0, 0, 0, 10]
             } else {
-                [255, 255, 255, 32]
+                [255, 255, 255, 10]
             };
             UIFont::draw_rounded_rect_fill(
                 buf, content_w, content_h, badge_cx, 74.0, 18.0, 18.0, 18.0, badge_bg,
             );
+            if !is_on {
+                UIFont::draw_rounded_rect_stroke(
+                    buf,
+                    content_w,
+                    content_h,
+                    badge_cx,
+                    74.0,
+                    18.0,
+                    18.0,
+                    18.0,
+                    1.0,
+                    if is_light {
+                        [0, 0, 0, 48]
+                    } else {
+                        [255, 255, 255, 64]
+                    },
+                );
+            }
             glass_core::font::icons::draw_vector_icon(
                 buf,
                 content_w,
@@ -959,6 +1040,26 @@ impl RightControlState {
                 18.0,
                 bg,
             );
+            let ht = self.hover_ramp.get(20 + i as u64);
+            if ht > 0.01 && !*active && !*alert {
+                let ra = ((if is_light { 72.0 } else { 100.0 }) * ht).round() as u8;
+                UIFont::draw_rounded_rect_stroke(
+                    buf,
+                    content_w,
+                    content_h,
+                    cx,
+                    144.0,
+                    slot_w * 0.5,
+                    25.0,
+                    18.0,
+                    1.1,
+                    if is_light {
+                        [0, 0, 0, ra]
+                    } else {
+                        [255, 255, 255, ra]
+                    },
+                );
+            }
             let fg = if *alert {
                 [255, 255, 255, 255]
             } else if *active {
@@ -1119,7 +1220,7 @@ impl RightControlState {
             );
 
             let pct_w = font.measure_text(&pct_s, 13.0, FontWeight::SemiBold);
-            let over_pct = fill_w >= full_w - 30.0;
+            let over_pct = fill_w >= full_w - (pct_w + 22.0);
             let pct_ink = if over_pct { inv_ink } else { col_ink };
             let pct_sh = if over_pct { [0, 0, 0, 0] } else { col_shadow };
             font.draw_text_centered_y(
@@ -1154,6 +1255,26 @@ impl RightControlState {
             16.0,
             tile_bg,
         );
+        let ht_app = self.hover_ramp.get(30);
+        if ht_app > 0.01 {
+            let ra = ((if is_light { 72.0 } else { 100.0 }) * ht_app).round() as u8;
+            UIFont::draw_rounded_rect_stroke(
+                buf,
+                content_w,
+                content_h,
+                x0 + app_w * 0.5,
+                318.0,
+                app_w * 0.5,
+                19.0,
+                16.0,
+                1.1,
+                if is_light {
+                    [0, 0, 0, ra]
+                } else {
+                    [255, 255, 255, ra]
+                },
+            );
+        }
         font.draw_text_centered(
             buf,
             content_w,
@@ -1170,6 +1291,26 @@ impl RightControlState {
         UIFont::draw_rounded_rect_fill(
             buf, content_w, content_h, pwr_cx, 318.0, 22.0, 19.0, 19.0, tile_bg,
         );
+        let ht_pwr = self.hover_ramp.get(31);
+        if ht_pwr > 0.01 {
+            let ra = ((if is_light { 72.0 } else { 100.0 }) * ht_pwr).round() as u8;
+            UIFont::draw_rounded_rect_stroke(
+                buf,
+                content_w,
+                content_h,
+                pwr_cx,
+                318.0,
+                22.0,
+                19.0,
+                19.0,
+                1.1,
+                if is_light {
+                    [0, 0, 0, ra]
+                } else {
+                    [255, 255, 255, ra]
+                },
+            );
+        }
         UIFont::draw_power_icon(buf, content_w, content_h, pwr_cx, 318.0, col_ink);
 
         // ── Row 6: Utilities (Record, Shot, Clipboard) (cy = 370, h = 36) ──
@@ -1206,6 +1347,26 @@ impl RightControlState {
                 14.0,
                 bg,
             );
+            let ht = self.hover_ramp.get(40 + i as u64);
+            if ht > 0.01 && !*active_rec {
+                let ra = ((if is_light { 72.0 } else { 100.0 }) * ht).round() as u8;
+                UIFont::draw_rounded_rect_stroke(
+                    buf,
+                    content_w,
+                    content_h,
+                    cx,
+                    370.0,
+                    seg_w * 0.5,
+                    18.0,
+                    14.0,
+                    1.1,
+                    if is_light {
+                        [0, 0, 0, ra]
+                    } else {
+                        [255, 255, 255, ra]
+                    },
+                );
+            }
             let lbl_w = font.measure_text(lbl, 12.6, FontWeight::SemiBold);
             let group_w = 14.0 + 5.0 + lbl_w;
             let icon_x = cx - group_w * 0.5 + 7.0;
@@ -1681,6 +1842,7 @@ impl ControlCenterWidget {
             }
             PointerEventKind::Leave { .. } => {
                 self.is_hovered = false;
+                self.controls.hover_ramp.set_active(None);
                 self.cursor_pos = [-10.0, -10.0];
                 self.last_hover_time = Instant::now();
                 if !self.is_compact {
@@ -1698,6 +1860,12 @@ impl ControlCenterWidget {
                 self.is_hovered = self.is_inside(px, py);
                 if self.is_hovered && self.is_compact {
                     self.expand();
+                } else if self.is_hovered && !self.is_compact {
+                    let lx = px - self.card_left_expanded();
+                    let y_rel = py - self.card_top();
+                    self.controls.update_hover_at(lx, y_rel);
+                } else {
+                    self.controls.hover_ramp.set_active(None);
                 }
                 if self.controls.dragging.is_some() {
                     let lx = px - self.card_left_expanded();
@@ -1757,6 +1925,10 @@ impl ControlCenterWidget {
             return false;
         }
         let eff_dt = dt.clamp(0.001, 0.033);
+        let hover_anim = self.controls.hover_ramp.update(eff_dt);
+        if hover_anim {
+            self.needs_redraw = true;
+        }
         let was_active = !self.size_spring.is_at_rest();
         self.size_spring.update(eff_dt);
         if (self.size_spring.value - self.size_spring.target).abs() < 0.002
@@ -1777,7 +1949,7 @@ impl ControlCenterWidget {
             self.needs_input_region_update = true;
             self.needs_redraw = true;
         }
-        !self.size_spring.is_at_rest()
+        !self.size_spring.is_at_rest() || self.controls.hover_ramp.is_animating()
     }
 
     fn overlay_key(&self, t: f32) -> u64 {

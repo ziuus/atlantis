@@ -51,7 +51,10 @@ pub fn tray_script_path() -> Option<String> {
             }
         }
     }
-    for sys_path in ["/usr/bin/atlantis-tray.py", "/usr/local/bin/atlantis-tray.py"] {
+    for sys_path in [
+        "/usr/bin/atlantis-tray.py",
+        "/usr/local/bin/atlantis-tray.py",
+    ] {
         if std::path::Path::new(sys_path).exists() {
             return Some(sys_path.to_string());
         }
