@@ -469,7 +469,7 @@ impl RightControlState {
     }
 
     fn apply_slider(&mut self, which: u8, lx: f32) {
-        let ratio = ((lx - 62.0) / 232.0).clamp(0.0, 1.0);
+        let ratio = ((lx - 62.0) / 260.0).clamp(0.0, 1.0);
         if which == 0 {
             let pct = (ratio * 100.0).round() as u32;
             if pct != self.vol_pct {
@@ -755,14 +755,57 @@ impl RightControlState {
             col_shadow,
             FontWeight::SemiBold,
         );
-        // 1-click Settings gear button (top-right header)
+        // 1-click Manage Atlantis customize button (top-right header: clean SF-style sliders glyph)
         let gear_cx = x0 + full_w - 14.0;
         if !use_glass_tiles {
             UIFont::draw_rounded_rect_fill(
                 buf, content_w, content_h, gear_cx, 24.0, 12.5, 12.5, 8.0, tile_bg,
             );
         }
-        UIFont::draw_settings_icon(buf, content_w, content_h, gear_cx, 24.0, col_ink);
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            content_w,
+            content_h,
+            gear_cx,
+            21.0,
+            6.0,
+            0.9,
+            0.9,
+            [col_ink[0], col_ink[1], col_ink[2], 190],
+        );
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            content_w,
+            content_h,
+            gear_cx - 2.6,
+            21.0,
+            2.1,
+            2.1,
+            2.1,
+            col_ink,
+        );
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            content_w,
+            content_h,
+            gear_cx,
+            27.0,
+            6.0,
+            0.9,
+            0.9,
+            [col_ink[0], col_ink[1], col_ink[2], 190],
+        );
+        UIFont::draw_rounded_rect_fill(
+            buf,
+            content_w,
+            content_h,
+            gear_cx + 2.6,
+            27.0,
+            2.1,
+            2.1,
+            2.1,
+            col_ink,
+        );
 
         // ── Row 1: Wi-Fi & Bluetooth Capsules (cy = 74, h = 62) ──
         let row1_tiles = [
@@ -966,7 +1009,7 @@ impl RightControlState {
             let label_y = sy - 7.5;
             let rail_y = sy + 10.5;
             let rail_left = x0 + 44.0;
-            let rail_right = x0 + full_w - 48.0;
+            let rail_right = x0 + full_w - 20.0;
             let rail_w = (rail_right - rail_left).max(80.0);
             let rail_cx = (rail_left + rail_right) * 0.5;
 
@@ -1017,15 +1060,21 @@ impl RightControlState {
                 );
             }
 
+            // Sleek macOS 26 Tahoe capsule track + elongated ceramic pill thumb
             let track_col = if is_light {
-                [0, 0, 0, 32]
+                [0, 0, 0, 28]
             } else {
-                [255, 255, 255, 42]
+                [255, 255, 255, 34]
             };
             let fill_col = if is_light {
-                [18, 24, 34, 235]
+                [0, 0, 0, 232]
             } else {
-                [255, 255, 255, 242]
+                [255, 255, 255, 244]
+            };
+            let thumb_col = if is_light {
+                [18, 22, 30, 248]
+            } else {
+                [255, 255, 255, 252]
             };
             UIFont::draw_rounded_rect_fill(
                 buf,
@@ -1034,12 +1083,12 @@ impl RightControlState {
                 rail_cx,
                 rail_y,
                 rail_w * 0.5,
-                2.2,
-                2.2,
+                3.0,
+                3.0,
                 track_col,
             );
             let clamped = ratio.clamp(0.0, 1.0);
-            let fill_w = (rail_w * clamped).max(4.4);
+            let fill_w = (rail_w * clamped).max(6.0);
             UIFont::draw_rounded_rect_fill(
                 buf,
                 content_w,
@@ -1047,43 +1096,51 @@ impl RightControlState {
                 rail_left + fill_w * 0.5,
                 rail_y,
                 fill_w * 0.5,
-                2.2,
-                2.2,
+                3.0,
+                3.0,
                 fill_col,
             );
-            // Tiny crisp glowing thumb
+            let thumb_x = (rail_left + rail_w * clamped).clamp(rail_left + 11.0, rail_right - 11.0);
+            // Soft contact shadow directly under the ceramic pill thumb
             UIFont::draw_rounded_rect_fill(
                 buf,
                 content_w,
                 content_h,
-                rail_left + rail_w * clamped,
-                rail_y,
-                5.5,
-                5.5,
-                5.5,
-                fill_col,
+                thumb_x,
+                rail_y + 1.2,
+                11.5,
+                7.0,
+                7.0,
+                [0, 0, 0, 92],
             );
-            // Subtle right-end icon mirror matching macOS 26 Sound/Display capsules
-            if is_vol {
-                crate::island::IslandWidget::draw_speaker_icon(
-                    buf,
-                    content_w,
-                    content_h,
-                    x0 + full_w - 22.0,
-                    rail_y,
-                    col_sub,
-                    true,
-                );
-            } else {
-                crate::island::IslandWidget::draw_brightness_icon(
-                    buf,
-                    content_w,
-                    content_h,
-                    x0 + full_w - 22.0,
-                    rail_y,
-                    col_sub,
-                );
-            }
+            // Elongated Apple Liquid Glass pill thumb
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                content_w,
+                content_h,
+                thumb_x,
+                rail_y,
+                11.0,
+                6.5,
+                6.5,
+                thumb_col,
+            );
+            UIFont::draw_rounded_rect_stroke(
+                buf,
+                content_w,
+                content_h,
+                thumb_x,
+                rail_y,
+                10.5,
+                6.0,
+                6.0,
+                0.8,
+                if is_light {
+                    [255, 255, 255, 90]
+                } else {
+                    [0, 0, 0, 26]
+                },
+            );
         }
 
         // ── Row 5: Appearance Mode Pill (left) + Power Menu Trigger (right) ──
@@ -1173,29 +1230,24 @@ impl RightControlState {
                     );
                 }
                 1 => {
-                    glass_core::font::icons::draw_vector_icon(
-                        buf,
-                        content_w,
-                        content_h,
-                        icon_x,
-                        370.0,
-                        13.0,
-                        1.5,
-                        fg,
-                        glass_core::font::icons::ICON_CAMERA,
+                    // Crisp SF-style camera icon (rounded body + shutter bump + lens ring)
+                    UIFont::draw_rounded_rect_stroke(
+                        buf, content_w, content_h, icon_x, 370.8, 6.2, 4.4, 2.0, 1.35, fg,
+                    );
+                    UIFont::draw_rounded_rect_fill(
+                        buf, content_w, content_h, icon_x, 365.6, 2.4, 1.2, 0.8, fg,
+                    );
+                    UIFont::draw_rounded_rect_stroke(
+                        buf, content_w, content_h, icon_x, 371.0, 2.2, 2.2, 2.2, 1.2, fg,
                     );
                 }
                 _ => {
-                    glass_core::font::icons::draw_vector_icon(
-                        buf,
-                        content_w,
-                        content_h,
-                        icon_x,
-                        370.0,
-                        13.0,
-                        1.5,
-                        fg,
-                        glass_core::font::icons::ICON_EDITOR,
+                    // Crisp SF-style clipboard icon (rounded board + top clip notch)
+                    UIFont::draw_rounded_rect_stroke(
+                        buf, content_w, content_h, icon_x, 370.8, 4.8, 5.8, 1.8, 1.35, fg,
+                    );
+                    UIFont::draw_rounded_rect_fill(
+                        buf, content_w, content_h, icon_x, 365.0, 2.6, 1.4, 0.9, fg,
                     );
                 }
             }
