@@ -522,19 +522,26 @@ impl RightControlState {
         } else {
             [0, 0, 0, 108]
         };
+        // Zero flat-grey opacity fill on nested glass wells (linear alpha 16 -> 30% grey bug).
         let tile_bg = if use_glass_tiles {
-            if is_light {
-                [0, 0, 0, 12]
-            } else {
-                [255, 255, 255, 16]
-            }
+            [0, 0, 0, 0]
         } else if is_light {
-            [0, 0, 0, 14]
+            [0, 0, 0, 6]
         } else {
-            [255, 255, 255, 20]
+            [255, 255, 255, 4]
         };
-        let accent_rgba = [accent[0], accent[1], accent[2], 255];
-        let accent_ink = crate::theme::contrast_ink(accent);
+        // Avoid pitch-black active circles when accent_color is [0, 0, 0] (pure B/W mode).
+        let active_rgb = if accent == [0, 0, 0] {
+            if is_light {
+                [0, 0, 0]
+            } else {
+                [255, 255, 255]
+            }
+        } else {
+            accent
+        };
+        let accent_rgba = [active_rgb[0], active_rgb[1], active_rgb[2], 238];
+        let accent_ink = crate::theme::contrast_ink(active_rgb);
 
         if self.view != CcView::Main {
             let title = match self.view {
@@ -862,7 +869,7 @@ impl RightControlState {
             (
                 if self.vol_muted { "Muted" } else { "Mute" },
                 self.vol_muted,
-                true,
+                self.vol_muted,
                 if self.vol_muted {
                     glass_core::font::icons::ICON_VOLUME_OFF
                 } else {
@@ -893,7 +900,7 @@ impl RightControlState {
             let bg = if *alert {
                 [255, 69, 58, 235]
             } else if *active {
-                [accent[0], accent[1], accent[2], 220]
+                [active_rgb[0], active_rgb[1], active_rgb[2], 232]
             } else {
                 tile_bg
             };
@@ -915,6 +922,11 @@ impl RightControlState {
             } else {
                 col_ink
             };
+            let t_sh = if *active || *alert {
+                [0, 0, 0, 0]
+            } else {
+                col_shadow
+            };
             glass_core::font::icons::draw_vector_icon(
                 buf, content_w, content_h, cx, 135.0, 14.5, 1.6, fg, icon,
             );
@@ -927,7 +939,7 @@ impl RightControlState {
                 155.0,
                 12.2,
                 fg,
-                col_shadow,
+                t_sh,
                 FontWeight::SemiBold,
             );
         }

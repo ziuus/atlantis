@@ -127,21 +127,21 @@ pub fn nested_tile(
     highlighted: bool,
 ) -> GlassSurface {
     let r = radius.min(w * 0.5).min(h * 0.5).max(1.0);
-    let boost = if highlighted { 0.26 } else { 0.0 };
+    let boost = if highlighted { 0.28 } else { 0.0 };
     GlassSurface::new()
         .material(Material::LiquidGlass)
         .shape(Shape::RoundedRectangle { radius: r })
         .bounds(x / p.surf_w, y / p.surf_h, w / p.surf_w, h / p.surf_h)
-        .curvature((r * 0.60).clamp(5.0, 12.0))
-        .bevel((4.5 + h.min(w) * 0.04).clamp(4.5, 8.0))
-        .refraction(4.5 + boost * 5.0)
-        .dispersion(0.03 + boost * 0.03)
+        .curvature((r * 0.65).clamp(6.0, 14.0))
+        .bevel((6.5 + h.min(w) * 0.055).clamp(6.0, 11.0))
+        .refraction(9.5 + boost * 6.0)
+        .dispersion(0.05 + boost * 0.04)
         .blur(p.blur_radius)
         .tint(0.0, 0.0, p.alpha, p.is_light)
         .roughness(-1.0)
-        .specular(0.42 + boost)
-        .fresnel(0.28 + boost * 0.3)
-        .rim_boost(0.42 + boost)
+        .specular(0.88 + boost)
+        .fresnel(0.48 + boost * 0.25)
+        .rim_boost(0.72 + boost)
         .style_mode(p.style_mode)
         .element_type(27.5)
         .deformation(0.0)
