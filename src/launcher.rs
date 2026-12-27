@@ -742,7 +742,11 @@ impl LauncherWidget {
         } else {
             [ac[0], ac[1], ac[2], (245.0 * alpha) as u8]
         };
-        let shadow = [0, 0, 0, 0];
+        let shadow = if lens_light {
+            [0, 0, 0, 0]
+        } else {
+            [0, 0, 0, (112.0 * alpha).round() as u8]
+        };
         let rim = if lens_light {
             [0, 0, 0, (28.0 * alpha) as u8]
         } else {
