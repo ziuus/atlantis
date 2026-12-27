@@ -942,9 +942,9 @@ impl RightControlState {
             ),
         ];
         for (sy, label, ratio, pct_s, is_vol) in sliders {
-            // Subtle label above the rail inside the capsule (matches uploaded_media_0)
-            let label_y = sy - 11.0;
-            let rail_y = sy + 9.0;
+            // Subtle label above the rail with clean breathing room below top bezel
+            let label_y = sy - 7.5;
+            let rail_y = sy + 10.5;
             let rail_left = x0 + 44.0;
             let rail_right = x0 + full_w - 48.0;
             let rail_w = (rail_right - rail_left).max(80.0);
@@ -1136,7 +1136,10 @@ impl RightControlState {
                 14.0,
                 bg,
             );
-            let icon_x = cx - 22.0;
+            let lbl_w = font.measure_text(lbl, 12.6, FontWeight::SemiBold);
+            let group_w = 14.0 + 5.0 + lbl_w;
+            let icon_x = cx - group_w * 0.5 + 7.0;
+            let text_x = icon_x + 7.0 + 5.0;
             match kind {
                 0 => {
                     // Record circle dot
@@ -1156,7 +1159,7 @@ impl RightControlState {
                         content_h,
                         icon_x,
                         370.0,
-                        13.5,
+                        13.0,
                         1.5,
                         fg,
                         glass_core::font::icons::ICON_CAMERA,
@@ -1169,7 +1172,7 @@ impl RightControlState {
                         content_h,
                         icon_x,
                         370.0,
-                        13.5,
+                        13.0,
                         1.5,
                         fg,
                         glass_core::font::icons::ICON_EDITOR,
@@ -1181,9 +1184,9 @@ impl RightControlState {
                 content_w,
                 content_h,
                 lbl,
-                cx - 10.0,
+                text_x,
                 370.0,
-                12.8,
+                12.6,
                 fg,
                 col_shadow,
                 FontWeight::SemiBold,

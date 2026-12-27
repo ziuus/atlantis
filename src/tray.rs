@@ -123,6 +123,7 @@ pub struct TrayWidget {
     pub height: u32,
 
     pub enabled: bool,
+    pub suppressed: bool,
     pub style_mode: f32,
     pub theme_mode: u32,
     pub panel_layout: PanelLayout,
@@ -191,6 +192,7 @@ impl TrayWidget {
             width: TRAY_W,
             height: TRAY_H,
             enabled: false,
+            suppressed: false,
             style_mode: 2.0,
             theme_mode: 0,
             panel_layout: PanelLayout::Unified,
@@ -270,7 +272,7 @@ impl TrayWidget {
     }
 
     pub fn is_visible(&self) -> bool {
-        self.enabled && !self.items.is_empty()
+        self.enabled && !self.suppressed && !self.items.is_empty()
     }
 
     pub fn apply_input_region<D>(&mut self, compositor: &CompositorState, qh: &QueueHandle<D>)

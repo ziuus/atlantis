@@ -1351,13 +1351,21 @@ impl DockWidget {
             // Running status dot / pill
             let dot_y = dock_top + dock_h - 7.0;
             if item.is_focused {
-                // Focused app: luminous pill using wallpaper-synced accent
-                let focus_col = [
-                    self.accent_color[0],
-                    self.accent_color[1],
-                    self.accent_color[2],
-                    255,
-                ];
+                // Focused app: luminous pill matching ink polarity in pure B/W mode (never black on dark).
+                let focus_col = if self.pure_bw || self.accent_color == [0, 0, 0] {
+                    if item_is_light {
+                        [0, 0, 0, 255]
+                    } else {
+                        [255, 255, 255, 255]
+                    }
+                } else {
+                    [
+                        self.accent_color[0],
+                        self.accent_color[1],
+                        self.accent_color[2],
+                        255,
+                    ]
+                };
                 UIFont::draw_rounded_rect_fill(
                     buf,
                     self.width,

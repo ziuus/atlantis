@@ -116,6 +116,7 @@ pub fn floating_tile(
 }
 
 /// Builds a nested Liquid Glass button/tile rendered inside a parent glass panel.
+/// Kept optically quieter than the parent frame so buttons never turn into bright wireframes.
 pub fn nested_tile(
     x: f32,
     y: f32,
@@ -126,21 +127,21 @@ pub fn nested_tile(
     highlighted: bool,
 ) -> GlassSurface {
     let r = radius.min(w * 0.5).min(h * 0.5).max(1.0);
-    let boost = if highlighted { 0.30 } else { 0.0 };
+    let boost = if highlighted { 0.26 } else { 0.0 };
     GlassSurface::new()
         .material(Material::LiquidGlass)
         .shape(Shape::RoundedRectangle { radius: r })
         .bounds(x / p.surf_w, y / p.surf_h, w / p.surf_w, h / p.surf_h)
         .curvature((r * 0.60).clamp(5.0, 12.0))
-        .bevel((5.0 + h.min(w) * 0.045).clamp(5.0, 9.0))
-        .refraction(7.5 + boost * 6.0)
-        .dispersion(0.06 + boost * 0.04)
+        .bevel((4.5 + h.min(w) * 0.04).clamp(4.5, 8.0))
+        .refraction(4.5 + boost * 5.0)
+        .dispersion(0.03 + boost * 0.03)
         .blur(p.blur_radius)
         .tint(0.0, 0.0, p.alpha, p.is_light)
         .roughness(-1.0)
-        .specular(1.30 + boost)
-        .fresnel(0.68 + boost * 0.3)
-        .rim_boost(1.18 + boost)
+        .specular(0.42 + boost)
+        .fresnel(0.28 + boost * 0.3)
+        .rim_boost(0.42 + boost)
         .style_mode(p.style_mode)
         .element_type(p.element_type)
         .deformation(0.0)
