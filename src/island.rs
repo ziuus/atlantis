@@ -4853,14 +4853,14 @@ impl IslandWidget {
 
                     let tile_bg = if is_tile_hover {
                         if is_light {
-                            Tokens::INNER_TILE_BG_HOVER_LIGHT
+                            [0, 0, 0, 14]
                         } else {
-                            Tokens::INNER_TILE_BG_HOVER_DARK
+                            [255, 255, 255, 14]
                         }
                     } else if is_light {
-                        Tokens::INNER_TILE_BG_LIGHT
+                        [0, 0, 0, 6]
                     } else {
-                        Tokens::INNER_TILE_BG_DARK
+                        [255, 255, 255, 5]
                     };
 
                     // Clean, modern inner tile (NO top line segment, NO wireframe outline)
@@ -4907,13 +4907,17 @@ impl IslandWidget {
                 let left = cx - 212.0;
                 let cur_lx = self.cursor_pos[0] * (self.width as f32);
                 let cur_ly = self.cursor_pos[1] * (self.height as f32);
-                let cc_accent = [
-                    self.accent_color[0],
-                    self.accent_color[1],
-                    self.accent_color[2],
-                    255,
-                ];
-                let cc_accent_ink = crate::theme::contrast_ink(self.accent_color);
+                let cc_accent_rgb = if self.accent_color == [0, 0, 0] {
+                    if is_light {
+                        [0, 0, 0]
+                    } else {
+                        [255, 255, 255]
+                    }
+                } else {
+                    self.accent_color
+                };
+                let cc_accent = [cc_accent_rgb[0], cc_accent_rgb[1], cc_accent_rgb[2], 238];
+                let cc_accent_ink = crate::theme::contrast_ink(cc_accent_rgb);
                 let row1_cy = island_top + 50.0;
                 let dim_sub = if is_light {
                     [28, 36, 52, 190]
@@ -5260,9 +5264,9 @@ impl IslandWidget {
                                 15.0,
                                 15.0,
                                 [
-                                    self.accent_color[0],
-                                    self.accent_color[1],
-                                    self.accent_color[2],
+                                    cc_accent_rgb[0],
+                                    cc_accent_rgb[1],
+                                    cc_accent_rgb[2],
                                     (82.0 * row_alpha) as u8,
                                 ],
                             );
@@ -5702,14 +5706,14 @@ impl IslandWidget {
                         }
                     } else if is_tile_hover {
                         if is_light {
-                            Tokens::INNER_TILE_BG_HOVER_LIGHT
+                            [0, 0, 0, 14]
                         } else {
-                            Tokens::INNER_TILE_BG_HOVER_DARK
+                            [255, 255, 255, 14]
                         }
                     } else if is_light {
-                        Tokens::INNER_TILE_BG_LIGHT
+                        [0, 0, 0, 6]
                     } else {
-                        Tokens::INNER_TILE_BG_DARK
+                        [255, 255, 255, 5]
                     };
 
                     // Clean, modern inner tile with elastic liquid-press compression while holding

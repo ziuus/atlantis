@@ -2,7 +2,7 @@
 //! Triggered via hardware-key IPC (`atlantis osd vol 65`, `atlantis osd mute 1`, `atlantis osd bright 40`)
 //! or Control Center sliders. Zero CPU/GPU wakeups when hidden.
 
-use glass_core::font::{FontWeight, QuicksandFont, UIFont};
+use glass_core::font::{FontWeight, QuicksandFont};
 use glass_core::geometry::Shape;
 use glass_core::{GlassRenderer, GlassSurface, Material, SharedGpu, Spring, SpringParams};
 use glass_platform::WallpaperManager;
@@ -321,15 +321,69 @@ impl OsdWidget {
             } else {
                 [255, 255, 255, 255]
             };
-            let track = if is_light {
-                [0, 0, 0, 32]
+            let inv_ink = if is_light {
+                [255, 255, 255, 255]
             } else {
-                [255, 255, 255, 42]
+                [0, 0, 0, 255]
             };
+            let shadow = if is_light { [0, 0, 0, 0] } else { [0, 0, 0, 100] };
             let cx = self.width as f32 * 0.5;
             let cy = self.height as f32 * 0.5;
             let left = cx - PILL_W * 0.5;
+            let cap_r = PILL_H * 0.5;
+            let ratio = if self.kind == OsdKind::Mute {
+                0.0
+            } else {
+                (self.value_spring.value / 100.0).clamp(0.0, 1.0)
+            };
+            let fill_w = (PILL_W * ratio).max(if ratio > 0.01 { 28.0 } else { 0.0 });
+            let cap_fill = if is_light {
+                [0, 0, 0, 224]
+            } else {
+                [255, 255, 255, 236]
+            };
 
+            // Full-sized rounded-SDF-clipped ceramic fill matching Control Center sliders
+            if self.kind != OsdKind::Mute && fill_w > 1.0 {
+                let x_min = left.max(0.0) as i32;
+                let x_max = (left + fill_w).min(self.width as f32) as i32;
+                let y_min = (cy - cap_r - 1.0).max(0.0) as i32;
+                let y_max = (cy + cap_r + 1.0).min(self.height as f32) as i32;
+                let hw = PILL_W * 0.5 - cap_r;
+                let hh = 0.0f32;
+                let fill_edge = left + fill_w;
+                for py in y_min..y_max {
+                    for px in x_min..x_max {
+                        let fx = px as f32 + 0.5;
+                        let fy = py as f32 + 0.5;
+                        let qx = (fx - cx).abs() - hw;
+                        let qy = (fy - cy).abs() - hh;
+                        let ox = qx.max(0.0);
+                        let oy = qy.max(0.0);
+                        let sdf = (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - cap_r;
+                        let cov = (0.5 - sdf).clamp(0.0, 1.0) * (fill_edge - fx + 0.5).clamp(0.0, 1.0);
+                        if cov > 0.004 {
+                            let idx = (py as usize * self.width as usize + px as usize) * 4;
+                            let a = (cap_fill[3] as f32 / 255.0) * cov;
+                            let inv = 1.0 - a;
+                            let dst_a = self.overlay_buffer[idx + 3] as f32 / 255.0;
+                            let out_a = a + dst_a * inv;
+                            if out_a > 0.001 {
+                                for c in 0..3 {
+                                    let sp = cap_fill[c] as f32 / 255.0 * a;
+                                    let dp = self.overlay_buffer[idx + c] as f32 / 255.0 * inv;
+                                    self.overlay_buffer[idx + c] =
+                                        ((sp + dp) / out_a * 255.0).clamp(0.0, 255.0) as u8;
+                                }
+                                self.overlay_buffer[idx + 3] = (out_a * 255.0).clamp(0.0, 255.0) as u8;
+                            }
+                        }
+                    }
+                }
+            }
+
+            let over_icon = self.kind != OsdKind::Mute && fill_w >= 30.0;
+            let icon_ink = if over_icon { inv_ink } else { ink };
             match self.kind {
                 OsdKind::Volume => crate::island::IslandWidget::draw_speaker_icon(
                     &mut self.overlay_buffer,
@@ -337,7 +391,7 @@ impl OsdWidget {
                     self.height,
                     left + 24.0,
                     cy,
-                    ink,
+                    icon_ink,
                     self.value > 0,
                 ),
                 OsdKind::Mute => crate::island::IslandWidget::draw_speaker_icon(
@@ -355,47 +409,35 @@ impl OsdWidget {
                     self.height,
                     left + 24.0,
                     cy,
-                    ink,
+                    icon_ink,
                 ),
             }
 
-            let rail_left = left + 46.0;
-            let rail_w = PILL_W - 102.0;
-            let ratio = if self.kind == OsdKind::Mute {
-                0.0
-            } else {
-                (self.value_spring.value / 100.0).clamp(0.0, 1.0)
+            let label = match self.kind {
+                OsdKind::Volume => "Sound",
+                OsdKind::Mute => "Muted",
+                OsdKind::Brightness => "Display",
             };
-            UIFont::draw_rounded_rect_fill(
+            let over_lbl = self.kind != OsdKind::Mute && fill_w >= 72.0;
+            self.font.draw_text_centered_y(
                 &mut self.overlay_buffer,
                 self.width,
                 self.height,
-                rail_left + rail_w * 0.5,
+                label,
+                left + 44.0,
                 cy,
-                rail_w * 0.5,
-                2.5,
-                2.5,
-                track,
+                13.0,
+                if over_lbl { inv_ink } else { ink },
+                if over_lbl { [0, 0, 0, 0] } else { shadow },
+                FontWeight::SemiBold,
             );
-            let fw = (rail_w * ratio).max(4.0);
-            if self.kind != OsdKind::Mute {
-                UIFont::draw_rounded_rect_fill(
-                    &mut self.overlay_buffer,
-                    self.width,
-                    self.height,
-                    rail_left + fw * 0.5,
-                    cy,
-                    fw * 0.5,
-                    2.5,
-                    2.5,
-                    ink,
-                );
-            }
+
             let txt = if self.kind == OsdKind::Mute {
-                "Mute".to_string()
+                "Off".to_string()
             } else {
                 format!("{}%", self.value)
             };
+            let over_pct = self.kind != OsdKind::Mute && fill_w >= PILL_W - 28.0;
             self.font.draw_text_centered(
                 &mut self.overlay_buffer,
                 self.width,
@@ -403,9 +445,9 @@ impl OsdWidget {
                 &txt,
                 left + PILL_W - 28.0,
                 cy,
-                12.2,
-                ink,
-                [0, 0, 0, 0],
+                12.8,
+                if over_pct { inv_ink } else { ink },
+                if over_pct { [0, 0, 0, 0] } else { shadow },
                 FontWeight::SemiBold,
             );
         }

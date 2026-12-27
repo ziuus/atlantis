@@ -2434,9 +2434,9 @@ impl TodoWidget {
                 );
             } else {
                 let btn_bg = if is_light {
-                    [220, 226, 238, 120]
+                    [0, 0, 0, 8]
                 } else {
-                    Tokens::INNER_TILE_BG_DARK
+                    [255, 255, 255, 6]
                 };
 
                 // 1. Sync button pill (cx = 64.0) with Lucide Sync icon
@@ -2499,12 +2499,48 @@ impl TodoWidget {
                     8.0,
                     btn_bg,
                 );
-                UIFont::draw_settings_icon(
+                UIFont::draw_rounded_rect_fill(
                     buf,
                     content_w,
                     content_h,
                     308.0 + agenda_offset_x,
-                    add_bar_cy,
+                    add_bar_cy - 3.0,
+                    6.0,
+                    0.9,
+                    0.9,
+                    [col_primary[0], col_primary[1], col_primary[2], 190],
+                );
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    content_w,
+                    content_h,
+                    305.4 + agenda_offset_x,
+                    add_bar_cy - 3.0,
+                    2.1,
+                    2.1,
+                    2.1,
+                    col_primary,
+                );
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    content_w,
+                    content_h,
+                    308.0 + agenda_offset_x,
+                    add_bar_cy + 3.0,
+                    6.0,
+                    0.9,
+                    0.9,
+                    [col_primary[0], col_primary[1], col_primary[2], 190],
+                );
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    content_w,
+                    content_h,
+                    310.6 + agenda_offset_x,
+                    add_bar_cy + 3.0,
+                    2.1,
+                    2.1,
+                    2.1,
                     col_primary,
                 );
             }
