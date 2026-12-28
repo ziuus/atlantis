@@ -130,6 +130,7 @@ pub struct TodoWidget {
     pub cal_edit_start_time: Instant,
 
     pub slide_offsets: [f32; 6],
+    pub task_page: usize,
     pub task_pressed_row: Option<usize>,
     pub press_start_pos: [f32; 2],
     pub is_sliding: bool,
@@ -305,6 +306,7 @@ impl TodoWidget {
             cal_edit_start_time: Instant::now(),
 
             slide_offsets: [0.0; 6],
+            task_page: 0,
             task_pressed_row: None,
             press_start_pos: [0.0, 0.0],
             is_sliding: false,
@@ -858,8 +860,8 @@ impl TodoWidget {
 
                 let mut touched_row = None;
                 if self.active_tab == 0 && !is_right {
-                    let visible_indices = self.filtered_indices();
-                    for (display_row, _) in visible_indices.iter().enumerate().take(6) {
+                    let (_, visible_indices) = self.paged_indices();
+                    for (display_row, _) in visible_indices.iter().enumerate() {
                         let row_y = -105.0 + (display_row as f32) * 44.0;
                         if (-156.0..=156.0).contains(&local_x) && (local_y - row_y).abs() <= 18.0 {
                             touched_row = Some(display_row);
@@ -881,7 +883,7 @@ impl TodoWidget {
                 if self.is_sliding {
                     if let Some(row) = self.task_pressed_row.take() {
                         let off = self.slide_offsets[row];
-                        let visible = self.filtered_indices();
+                        let (_, visible) = self.paged_indices();
                         if off < -75.0 && row < visible.len() {
                             let actual_idx = visible[row];
                             if actual_idx < self.todos.tasks.len() {
@@ -893,7 +895,7 @@ impl TodoWidget {
                     }
                     self.is_sliding = false;
                 } else if let Some(row) = self.task_pressed_row.take() {
-                    let visible = self.filtered_indices();
+                    let (_, visible) = self.paged_indices();
                     if row < visible.len() {
                         let actual_idx = visible[row];
                         if actual_idx < self.todos.tasks.len() {
@@ -954,6 +956,18 @@ impl TodoWidget {
                             self.tab_spring.set_target(0.0);
                             return true;
                         }
+                    } else if self.active_tab == 0 && ly >= 100.0 {
+                        let (page, _) = self.paged_indices();
+                        if page.show_controls() {
+                            let next = page.step(delta > 0.0);
+                            if next != self.task_page {
+                                self.task_page = next;
+                                self.target_h = self.get_card_height();
+                                self.overlay_dirty = true;
+                                self.needs_redraw = true;
+                            }
+                            return true;
+                        }
                     } else if self.active_tab == 0 {
                         // Filter pills: scroll cycles All -> Active -> Done
                         if delta > 0.0 {
@@ -965,6 +979,7 @@ impl TodoWidget {
                                 self.active_filter - 1
                             };
                         }
+                        self.task_page = 0;
                         self.filter_spring.set_target(self.active_filter as f32);
                         return true;
                     }
@@ -1133,8 +1148,16 @@ impl TodoWidget {
             .collect()
     }
 
+    fn paged_indices(&self) -> (crate::todo_paging::TaskPage, Vec<usize>) {
+        let all = self.filtered_indices();
+        let page = crate::todo_paging::TaskPage::new(all.len(), self.task_page);
+        let slice = all[page.range()].to_vec();
+        (page, slice)
+    }
+
     fn get_tasks_height(&self) -> f32 {
-        let count = self.filtered_indices().len().min(6);
+        let (page, _) = self.paged_indices();
+        let count = page.rows_in_card();
         if count == 0 {
             230.0
         } else {
@@ -1159,7 +1182,8 @@ impl TodoWidget {
     }
 
     fn get_tasks_add_bar_cy(&self) -> f32 {
-        let count = self.filtered_indices().len().min(6);
+        let (page, _) = self.paged_indices();
+        let count = page.rows_in_card();
         if count == 0 {
             175.0
         } else {
@@ -1258,8 +1282,8 @@ impl TodoWidget {
 
         // Check task row right-click to delete (row_y = -105.0 + i * 44.0)
         if self.active_tab == 0 && is_right {
-            let visible_indices = self.filtered_indices();
-            for (display_row, &actual_idx) in visible_indices.iter().enumerate().take(6) {
+            let (_, visible_indices) = self.paged_indices();
+            for (display_row, &actual_idx) in visible_indices.iter().enumerate() {
                 let row_y = -105.0 + (display_row as f32) * 44.0;
                 if (-156.0..=156.0).contains(&local_x)
                     && (local_y - row_y).abs() <= 18.0
@@ -1862,7 +1886,7 @@ impl TodoWidget {
             );
 
             // 3. Task Rows (cy = 122.5 + row_idx * 44.0)
-            let visible_indices = self.filtered_indices();
+            let (task_page_info, visible_indices) = self.paged_indices();
             if visible_indices.is_empty() {
                 let msg = match self.active_filter {
                     1 => "All tasks completed",
@@ -1882,7 +1906,7 @@ impl TodoWidget {
                     FontWeight::Medium,
                 );
             }
-            for (row_idx, &actual_idx) in visible_indices.iter().enumerate().take(6) {
+            for (row_idx, &actual_idx) in visible_indices.iter().enumerate() {
                 let cy = 122.5 + (row_idx as f32) * 44.0;
                 let task = &self.todos.tasks[actual_idx];
                 let slide_x = self.slide_offsets[row_idx];
@@ -2053,7 +2077,7 @@ impl TodoWidget {
                     }
 
                     // Delicate hairline divider inside unified grouped list container
-                    if row_idx < visible_indices.len().min(6) - 1 {
+                    if row_idx + 1 < visible_indices.len() {
                         let div_col = if row_is_light {
                             [0, 0, 0, 22]
                         } else {
@@ -2326,6 +2350,22 @@ impl TodoWidget {
                     [0, 0, 0, 255],
                     [0, 0, 0, 0],
                     FontWeight::SemiBold,
+                );
+            }
+            if task_page_info.show_controls() {
+                let lbl = task_page_info.label();
+                let lw = self.font.measure_text(&lbl, 11.0, FontWeight::Medium);
+                self.font.draw_text_centered_y(
+                    buf,
+                    content_w,
+                    content_h,
+                    &lbl,
+                    332.0 + tasks_offset_x - lw,
+                    add_bar_cy - 25.0,
+                    11.0,
+                    col_dimmed,
+                    col_shadow,
+                    FontWeight::Medium,
                 );
             }
         }
@@ -2620,6 +2660,7 @@ impl TodoWidget {
         ((self.filter_spring.value * 120.0) as i32).hash(&mut h);
         self.active_tab.hash(&mut h);
         self.active_filter.hash(&mut h);
+        self.task_page.hash(&mut h);
         progress_packed.to_bits().hash(&mut h);
         self.todos.tasks.len().hash(&mut h);
         self.events.len().hash(&mut h);
@@ -2665,14 +2706,14 @@ impl TodoWidget {
         }
 
         let (item_count, bitmask) = if self.active_tab == 0 {
-            let visible_indices = self.filtered_indices();
+            let (_, visible_indices) = self.paged_indices();
             let mut bm = 0u32;
-            for (display_row, &actual_idx) in visible_indices.iter().enumerate().take(6) {
+            for (display_row, &actual_idx) in visible_indices.iter().enumerate() {
                 if actual_idx < self.todos.tasks.len() && self.todos.tasks[actual_idx].done {
                     bm |= 1 << display_row;
                 }
             }
-            (visible_indices.len().min(6) as u32, bm)
+            (visible_indices.len() as u32, bm)
         } else {
             (self.events.len().min(6) as u32, 0u32)
         };

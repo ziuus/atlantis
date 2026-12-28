@@ -1,5 +1,4 @@
 //! Bounded Tasks viewport. Independent of file storage and render surfaces.
-#![allow(dead_code)]
 use std::ops::Range;
 
 pub(crate) const TASK_ROWS: usize = 6;
@@ -19,6 +18,7 @@ impl TaskPage {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn index(self) -> usize {
         self.index
     }
