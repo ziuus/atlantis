@@ -229,7 +229,7 @@ pub struct DockWidget {
         crate::glass_icons::IconMip,
     >,
     pub last_client_poll: Instant,
-    pub pressed_item: Option<usize>,
+    gesture: crate::dock_input::Gesture,
 
     pub is_window_overlapping: bool,
     pub app_backdrop_solid: bool,
@@ -362,7 +362,7 @@ impl DockWidget {
             icon_cache: std::collections::HashMap::new(),
             glass_icon_cache: std::collections::HashMap::new(),
             last_client_poll: Instant::now(),
-            pressed_item: None,
+            gesture: crate::dock_input::Gesture::default(),
 
             is_window_overlapping: false,
             app_backdrop_solid: true,
@@ -823,7 +823,7 @@ impl DockWidget {
             self.is_compact = true;
             self.size_spring.set_target(0.0);
             self.needs_input_region_update = true;
-            self.pressed_item = None;
+            self.gesture.cancel();
         }
     }
 
@@ -938,7 +938,7 @@ impl DockWidget {
                 self.is_hovered = false;
                 self.cursor_pos = [-10.0, -10.0];
                 self.last_hover_time = Instant::now();
-                self.pressed_item = None;
+                self.gesture.cancel();
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
                 if let Some(ls) = &self.layer_surface {
@@ -967,84 +967,60 @@ impl DockWidget {
             PointerEventKind::Press { button, .. } => {
                 let px = event.position.0 as f32;
                 let py = event.position.1 as f32;
-                if !self.is_inside(px, py) {
+                let inside = self.is_inside(px, py);
+                if !inside {
                     return false;
                 }
-
-                // Right click toggles attachment mode: Floating -> Attached Straight -> Attached Curved Notch
-                if button == 273 {
-                    self.dock_mode = match self.dock_mode {
-                        BottomDockMode::Floating => BottomDockMode::AttachedStraight,
-                        BottomDockMode::AttachedStraight => BottomDockMode::AttachedCurved,
-                        BottomDockMode::AttachedCurved => BottomDockMode::Floating,
-                    };
-                    self.needs_input_region_update = true;
-                    return true;
-                }
-
-                if self.is_compact {
+                if self.is_compact && button == crate::dock_input::PRIMARY {
                     self.expand();
                     return true;
                 }
                 self.last_hover_time = Instant::now();
-
-                // Detect item click against target layout slots
-                let cx = (self.width as f32) * 0.5;
-                let exp_w = self.active_expanded_w();
-                let dock_left = cx - exp_w * 0.5;
-                let item_count = self.items.len();
-                if item_count > 0 {
-                    let total_avail = exp_w - 32.0;
-                    let slot_w = total_avail / (item_count as f32);
-                    let start_x = dock_left + 16.0 + slot_w * 0.5;
-
-                    let exp_y = self.dock_mode.expanded_y();
-                    for idx in 0..item_count {
-                        let item_cx = start_x + (idx as f32) * slot_w;
-                        let item_cy = exp_y + DOCK_EXPANDED_H * 0.5;
-                        if (px - item_cx).abs() <= slot_w * 0.5
-                            && (py - item_cy).abs() <= (DOCK_EXPANDED_H * 0.5 + 16.0)
-                        {
-                            self.pressed_item = Some(idx);
-                            break;
-                        }
-                    }
-                }
+                let item = if self.is_compact {
+                    None
+                } else {
+                    crate::dock_input::Slots::new(
+                        (self.width as f32) * 0.5,
+                        self.active_expanded_w(),
+                        self.dock_mode.expanded_y(),
+                        DOCK_EXPANDED_H + 16.0,
+                        self.items.len(),
+                    )
+                    .and_then(|s| s.hit(px, py))
+                };
+                self.gesture.press(button, inside, item);
                 true
             }
             PointerEventKind::Release { button, .. } => {
                 let px = event.position.0 as f32;
                 let py = event.position.1 as f32;
-
-                // Right click on dock toggles dock mode between Floating, Straight, and Curved!
-                if button == 273 {
-                    self.dock_mode = self.dock_mode.next();
-                    self.needs_input_region_update = true;
-                    self.overlay_dirty = true;
-                    self.needs_redraw = true;
-                    self.save_config();
-                    return true;
-                }
-
-                if let Some(idx) = self.pressed_item.take() {
-                    if idx < self.items.len() {
-                        let cx = (self.width as f32) * 0.5;
-                        let exp_w = self.active_expanded_w();
-                        let dock_left = cx - exp_w * 0.5;
-                        let item_count = self.items.len();
-                        let total_avail = exp_w - 32.0;
-                        let slot_w = total_avail / (item_count as f32);
-                        let item_cx = dock_left + 16.0 + slot_w * 0.5 + (idx as f32) * slot_w;
-                        let item_cy = self.dock_mode.expanded_y() + DOCK_EXPANDED_H * 0.5;
-
-                        if (px - item_cx).abs() <= slot_w * 0.5
-                            && (py - item_cy).abs() <= (DOCK_EXPANDED_H * 0.5 + 20.0)
-                        {
-                            let cmd = self.items[idx].command.clone();
-                            let _ = Command::new("sh").args(["-c", &cmd]).spawn();
-                            self.collapse();
-                        }
+                let inside = self.is_inside(px, py);
+                let item = if self.is_compact {
+                    None
+                } else {
+                    crate::dock_input::Slots::new(
+                        (self.width as f32) * 0.5,
+                        self.active_expanded_w(),
+                        self.dock_mode.expanded_y(),
+                        DOCK_EXPANDED_H + 20.0,
+                        self.items.len(),
+                    )
+                    .and_then(|s| s.hit(px, py))
+                };
+                match self.gesture.release(button, inside, item) {
+                    Some(crate::dock_input::Action::CycleMode) => {
+                        self.dock_mode = self.dock_mode.next();
+                        self.needs_input_region_update = true;
+                        self.overlay_dirty = true;
+                        self.needs_redraw = true;
+                        self.save_config();
                     }
+                    Some(crate::dock_input::Action::Launch(idx)) if idx < self.items.len() => {
+                        let cmd = self.items[idx].command.clone();
+                        let _ = Command::new("sh").args(["-c", &cmd]).spawn();
+                        self.collapse();
+                    }
+                    _ => {}
                 }
                 true
             }
@@ -1252,7 +1228,7 @@ impl DockWidget {
             // Default: sculpted Liquid Glass squircle icons (no third-party app icons unless opted in).
             let hover = ((scale - 1.0) / 0.25).clamp(0.0, 1.0);
             let emphasis = hover.max(if item.is_focused { 0.35 } else { 0.0 });
-            let press_alpha = if self.pressed_item == Some(idx) {
+            let press_alpha = if self.gesture.pressed_item() == Some(idx) {
                 0.78
             } else {
                 1.0
