@@ -1266,13 +1266,13 @@ impl ShellApp {
     pub fn reload_config(&mut self, conf_path: &str) {
         if let Ok(content) = std::fs::read_to_string(conf_path) {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                // "compositor": see-through panels for compositor blur;
-                // "wallpaper": cached wallpaper only (zero capture);
-                // "live" (default): 1-shot wlr-screencopy live windows behind opened menus.
+                // "compositor": see-through panels for compositor blur (live 60fps windows);
+                // "wallpaper" (default): cached wallpaper refraction (zero capture);
+                // "live": opt-in 1-shot wlr-screencopy snapshot when menus open.
                 let backdrop_mode = val
                     .get("backdrop")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("live");
+                    .unwrap_or("wallpaper");
                 glass_core::renderer::set_compositor_backdrop(backdrop_mode == "compositor");
                 self.live_backdrop.set_enabled(backdrop_mode == "live");
                 if let Some(t) = parse_theme_mode(&val) {
