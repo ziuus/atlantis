@@ -28,6 +28,7 @@ mod center_clock;
 mod clock;
 mod compositor;
 mod config_store;
+mod desktop_index;
 mod dock;
 mod doctor;
 mod glass_icons;
