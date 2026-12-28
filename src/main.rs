@@ -25,6 +25,7 @@ use wayland_client::{Connection, Proxy, QueueHandle};
 
 mod app_launch;
 mod appearance;
+mod calculator;
 mod center_clock;
 mod clock;
 mod compositor;
@@ -52,6 +53,7 @@ mod settings;
 mod theme;
 mod todo;
 mod todo_paging;
+mod todo_store;
 mod tray;
 mod workspace_control;
 use center_clock::CenterHeroClock;
