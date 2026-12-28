@@ -55,9 +55,7 @@ package() {
     install -Dm755 "target/release/atlantis" "$pkgdir/usr/bin/atlantis"
     ln -sf atlantis "$pkgdir/usr/bin/liquid-shell"
 
-    if [ -f "scripts/atlantis-tray.py" ]; then
-        install -Dm755 "scripts/atlantis-tray.py" "$pkgdir/usr/bin/atlantis-tray.py"
-    fi
+    install -Dm755 "scripts/atlantis-tray.py" "$pkgdir/usr/bin/atlantis-tray.py"
 
     install -Dm755 "bin/atlantis-ctl" "$pkgdir/usr/bin/atlantis-ctl"
     ln -sf atlantis-ctl "$pkgdir/usr/bin/island-ctl"

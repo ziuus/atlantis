@@ -81,36 +81,12 @@ cd atlantis
 ./uninstall.sh --purge   # Same, plus remove config, cache, state, and backups (keeps todos.json)
 ```
 
-### Preview and prerequisite checks (read-only)
-
-```bash
-./install.sh --check                 # Check required tools; no installs
-./install.sh --dry-run --deps        # Preview, without installing packages
-./install.sh --dry-run --autostart   # Include planned autostart entry
-./install.sh --dry-run --uninstall   # Preview removal; no process/service/file changes
-```
-
-Use `--deps` without a read-only flag only when you intend to install system packages. `--uninstall` cannot be combined with `--deps` or `--check`.
-
 ### Arch Linux (PKGBUILD)
 
 ```bash
 cd atlantis
 makepkg -si
 ```
-
-The package installs its user service at `/usr/lib/systemd/user/atlantis.service` with the executable at `/usr/bin/atlantis`. The source installer generates a service for the chosen absolute `PREFIX` instead. Spaces and percent characters are supported in that path; paths with quotes, backslashes, or control characters cannot be used for systemd installation.
-
-Atlantis uses the compositor's current Wayland display, not a fixed socket name. The source installer imports `WAYLAND_DISPLAY` (and `HYPRLAND_INSTANCE_SIGNATURE` when set), then requests a service start only from a Wayland session. A headless installation enables the service without immediately starting it. If your compositor does not populate the systemd user manager's environment automatically, run from a terminal in the active Wayland session:
-
-```bash
-systemctl --user import-environment WAYLAND_DISPLAY
-# On Hyprland only, if this variable is set:
-systemctl --user import-environment HYPRLAND_INSTANCE_SIGNATURE
-systemctl --user enable --now atlantis.service
-```
-
-Use `./install.sh --no-systemd` if your desktop starts Atlantis through its own compositor configuration. No universal compositor or GPU compatibility is implied by successful unit generation.
 
 ---
 
