@@ -1878,23 +1878,20 @@ impl LauncherWidget {
                 }
             }
         } else {
+            let query = crate::launcher_search::Query::new(&self.query);
             let mut scored: Vec<(i32, &DesktopApp)> = self
                 .apps
                 .iter()
                 .filter_map(|app| {
-                    let nl = app.name.to_lowercase();
+                    let terms = crate::launcher_search::SearchTerms::new(
+                        &app.name,
+                        "",
+                        "",
+                        &app.comment,
+                    );
+                    let (tier, sum) = terms.score(&query)?;
                     let freq_boost = (*self.freq.get(&app.name).unwrap_or(&0) as i32) * 10;
-                    if q.is_empty() {
-                        Some((freq_boost, app))
-                    } else if nl.starts_with(&q) {
-                        Some((1000 + freq_boost, app))
-                    } else if nl.contains(&q) {
-                        Some((500 + freq_boost, app))
-                    } else if app.comment.to_lowercase().contains(&q) {
-                        Some((200 + freq_boost, app))
-                    } else {
-                        None
-                    }
+                    Some(((tier as i32) * 1000 + (sum as i32) * 20 + freq_boost, app))
                 })
                 .collect();
             scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
