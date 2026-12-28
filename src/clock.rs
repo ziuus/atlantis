@@ -923,8 +923,8 @@ impl ClockWidget {
     fn overlay_state_key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        ((self.size_spring.value * 40.0) as i32).hash(&mut h);
-        ((self.tab_spring.value * 40.0) as i32).hash(&mut h);
+        ((self.size_spring.value * 24.0) as i32).hash(&mut h);
+        ((self.tab_spring.value * 30.0) as i32).hash(&mut h);
         self.current_tab.hash(&mut h);
         self.effective_is_light().hash(&mut h);
         self.theme_mode.hash(&mut h);
@@ -991,12 +991,9 @@ impl ClockWidget {
         } else {
             [255, 255, 255, 18]
         };
+        // Porcelain white active pills on BOTH light & dark glass (matches Control Center & Tasks)
         let active_rgb = if self.accent_color == [0, 0, 0] {
-            if is_light {
-                [0, 0, 0]
-            } else {
-                [255, 255, 255]
-            }
+            [255, 255, 255]
         } else {
             self.accent_color
         };

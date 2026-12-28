@@ -2010,7 +2010,7 @@ impl ControlCenterWidget {
     fn overlay_key(&self, t: f32) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        ((t * 100.0) as i32).hash(&mut h);
+        ((t * 36.0) as i32).hash(&mut h);
         self.content_key().hash(&mut h);
         h.finish()
     }
@@ -2225,9 +2225,9 @@ impl ControlCenterWidget {
             let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
             let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(16);
 
-            if !is_frag || t <= 0.12 {
+            if !is_frag || t <= 0.35 {
                 let outer_alpha = if is_frag {
-                    ((0.12 - t) / 0.12).clamp(0.0, 1.0)
+                    ((0.35 - t) / 0.35).clamp(0.0, 1.0)
                 } else {
                     1.0
                 };
@@ -2258,8 +2258,8 @@ impl ControlCenterWidget {
                 );
             }
 
-            if (is_frag || is_sub_glass) && t > 0.12 {
-                let tile_a = ((t - 0.12) / 0.88).clamp(0.0, 1.0);
+            if (is_frag || is_sub_glass) && t > 0.35 {
+                let tile_a = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
                 let slide_y = ((1.0 - t) * -16.0) as i32 as f32;
                 let left = card_left_exp;
                 let top = card_top + slide_y;

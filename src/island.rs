@@ -3391,7 +3391,7 @@ impl IslandWidget {
 
         if let Ok(mut lock) = Self::ws_cache().lock() {
             if let Some((last_check, cached_ws)) = *lock {
-                if last_check.elapsed() < Duration::from_millis(250) {
+                if last_check.elapsed() < Duration::from_millis(1000) {
                     return cached_ws;
                 }
             }
@@ -6026,7 +6026,9 @@ impl IslandWidget {
         self.music.current_lyric().hash(&mut h);
         self.music.art_thumb_small.is_some().hash(&mut h);
         self.music.art_thumb_wide.is_some().hash(&mut h);
-        Self::query_active_workspace().hash(&mut h);
+        if self.mode == IslandMode::SystemOverview {
+            Self::query_active_workspace().hash(&mut h);
+        }
         self.sys_stats.cpu_pct.hash(&mut h);
         self.sys_stats.cpu_temp_c.hash(&mut h);
         ((self.sys_stats.ram_used_gb * 10.0) as i32).hash(&mut h);
@@ -6067,7 +6069,6 @@ impl IslandWidget {
 
         let overlay_key = self.overlay_state_key();
         let force_overlay = self.overlay_dirty
-            || self.animating
             || self.power_held.is_some()
             || overlay_key != self.last_overlay_key;
         if force_overlay {

@@ -108,6 +108,7 @@ pub struct TodoWidget {
     pub content_buffer: Vec<u8>,
     pub overlay_dirty: bool,
     pub last_overlay_key: u64,
+    last_content_key: u64,
     pub is_wallpaper_light: bool,
 
     pub todos: TodoState,
@@ -282,6 +283,7 @@ impl TodoWidget {
             content_buffer: Vec::new(),
             overlay_dirty: true,
             last_overlay_key: 0,
+            last_content_key: 0,
             is_wallpaper_light: false,
 
             todos,
@@ -2600,14 +2602,13 @@ impl TodoWidget {
         }
     }
 
-    fn overlay_state_key(&self, t: f32, progress_packed: f32) -> u64 {
+    fn content_state_key(&self, progress_packed: f32) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.width.hash(&mut h);
         self.height.hash(&mut h);
-        ((t * 200.0) as i32).hash(&mut h);
-        ((self.tab_spring.value * 200.0) as i32).hash(&mut h);
-        ((self.filter_spring.value * 200.0) as i32).hash(&mut h);
+        ((self.tab_spring.value * 120.0) as i32).hash(&mut h);
+        ((self.filter_spring.value * 120.0) as i32).hash(&mut h);
         self.active_tab.hash(&mut h);
         self.active_filter.hash(&mut h);
         progress_packed.to_bits().hash(&mut h);
@@ -2630,28 +2631,15 @@ impl TodoWidget {
         (self.dock_mode as u32).hash(&mut h);
         self.panel_layout.hash(&mut h);
         self.sub_glass.hash(&mut h);
-        let mut hover_zone = -1i32;
-        if t > 0.05 && self.is_hovered {
-            let cur_lx = self.cursor_pos[0] * (self.width as f32);
-            let cur_ly = self.cursor_pos[1] * (self.height as f32);
-            let local_x = cur_lx - (self.card_left() + 180.0);
-            let local_y = cur_ly - self.card_top_expanded();
-            if local_x.abs() <= 156.0 {
-                if (local_y - self.get_tasks_add_bar_cy()).abs() <= 16.0 {
-                    hover_zone = 100;
-                } else {
-                    for r in 0..6i32 {
-                        let cy = 122.5 + (r as f32) * 44.0;
-                        if (local_y - cy).abs() <= 18.0 {
-                            hover_zone = r;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        hover_zone.hash(&mut h);
         self.hover_ramp.hash_into(&mut h);
+        h.finish()
+    }
+
+    fn overlay_state_key(&self, t: f32, progress_packed: f32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        ((t * 60.0) as i32).hash(&mut h);
+        self.content_state_key(progress_packed).hash(&mut h);
         h.finish()
     }
 
@@ -2709,18 +2697,25 @@ impl TodoWidget {
         let card_top_cur = self.card_top_current();
         let card_top_exp = self.card_top_expanded();
 
-        // 1. Render expanded content into overlay_buf if t > 0.05
+        // 1. Render expanded content into cached content_buffer only when content changes
+        // (zero CPU text/icon/checkbox rasterization during spring open/close animations).
         if needs_overlay_upload && t > 0.05 {
             let content_w = CARD_W as usize;
             let content_h = CARD_H as usize;
             let req_content = content_w * content_h * 4;
-            if self.content_buffer.len() != req_content {
-                self.content_buffer.resize(req_content, 0);
-            } else {
-                self.content_buffer.fill(0);
+            let ckey = self.content_state_key(progress_packed);
+            if self.content_buffer.len() != req_content || ckey != self.last_content_key {
+                if self.content_buffer.len() != req_content {
+                    self.content_buffer.resize(req_content, 0);
+                } else {
+                    self.content_buffer.fill(0);
+                }
+                let mut content_buf = std::mem::take(&mut self.content_buffer);
+                self.render_ui_overlay(&mut content_buf);
+                self.content_buffer = content_buf;
+                self.last_content_key = ckey;
             }
-            let mut content_buf = std::mem::take(&mut self.content_buffer);
-            self.render_ui_overlay(&mut content_buf);
+            let content_buf = &self.content_buffer;
 
             let alpha_factor = ((t - 0.1) / 0.9).clamp(0.0, 1.0);
             let slide_x = ((1.0 - t) * 20.0) as i32;
@@ -2750,7 +2745,6 @@ impl TodoWidget {
                     }
                 }
             }
-            self.content_buffer = content_buf;
         }
 
         // 2. Render compact left-edge pill overview if t < 0.35
