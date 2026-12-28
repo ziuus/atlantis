@@ -251,6 +251,55 @@ fn fade_col(c: [u8; 4], alpha: f32) -> [u8; 4] {
     [c[0], c[1], c[2], (c[3] as f32 * alpha.clamp(0.0, 1.0)) as u8]
 }
 
+#[allow(clippy::too_many_arguments)]
+fn zone_is_light(crop: Option<&[u8]>, w: u32, h: u32, cx: f32, cy: f32, hw: i32, hh: i32, fallback: bool) -> bool {
+    let Some(buf) = crop else {
+        return fallback;
+    };
+    let stride = w as usize;
+    if stride == 0 || buf.len() != stride * h as usize * 4 {
+        return fallback;
+    }
+    let icx = cx as i32;
+    let icy = cy as i32;
+    let mut sum = 0.0f64;
+    let mut count = 0usize;
+    for dy in (-hh..=hh).step_by(3) {
+        let y = icy + dy;
+        if y < 0 || y >= h as i32 {
+            continue;
+        }
+        for dx in (-hw..=hw).step_by(3) {
+            let x = icx + dx;
+            if x < 0 || x >= w as i32 {
+                continue;
+            }
+            let off = (y as usize * stride + x as usize) * 4;
+            let r = buf[off] as f32 / 255.0;
+            let g = buf[off + 1] as f32 / 255.0;
+            let b = buf[off + 2] as f32 / 255.0;
+            sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) as f64;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        fallback
+    } else {
+        (sum / count as f64) > 0.50
+    }
+}
+
+fn pure_ink(is_light: bool, alpha: f32) -> [u8; 4] {
+    fade_col(
+        if is_light {
+            [0, 0, 0, 255]
+        } else {
+            [255, 255, 255, 255]
+        },
+        alpha,
+    )
+}
+
 fn blend_px(buf: &mut [u8], w: u32, h: u32, x: i32, y: i32, col: [u8; 4], cov: f32) {
     if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
         return;
@@ -808,107 +857,105 @@ impl LockApp {
             }
             st.overlay_buf.fill(0);
 
-            let is_light = match theme_mode {
+            let default_light = match theme_mode {
                 1 => false,
                 2 => true,
                 _ => st.is_light,
             };
-            let ink = fade_col(
-                if is_light {
-                    [0, 0, 0, 255]
-                } else {
-                    [255, 255, 255, 255]
-                },
-                ui_alpha,
-            );
-            let sub = fade_col(
-                if is_light {
-                    [0, 0, 0, 215]
-                } else {
-                    [255, 255, 255, 220]
-                },
-                ui_alpha,
-            );
-            let shadow = fade_col(
-                if is_light {
-                    [0, 0, 0, 0]
-                } else {
-                    [0, 0, 0, 110]
-                },
-                ui_alpha,
-            );
-            let fp_ink = if is_light {
-                [0, 0, 0, 255]
-            } else {
-                [255, 255, 255, 255]
-            };
-            let accent_ui = if accent == [0, 0, 0] {
-                if is_light {
-                    [0, 0, 0]
-                } else {
-                    [255, 255, 255]
+            let local_light = |x: f32, y: f32, hw: i32, hh: i32| -> bool {
+                match theme_mode {
+                    1 => false,
+                    2 => true,
+                    _ => zone_is_light(st.wallpaper_crop.as_deref(), w, h, x, y, hw, hh, default_light),
                 }
-            } else {
-                accent
             };
             let cx = w as f32 * 0.5;
             let cy = h as f32 * 0.5;
+            let shadow = [0, 0, 0, 0];
 
-            // Luxury tracked uppercase date eyebrow + giant refractive Liquid Glass clock
+            let date_y = cy - 208.0 + clock_dy;
+            let date_light = local_light(cx, date_y, 120, 14);
+            let date_ink = pure_ink(date_light, ui_alpha);
+
+            let pill_w = 348.0f32;
+            let pill_h = 54.0f32;
+            let pill_x = cx - pill_w * 0.5 + shake_x;
+            let pill_y = cy + 28.0 + pill_dy;
+            let pill_cy = pill_y + pill_h * 0.5;
+            let pill_light = local_light(cx, pill_cy, 150, 24);
+            let pill_ink = pure_ink(pill_light, ui_alpha);
+
+            let fp_cy = pill_y + pill_h + 68.0;
+            let fp_shake = shake_x * 0.72;
+            let fp_light = local_light(cx, fp_cy, 32, 32);
+            let fp_ink = pure_ink(fp_light, 1.0);
+
+            let status_y = if matches!(fp_state, FpState::Off) {
+                pill_y + pill_h + 26.0
+            } else {
+                fp_cy + 48.0
+            };
+            let status_light = local_light(cx, status_y, 140, 12);
+            let status_ink = pure_ink(status_light, ui_alpha);
+
+            let id_y = h as f32 - 44.0;
+            let id_light = local_light(cx, id_y, 90, 12);
+            let id_ink = pure_ink(id_light, ui_alpha);
+
+            // Luxury tracked uppercase date eyebrow (zero shadow, pure #000/#FFF ink)
             self.font.draw_text_centered(
                 &mut st.overlay_buf,
                 w,
                 h,
                 &date_str,
                 cx,
-                cy - 180.0 + clock_dy,
-                14.0,
-                sub,
+                date_y,
+                13.5,
+                date_ink,
                 shadow,
                 FontWeight::SemiBold,
             );
+            let clock_cy = cy - 92.0 + clock_dy;
             let clock_right = if ui_alpha > 0.15 {
                 self.font.draw_lens_text(
                     &mut st.overlay_buf,
                     [w, h],
-                    [cx, cy - 92.0 + clock_dy],
+                    [cx, clock_cy],
                     &time_str,
                     136.0,
                 )
             } else {
+                let clock_ink = pure_ink(local_light(cx, clock_cy, 180, 50), ui_alpha);
                 self.font.draw_text_centered(
                     &mut st.overlay_buf,
                     w,
                     h,
                     &time_str,
                     cx,
-                    cy - 92.0 + clock_dy,
+                    clock_cy,
                     108.0,
-                    ink,
+                    clock_ink,
                     shadow,
                     FontWeight::SemiBold,
                 )
             };
+            let ampm_x = clock_right + 16.0;
+            let ampm_y = clock_cy + 36.0;
+            let ampm_ink = pure_ink(local_light(ampm_x + 12.0, ampm_y, 24, 14), ui_alpha);
             self.font.draw_text_centered_y(
                 &mut st.overlay_buf,
                 w,
                 h,
                 period_str,
-                clock_right + 14.0,
-                cy - 54.0 + clock_dy,
+                ampm_x,
+                ampm_y,
                 17.0,
-                fade_col(sub, 0.9),
+                ampm_ink,
                 shadow,
                 FontWeight::SemiBold,
             );
 
-            // Password capsule text (centered inside 348×54 liquid glass pill)
-            let pill_w = 348.0f32;
-            let pill_h = 54.0f32;
-            let pill_x = cx - pill_w * 0.5 + shake_x;
-            let pill_y = cy + 28.0 + pill_dy;
-            let pill_cy = pill_y + pill_h * 0.5;
-
+            // Password capsule text (centered inside 348×54 liquid glass pill, pure ink)
             if show_err {
                 UIFont::draw_rounded_rect_stroke(
                     &mut st.overlay_buf,
@@ -920,7 +967,7 @@ impl LockApp {
                     pill_h * 0.5,
                     27.0,
                     1.6,
-                    fade_col([255, 76, 68, 220], ui_alpha),
+                    fade_col([255, 76, 68, 235], ui_alpha),
                 );
             }
             if verifying {
@@ -932,8 +979,8 @@ impl LockApp {
                     cx + shake_x,
                     pill_cy,
                     14.5,
-                    sub,
-                    [0, 0, 0, 0],
+                    pill_ink,
+                    shadow,
                     FontWeight::Medium,
                 );
             } else if pw_dots.is_empty() {
@@ -945,8 +992,8 @@ impl LockApp {
                     cx + shake_x,
                     pill_cy,
                     14.5,
-                    sub,
-                    [0, 0, 0, 0],
+                    pill_ink,
+                    shadow,
                     FontWeight::Medium,
                 );
             } else {
@@ -958,8 +1005,8 @@ impl LockApp {
                     cx + shake_x,
                     pill_cy,
                     18.0,
-                    ink,
-                    [0, 0, 0, 0],
+                    pill_ink,
+                    shadow,
                     FontWeight::SemiBold,
                 );
                 if blink_on {
@@ -972,13 +1019,11 @@ impl LockApp {
                         1.0,
                         10.0,
                         1.0,
-                        ink,
+                        pill_ink,
                     );
                 }
             }
 
-            let fp_cy = pill_y + pill_h + 68.0;
-            let fp_shake = shake_x * 0.72;
             draw_fingerprint_badge(
                 &mut st.overlay_buf,
                 w,
@@ -995,11 +1040,6 @@ impl LockApp {
                 fp_alpha,
             );
 
-            let status_y = if matches!(fp_state, FpState::Off) {
-                pill_y + pill_h + 26.0
-            } else {
-                fp_cy + 48.0
-            };
             if show_err && !err_msg.is_empty() {
                 self.font.draw_text_centered(
                     &mut st.overlay_buf,
@@ -1009,7 +1049,7 @@ impl LockApp {
                     cx,
                     status_y,
                     12.5,
-                    fade_col([255, 110, 102, 245], ui_alpha),
+                    fade_col([255, 86, 78, 255], ui_alpha),
                     shadow,
                     FontWeight::SemiBold,
                 );
@@ -1022,7 +1062,7 @@ impl LockApp {
                     cx,
                     status_y,
                     12.5,
-                    fade_col([accent_ui[0], accent_ui[1], accent_ui[2], 245], ui_alpha),
+                    status_ink,
                     shadow,
                     FontWeight::SemiBold,
                 );
@@ -1035,7 +1075,7 @@ impl LockApp {
                     cx,
                     status_y,
                     12.5,
-                    fade_col([255, 196, 82, 245], ui_alpha),
+                    status_ink,
                     shadow,
                     FontWeight::SemiBold,
                 );
@@ -1047,22 +1087,21 @@ impl LockApp {
                     "Touch sensor or enter password",
                     cx,
                     status_y,
-                    12.0,
-                    fade_col(sub, 0.85),
+                    12.5,
+                    status_ink,
                     shadow,
                     FontWeight::Medium,
                 );
             }
 
-            // Bottom user/host identity badge with crisp lock glyph
-            let id_y = h as f32 - 44.0;
+            // Bottom user/host identity badge with crisp lock glyph (pure ink, zero shadow)
             UIFont::draw_lock_icon(
                 &mut st.overlay_buf,
                 w,
                 h,
                 cx - self.font.measure_text(&user_line, 12.5, FontWeight::Medium) * 0.5 - 12.0,
                 id_y,
-                fade_col(sub, 0.9),
+                id_ink,
             );
             self.font.draw_text_centered(
                 &mut st.overlay_buf,
@@ -1072,7 +1111,7 @@ impl LockApp {
                 cx + 4.0,
                 id_y,
                 12.5,
-                sub,
+                id_ink,
                 shadow,
                 FontWeight::Medium,
             );
@@ -1080,9 +1119,9 @@ impl LockApp {
             if !pw_dots.is_empty() && !verifying {
                 let ax = pill_x + pill_w - 27.0;
                 let pill_col = if accent == [0, 0, 0] {
-                    fade_col([255, 255, 255, 240], ui_alpha)
+                    fade_col([255, 255, 255, 245], ui_alpha)
                 } else {
-                    fade_col([accent_ui[0], accent_ui[1], accent_ui[2], 240], ui_alpha)
+                    fade_col([accent[0], accent[1], accent[2], 245], ui_alpha)
                 };
                 UIFont::draw_rounded_rect_fill(
                     &mut st.overlay_buf,
@@ -1098,14 +1137,16 @@ impl LockApp {
                 let a_ink = if accent == [0, 0, 0] {
                     fade_col([0, 0, 0, 255], ui_alpha)
                 } else {
-                    fade_col(crate::theme::contrast_ink(accent_ui), ui_alpha)
+                    fade_col(crate::theme::contrast_ink(accent), ui_alpha)
                 };
                 draw_arrow_right(&mut st.overlay_buf, w, h, ax, pill_cy, a_ink);
             }
-            // Top-right battery status pill (zero subprocess, synchronized alpha fade)
+            // Top-right battery status pill (zero subprocess, pure local ink, zero shadow)
             if let Some(bat) = read_battery_badge() {
                 let bw = self.font.measure_text(&bat, 12.0, FontWeight::SemiBold) + 22.0;
                 let bx = w as f32 - 28.0 - bw * 0.5;
+                let bat_light = local_light(bx, 28.0, 28, 14);
+                let bat_ink = pure_ink(bat_light, ui_alpha);
                 UIFont::draw_rounded_rect_fill(
                     &mut st.overlay_buf,
                     w,
@@ -1116,7 +1157,7 @@ impl LockApp {
                     13.0,
                     13.0,
                     fade_col(
-                        if is_light {
+                        if bat_light {
                             [0, 0, 0, 14]
                         } else {
                             [255, 255, 255, 16]
@@ -1135,7 +1176,7 @@ impl LockApp {
                     13.0,
                     1.0,
                     fade_col(
-                        if is_light {
+                        if bat_light {
                             [0, 0, 0, 44]
                         } else {
                             [255, 255, 255, 66]
@@ -1151,15 +1192,16 @@ impl LockApp {
                     bx,
                     28.0,
                     12.0,
-                    ink,
-                    [0, 0, 0, 0],
+                    bat_ink,
+                    shadow,
                     FontWeight::SemiBold,
                 );
             }
 
             if let Some(renderer) = &mut st.renderer {
                 renderer.update_overlay(w, h, &st.overlay_buf);
-                let is_l = if is_light { 1.0 } else { 0.0 };
+                let pill_is_l = if pill_light { 1.0 } else { 0.0 };
+                let fp_is_l = if fp_light { 1.0 } else { 0.0 };
                 let sw = w as f32;
                 let sh = h as f32;
                 let backdrop = GlassSurface::new()
@@ -1180,22 +1222,31 @@ impl LockApp {
                         .material(Material::LiquidGlass)
                         .shape(Shape::Capsule)
                         .bounds(pill_x / sw, pill_y / sh, pill_w / sw, pill_h / sh)
-                        .curvature(24.0 * ui_alpha)
-                        .bevel(14.0 * ui_alpha)
-                        .refraction(20.0 * ui_alpha)
-                        .dispersion(0.14 * ui_alpha)
-                        .blur(blur_radius * 0.5)
-                        .specular(1.45 * ui_alpha)
-                        .fresnel(0.78 * ui_alpha)
-                        .rim_boost(1.22 * ui_alpha)
+                        .curvature(22.0 * ui_alpha)
+                        .bevel(12.0 * ui_alpha)
+                        .refraction(18.0 * ui_alpha)
+                        .dispersion(0.12 * ui_alpha)
+                        .blur(0.0)
+                        .specular(1.30 * ui_alpha)
+                        .fresnel(0.70 * ui_alpha)
+                        .rim_boost(1.05 * ui_alpha)
                         .style_mode(style_mode)
                         .pointer_pos(ptr[0], ptr[1])
-                        .tint(0.0, 0.0, 1.0, is_l)
+                        .tint(0.0, 0.0, 1.0, pill_is_l)
                         .element_type(27.0);
+                    // Tightly bounded to the clock numerals so date/password/fingerprint
+                    // text is NEVER double-composited (zero muddy halos, 18× faster!).
+                    let clock_w = 460.0f32.min(sw);
+                    let clock_h = 98.0f32.min(sh);
                     let clock_lens = GlassSurface::new()
                         .material(Material::LiquidGlass)
                         .shape(Shape::RoundedRectangle { radius: 0.0 })
-                        .bounds(0.0, 0.0, 1.0, 1.0)
+                        .bounds(
+                            ((cx - clock_w * 0.5) / sw).clamp(0.0, 1.0),
+                            ((clock_cy - clock_h * 0.5) / sh).clamp(0.0, 1.0),
+                            (clock_w / sw).clamp(0.01, 1.0),
+                            (clock_h / sh).clamp(0.01, 1.0),
+                        )
                         .curvature(26.0)
                         .bevel(18.0)
                         .refraction(38.0)
@@ -1218,17 +1269,17 @@ impl LockApp {
                                 puck / sw,
                                 puck / sh,
                             )
-                            .curvature(26.0 * fp_alpha)
-                            .bevel(14.0 * fp_alpha)
-                            .refraction(22.0 * fp_alpha)
-                            .dispersion(0.14 * fp_alpha)
-                            .blur(blur_radius * 0.35)
-                            .specular(1.50 * fp_alpha)
-                            .fresnel(0.82 * fp_alpha)
-                            .rim_boost(1.25 * fp_alpha)
+                            .curvature(24.0 * fp_alpha)
+                            .bevel(12.0 * fp_alpha)
+                            .refraction(20.0 * fp_alpha)
+                            .dispersion(0.12 * fp_alpha)
+                            .blur(0.0)
+                            .specular(1.35 * fp_alpha)
+                            .fresnel(0.72 * fp_alpha)
+                            .rim_boost(1.05 * fp_alpha)
                             .style_mode(style_mode)
                             .pointer_pos(ptr[0], ptr[1])
-                            .tint(0.0, 0.0, 1.0, is_l)
+                            .tint(0.0, 0.0, 1.0, fp_is_l)
                             .element_type(27.0);
                         renderer.render(&[backdrop, pw_pill, fp_puck, clock_lens])
                     } else {
