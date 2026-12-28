@@ -112,6 +112,8 @@ pub struct CenterHeroClock {
     pub hidden_by_launcher: bool,
     /// Numeral color theme: auto | white | black | liquid_glass
     pub clock_theme: ClockTheme,
+    pub accent_color: [u8; 3],
+    pub pure_bw: bool,
 }
 
 impl CenterHeroClock {
@@ -214,6 +216,8 @@ impl CenterHeroClock {
             needs_redraw: true,
             hidden_by_launcher: false,
             clock_theme: ClockTheme::Auto,
+            accent_color: [18, 108, 224],
+            pure_bw: true,
         };
 
         widget.load_config();
@@ -563,14 +567,27 @@ impl CenterHeroClock {
                 let dark_frac = dark_px as f32 / n as f32;
                 let bright_frac = bright_px as f32 / n as f32;
                 if avg > 0.45 && p25 > 0.28 && dark_frac < 0.10 {
-                    // Truly bright local region -> crisp pure black ink, zero shadow
-                    return ([base_l[0], base_l[1], base_l[2], 255], [0, 0, 0, 0], None);
+                    // Truly bright local region -> crisp dark ink sloped toward wallpaper, zero shadow
+                    let dark_ink = crate::theme::sloped_ink(true, self.pure_bw, self.accent_color);
+                    return (dark_ink, [0, 0, 0, 0], None);
                 }
                 if bright_frac > 0.04 || avg > 0.22 {
-                    return ([255, 255, 255, 255], [0, 0, 0, 185], None);
+                    let light_ink = crate::theme::sloped_ink(false, self.pure_bw, self.accent_color);
+                    let sh = crate::theme::sloped_shadow(self.pure_bw, self.accent_color, 185);
+                    return (light_ink, sh, None);
                 }
             }
-            (base_col, base_sh, base_halo)
+            let sloped_c = if base_col[0] > 128 {
+                crate::theme::sloped_ink(false, self.pure_bw, self.accent_color)
+            } else {
+                crate::theme::sloped_ink(true, self.pure_bw, self.accent_color)
+            };
+            let sloped_sh = if base_sh[3] > 0 {
+                crate::theme::sloped_shadow(self.pure_bw, self.accent_color, base_sh[3])
+            } else {
+                base_sh
+            };
+            (sloped_c, sloped_sh, base_halo)
         };
 
         let (col_day, col_day_shadow, col_day_halo) = sample_local_ink(

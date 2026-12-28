@@ -1218,17 +1218,7 @@ impl IslandWidget {
         cy: f32,
         width: f32,
     ) {
-        let col_ink = if is_light {
-            if self.pure_bw {
-                [0, 0, 0, 255]
-            } else {
-                [20, 24, 34, 255]
-            }
-        } else if self.pure_bw {
-            [255, 255, 255, 255]
-        } else {
-            [245, 248, 255, 255]
-        };
+        let col_ink = crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
         let is_liquid = self.effective_style_mode() >= 1.5;
         let col_shadow = crate::dock::DockWidget::optical_shadow(is_light, is_liquid, 1.0);
 
@@ -3728,11 +3718,7 @@ impl IslandWidget {
         let buf = &mut overlay_vec[..];
 
         let is_light = self.effective_is_light();
-        let col_ink = if is_light {
-            [0, 0, 0, 255]
-        } else {
-            [255, 255, 255, 255]
-        };
+        let col_ink = crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
         let col_dim = col_ink;
         let is_liquid = self.effective_style_mode() >= 1.5;
         let col_shadow =

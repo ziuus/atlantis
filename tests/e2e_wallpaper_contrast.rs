@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+#[path = "../src/theme.rs"]
+mod theme;
 #[path = "../src/center_clock.rs"]
 mod center_clock;
 use center_clock::{

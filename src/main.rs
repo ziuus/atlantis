@@ -1036,6 +1036,7 @@ impl ShellApp {
                 self.dock.pure_bw = bw;
                 self.power_menu.pure_bw = bw;
                 self.settings.pure_bw = bw;
+                self.center_hero.pure_bw = bw;
                 self.settings.color_theme_idx = idx;
                 self.island.accent_color = ac;
                 self.launcher.accent_color = ac;
@@ -1045,6 +1046,8 @@ impl ShellApp {
                 self.dock.accent_color = ac;
                 self.power_menu.accent_color = ac;
                 self.settings.accent_color = ac;
+                self.center_hero.accent_color = ac;
+                self.center_hero.needs_redraw = true;
                 self.persist_config_patch(|v| {
                     v["color_theme"] = serde_json::json!(name);
                     v["pure_bw"] = serde_json::json!(bw);
@@ -1443,6 +1446,7 @@ impl ShellApp {
                     self.power_menu.pure_bw = bw;
                     self.dock.pure_bw = bw;
                     self.launcher.pure_bw = bw;
+                    self.center_hero.pure_bw = bw;
                     self.clock.accent_color = ac;
                     self.island.accent_color = ac;
                     self.todo.accent_color = ac;
@@ -1450,6 +1454,8 @@ impl ShellApp {
                     self.power_menu.accent_color = ac;
                     self.dock.accent_color = ac;
                     self.launcher.accent_color = ac;
+                    self.center_hero.accent_color = ac;
+                    self.center_hero.needs_redraw = true;
                 }
                 // accent_color: only overrides when no named color_theme is present
                 if !color_theme_applied {
@@ -3357,6 +3363,7 @@ fn main() {
                     app.dock.pure_bw = false;
                     app.launcher.pure_bw = false;
                     app.settings.pure_bw = false;
+                    app.center_hero.pure_bw = false;
                     app.clock.accent_color = auto_accent;
                     app.island.accent_color = auto_accent;
                     app.todo.accent_color = auto_accent;
@@ -3365,6 +3372,7 @@ fn main() {
                     app.dock.accent_color = auto_accent;
                     app.launcher.accent_color = auto_accent;
                     app.settings.accent_color = auto_accent;
+                    app.center_hero.accent_color = auto_accent;
                     app.clock.overlay_dirty = true;
                     app.island.overlay_dirty = true;
                     app.todo.overlay_dirty = true;
@@ -3373,6 +3381,7 @@ fn main() {
                     app.dock.overlay_dirty = true;
                     app.launcher.overlay_dirty = true;
                     app.settings.overlay_dirty = true;
+                    app.center_hero.needs_redraw = true;
                 }
                 let c = WallpaperManager::get_wallpaper_crop(
                     cache,

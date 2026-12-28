@@ -957,11 +957,7 @@ impl ClockWidget {
 
         let t = self.size_spring.value.clamp(0.0, 1.0);
         let is_light = self.effective_is_light();
-        let ink = if is_light {
-            [0, 0, 0, 255]
-        } else {
-            [255, 255, 255, 255]
-        };
+        let ink = crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
         let sub_ink = if is_light {
             [0, 0, 0, 215]
         } else {

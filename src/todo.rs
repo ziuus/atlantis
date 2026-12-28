@@ -1568,11 +1568,12 @@ impl TodoWidget {
             [0, 0, 0, 105]
         };
 
-        // Single solid pure black / pure white typography with delicate dark micro-shadow on white ink.
-        let col_ink = if is_light {
-            [0, 0, 0, 255]
+        // Single solid typography sloped toward wallpaper accent when active, with tinted shadow.
+        let col_ink = crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
+        let col_shadow = if col_shadow[3] > 0 {
+            crate::theme::sloped_shadow(self.pure_bw, self.accent_color, col_shadow[3])
         } else {
-            [255, 255, 255, 255]
+            col_shadow
         };
         let (col_primary, col_secondary, col_dimmed, _col_accent, col_shadow) =
             (col_ink, col_ink, col_ink, col_ink, col_shadow);

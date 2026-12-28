@@ -1172,15 +1172,7 @@ impl DockWidget {
         }
 
         let is_light = self.effective_is_light();
-        let col_ink = if is_light {
-            if self.pure_bw {
-                [0, 0, 0, 255]
-            } else {
-                [16, 20, 28, 255]
-            }
-        } else {
-            [255, 255, 255, 255]
-        };
+        let col_ink = crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
 
         let cx = (self.width as f32) * 0.5;
         let eff_style = self.effective_style_mode();
