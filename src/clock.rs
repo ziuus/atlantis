@@ -513,7 +513,6 @@ impl ClockWidget {
     pub fn expand(&mut self) {
         if self.is_compact {
             self.is_compact = false;
-            self.recording = is_recording_active();
             self.sys_stats.poll();
             self.target_w = CARD_W;
             self.target_h = CARD_H;

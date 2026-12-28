@@ -29,9 +29,10 @@ use wayland_client::protocol::{wl_region, wl_surface};
 use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
-pub const TRAY_W: u32 = 212;
-pub const TRAY_H: u32 = 38;
+pub const TRAY_W: u32 = 228;
+pub const TRAY_H: u32 = 54;
 const PILL_H: f32 = 34.0;
+const PILL_PAD_R: f32 = 14.0;
 const SLOT_W: f32 = 30.0;
 
 /// Resolve `atlantis-tray.py` across user-local source installs, sibling binary
@@ -63,7 +64,7 @@ pub fn tray_script_path() -> Option<String> {
 }
 const ICON_SZ: u32 = 20;
 const MAX_ITEMS: usize = 6;
-const RIGHT_MARGIN: i32 = 104;
+const RIGHT_MARGIN: i32 = 102;
 const TOP_MARGIN: i32 = 8;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -270,7 +271,7 @@ impl TrayWidget {
     fn pill_geom(&self) -> (f32, f32, f32, f32) {
         let count = self.items.len().min(MAX_ITEMS);
         let w = (count as f32 * SLOT_W + 12.0).max(0.0);
-        let x = self.width as f32 - w;
+        let x = self.width as f32 - w - PILL_PAD_R;
         (x, 0.0, w, PILL_H)
     }
 
@@ -492,14 +493,14 @@ impl TrayWidget {
                 [255, 255, 255, 255]
             };
             let hover_bg = if is_light {
-                [0, 0, 0, 20]
+                [0, 0, 0, 12]
             } else {
-                [255, 255, 255, 28]
+                [255, 255, 255, 14]
             };
             let badge_bg = if is_light {
-                [0, 0, 0, 24]
+                [0, 0, 0, 8]
             } else {
-                [255, 255, 255, 34]
+                [255, 255, 255, 8]
             };
             let cy = gh * 0.5;
             let count = self.items.len().min(MAX_ITEMS);

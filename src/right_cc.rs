@@ -66,6 +66,8 @@ pub struct BtDevice {
     pub connected: bool,
 }
 
+type CcPollResult = (bool, bool, u32, bool, u32, bool);
+
 pub struct RightControlState {
     pub wifi_on: bool,
     pub bt_on: bool,
@@ -80,6 +82,8 @@ pub struct RightControlState {
     pub wifi_nets: Vec<WifiNet>,
     pub bt_devices: Vec<BtDevice>,
     pub hover_ramp: crate::appearance::HoverRamp,
+    poll_rx: Option<std::sync::mpsc::Receiver<CcPollResult>>,
+    poll_in_flight: bool,
 }
 
 impl Default for RightControlState {
@@ -104,6 +108,8 @@ impl RightControlState {
             wifi_nets: Vec::new(),
             bt_devices: Vec::new(),
             hover_ramp: crate::appearance::HoverRamp::new(),
+            poll_rx: None,
+            poll_in_flight: false,
         }
     }
 
@@ -215,44 +221,81 @@ impl RightControlState {
         }
     }
 
-    /// Lightweight system poll invoked only while the Controls tab is visible (max every 2s).
+    /// Non-blocking async system poll invoked while Control Center is open (max every 2s).
+    /// Returns `true` only when fresh background values changed state.
     pub fn poll(&mut self) -> bool {
-        if self.dragging.is_some() || self.last_poll.elapsed() < Duration::from_secs(2) {
-            return false;
+        let mut changed = false;
+        if let Some(rx) = &self.poll_rx {
+            if let Ok((wifi, bt, vol, muted, bright, rec)) = rx.try_recv() {
+                self.poll_in_flight = false;
+                let prev = (
+                    self.wifi_on,
+                    self.bt_on,
+                    self.vol_pct,
+                    self.vol_muted,
+                    self.bright_pct,
+                    self.recording,
+                );
+                if self.dragging.is_none() {
+                    self.vol_pct = vol;
+                    self.vol_muted = muted;
+                    self.bright_pct = bright;
+                }
+                self.wifi_on = wifi;
+                self.bt_on = bt;
+                self.recording = rec;
+                changed = prev
+                    != (
+                        self.wifi_on,
+                        self.bt_on,
+                        self.vol_pct,
+                        self.vol_muted,
+                        self.bright_pct,
+                        self.recording,
+                    );
+                self.poll_rx = None;
+            }
+        }
+        if !self.poll_in_flight
+            && self.dragging.is_none()
+            && self.last_poll.elapsed() >= Duration::from_secs(2)
+        {
+            self.spawn_poll();
+        }
+        changed
+    }
+
+    pub fn spawn_poll(&mut self) {
+        if self.poll_in_flight {
+            return;
         }
         self.last_poll = Instant::now();
-        let prev = (
-            self.wifi_on,
-            self.bt_on,
-            self.vol_pct,
-            self.vol_muted,
-            self.bright_pct,
-            self.recording,
-        );
-        let (vol, muted) = crate::island::query_wpctl_volume();
-        self.vol_pct = vol;
-        self.vol_muted = muted;
-        self.bright_pct = crate::island::query_brightness();
-        if let Ok(out) = Command::new("nmcli").args(["radio", "wifi"]).output() {
-            let s = String::from_utf8_lossy(&out.stdout);
-            self.wifi_on = s.trim().eq_ignore_ascii_case("enabled");
-        }
-        if let Ok(out) = Command::new("bluetoothctl").args(["show"]).output() {
-            let s = String::from_utf8_lossy(&out.stdout);
-            self.bt_on = s.contains("Powered: yes");
-        }
-        self.recording = Command::new("pgrep")
-            .args(["-x", "wf-recorder"])
-            .output()
-            .is_ok_and(|o| o.status.success());
-        prev != (
-            self.wifi_on,
-            self.bt_on,
-            self.vol_pct,
-            self.vol_muted,
-            self.bright_pct,
-            self.recording,
-        )
+        self.poll_in_flight = true;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.poll_rx = Some(rx);
+        std::thread::spawn(move || {
+            let (vol, muted) = crate::island::query_wpctl_volume();
+            let bright = crate::island::query_brightness();
+            let wifi = Command::new("nmcli")
+                .args(["radio", "wifi"])
+                .output()
+                .map(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .trim()
+                        .eq_ignore_ascii_case("enabled")
+                })
+                .unwrap_or(true);
+            let bt = Command::new("bluetoothctl")
+                .args(["show"])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).contains("Powered: yes"))
+                .unwrap_or(false);
+            let rec = Command::new("pgrep")
+                .args(["-x", "wf-recorder"])
+                .output()
+                .is_ok_and(|o| o.status.success());
+            let _ = tx.send((wifi, bt, vol, muted, bright, rec));
+        });
     }
 
     pub fn hash_into<H: std::hash::Hasher>(&self, h: &mut H) {
@@ -571,13 +614,10 @@ impl RightControlState {
         } else {
             [255, 255, 255, 4]
         };
-        // Avoid pitch-black active circles when accent_color is [0, 0, 0] (pure B/W mode).
+        // Luminous Apple macOS 26 porcelain white active pills on BOTH light & dark glass
+        // (avoids heavy black charcoal slabs on airy light skies).
         let active_rgb = if accent == [0, 0, 0] {
-            if is_light {
-                [0, 0, 0]
-            } else {
-                [255, 255, 255]
-            }
+            [255, 255, 255]
         } else {
             accent
         };
@@ -791,8 +831,8 @@ impl RightControlState {
             "Control Center",
             x0 + 6.0,
             24.0,
-            13.2,
-            col_sub,
+            13.6,
+            col_ink,
             col_shadow,
             FontWeight::SemiBold,
         );
@@ -1111,16 +1151,8 @@ impl RightControlState {
             let cap_r = 18.0f32;
             let clamped = ratio.clamp(0.0, 1.0);
             let fill_w = (full_w * clamped).max(if clamped > 0.01 { 26.0 } else { 0.0 });
-            let cap_fill = if is_light {
-                [0, 0, 0, 224]
-            } else {
-                [255, 255, 255, 236]
-            };
-            let inv_ink = if is_light {
-                [255, 255, 255, 255]
-            } else {
-                [0, 0, 0, 255]
-            };
+            let cap_fill = [255, 255, 255, 238];
+            let inv_ink = [0, 0, 0, 255];
 
             // Subtle capsule backing in Flat mode (zero flat grey slab in Glass mode)
             if !use_glass_tiles {
@@ -1179,62 +1211,75 @@ impl RightControlState {
                 }
             }
 
-            // Adaptive ink flip: dark ink over the white ceramic fill, white ink over clear glass
-            let over_icon = fill_w >= 30.0;
-            let icon_ink = if over_icon { inv_ink } else { col_ink };
-            if is_vol {
-                crate::island::IslandWidget::draw_speaker_icon(
-                    buf,
-                    content_w,
-                    content_h,
-                    x0 + 24.0,
-                    sy,
-                    icon_ink,
-                    !self.vol_muted && self.vol_pct > 0,
-                );
-            } else {
-                crate::island::IslandWidget::draw_brightness_icon(
-                    buf,
-                    content_w,
-                    content_h,
-                    x0 + 24.0,
-                    sy,
-                    icon_ink,
-                );
-            }
-
-            let over_label = fill_w >= 68.0;
-            let lbl_ink = if over_label { inv_ink } else { col_ink };
-            let lbl_sh = if over_label { [0, 0, 0, 0] } else { col_shadow };
-            font.draw_text_centered_y(
-                buf,
-                content_w,
-                content_h,
-                label,
-                x0 + 46.0,
-                sy,
-                13.5,
-                lbl_ink,
-                lbl_sh,
-                FontWeight::SemiBold,
-            );
-
+            // Pixel-exact split ink across the ceramic white slider bar edge (zero half-clipped text):
+            // 1) Draw icon, label & percentage in `col_ink` over the full capsule.
+            // 2) On dark glass where `inv_ink` differs from `col_ink`, redraw in `inv_ink` clipped
+            //    strictly to `px < fill_edge`.
             let pct_w = font.measure_text(&pct_s, 13.0, FontWeight::SemiBold);
-            let over_pct = fill_w >= full_w - (pct_w + 22.0);
-            let pct_ink = if over_pct { inv_ink } else { col_ink };
-            let pct_sh = if over_pct { [0, 0, 0, 0] } else { col_shadow };
-            font.draw_text_centered_y(
-                buf,
-                content_w,
-                content_h,
-                &pct_s,
-                x0 + full_w - pct_w - 18.0,
-                sy,
-                13.0,
-                pct_ink,
-                pct_sh,
-                FontWeight::SemiBold,
-            );
+            let draw_slider_fg = |dst: &mut [u8], fg: [u8; 4], sh: [u8; 4]| {
+                if is_vol {
+                    crate::island::IslandWidget::draw_speaker_icon(
+                        dst,
+                        content_w,
+                        content_h,
+                        x0 + 24.0,
+                        sy,
+                        fg,
+                        !self.vol_muted && self.vol_pct > 0,
+                    );
+                } else {
+                    crate::island::IslandWidget::draw_brightness_icon(
+                        dst,
+                        content_w,
+                        content_h,
+                        x0 + 24.0,
+                        sy,
+                        fg,
+                    );
+                }
+                font.draw_text_centered_y(
+                    dst,
+                    content_w,
+                    content_h,
+                    label,
+                    x0 + 46.0,
+                    sy,
+                    13.5,
+                    fg,
+                    sh,
+                    FontWeight::SemiBold,
+                );
+                font.draw_text_centered_y(
+                    dst,
+                    content_w,
+                    content_h,
+                    &pct_s,
+                    x0 + full_w - pct_w - 18.0,
+                    sy,
+                    13.0,
+                    fg,
+                    sh,
+                    FontWeight::SemiBold,
+                );
+            };
+            draw_slider_fg(buf, col_ink, col_shadow);
+            if col_ink != inv_ink && fill_w > 1.0 {
+                let mut inv_layer = vec![0u8; (content_w * content_h * 4) as usize];
+                draw_slider_fg(&mut inv_layer, inv_ink, [0, 0, 0, 0]);
+                let x_min = x0.max(0.0) as i32;
+                let x_max = (x0 + fill_w).floor().min(content_w as f32) as i32;
+                let y_min = (sy - cap_h * 0.5).max(0.0) as i32;
+                let y_max = (sy + cap_h * 0.5).min(content_h as f32) as i32;
+                for py in y_min..y_max {
+                    let row = py as usize * content_w as usize * 4;
+                    for px in x_min..x_max {
+                        let idx = row + px as usize * 4;
+                        if inv_layer[idx + 3] > 0 {
+                            buf[idx..idx + 4].copy_from_slice(&inv_layer[idx..idx + 4]);
+                        }
+                    }
+                }
+            }
         }
 
         // ── Row 5: Appearance Mode Pill (left) + Power Menu Trigger (right) ──
@@ -1477,6 +1522,7 @@ pub struct ControlCenterWidget {
     content_buffer: Vec<u8>,
     pub overlay_dirty: bool,
     last_overlay_key: u64,
+    last_content_key: u64,
     pub needs_redraw: bool,
     pub needs_input_region_update: bool,
 
@@ -1566,6 +1612,7 @@ impl ControlCenterWidget {
             content_buffer: Vec::new(),
             overlay_dirty: true,
             last_overlay_key: 0,
+            last_content_key: 0,
             needs_redraw: true,
             needs_input_region_update: true,
             style_mode: 2.0,
@@ -1641,16 +1688,9 @@ impl ControlCenterWidget {
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
-        let fallback = WallpaperManager::is_buffer_light(&crop);
-        let pill_cx = self.card_right() - CC_COMPACT_W * 0.5;
-        let pill_cy = self.card_top() + CC_COMPACT_H * 0.5;
-        self.is_wallpaper_light = crate::dock::DockWidget::region_is_light(
-            Some(&crop),
-            (self.width as usize, self.height as usize),
-            (pill_cx, pill_cy),
-            ((CC_COMPACT_W * 0.45) as i32, (CC_COMPACT_H * 0.45) as i32),
-            fallback,
-        );
+        // Use the same `is_buffer_light` check as TrayWidget & expanded Control Center
+        // so adjacent top-right pills never disagree or flip ink mid-animation.
+        self.is_wallpaper_light = WallpaperManager::is_buffer_light(&crop);
         if let Some(renderer) = &mut self.renderer {
             renderer.update_background(self.width, self.height, &crop);
         }
@@ -1674,7 +1714,7 @@ impl ControlCenterWidget {
         if self.is_compact {
             self.is_compact = false;
             self.controls.last_poll = Instant::now() - Duration::from_secs(60);
-            self.controls.poll();
+            self.controls.spawn_poll();
             self.size_spring.set_target(1.0);
             self.last_hover_time = Instant::now();
             self.needs_input_region_update = true;
@@ -1952,10 +1992,9 @@ impl ControlCenterWidget {
         !self.size_spring.is_at_rest() || self.controls.hover_ramp.is_animating()
     }
 
-    fn overlay_key(&self, t: f32) -> u64 {
+    fn content_key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        ((t * 160.0) as i32).hash(&mut h);
         self.controls.hash_into(&mut h);
         self.effective_is_light().hash(&mut h);
         self.style_mode.to_bits().hash(&mut h);
@@ -1965,12 +2004,14 @@ impl ControlCenterWidget {
         self.pure_bw.hash(&mut h);
         self.panel_layout.hash(&mut h);
         self.sub_glass.hash(&mut h);
-        if self.is_hovered && !self.is_compact {
-            let hx = ((self.cursor_pos[0] * self.width as f32) / 36.0) as i32;
-            let hy = ((self.cursor_pos[1] * self.height as f32) / 30.0) as i32;
-            hx.hash(&mut h);
-            hy.hash(&mut h);
-        }
+        h.finish()
+    }
+
+    fn overlay_key(&self, t: f32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        ((t * 100.0) as i32).hash(&mut h);
+        self.content_key().hash(&mut h);
         h.finish()
     }
 
@@ -2009,28 +2050,32 @@ impl ControlCenterWidget {
                 let cw = CC_CARD_W as usize;
                 let ch = CC_CARD_H as usize;
                 let req_c = cw * ch * 4;
-                if self.content_buffer.len() != req_c {
-                    self.content_buffer.resize(req_c, 0);
-                } else {
-                    self.content_buffer.fill(0);
+                let ckey = self.content_key();
+                if self.content_buffer.len() != req_c || ckey != self.last_content_key {
+                    if self.content_buffer.len() != req_c {
+                        self.content_buffer.resize(req_c, 0);
+                    } else {
+                        self.content_buffer.fill(0);
+                    }
+                    let use_glass_tiles = self.panel_layout
+                        == crate::appearance::PanelLayout::Fragmented
+                        || self.sub_glass == crate::appearance::SubGlassMode::Glass;
+                    self.controls.render(
+                        &mut self.content_buffer,
+                        &self.font,
+                        CC_CARD_W as u32,
+                        CC_CARD_H as u32,
+                        0.0,
+                        is_light,
+                        self.accent_color,
+                        self.style_mode,
+                        self.theme_mode,
+                        self.power_save,
+                        use_glass_tiles,
+                        self.panel_layout == crate::appearance::PanelLayout::Fragmented,
+                    );
+                    self.last_content_key = ckey;
                 }
-                let use_glass_tiles = self.panel_layout
-                    == crate::appearance::PanelLayout::Fragmented
-                    || self.sub_glass == crate::appearance::SubGlassMode::Glass;
-                self.controls.render(
-                    &mut self.content_buffer,
-                    &self.font,
-                    CC_CARD_W as u32,
-                    CC_CARD_H as u32,
-                    0.0,
-                    is_light,
-                    self.accent_color,
-                    self.style_mode,
-                    self.theme_mode,
-                    self.power_save,
-                    use_glass_tiles,
-                    self.panel_layout == crate::appearance::PanelLayout::Fragmented,
-                );
                 let alpha = ((t - 0.1) / 0.9).clamp(0.0, 1.0);
                 let slide_y = ((1.0 - t) * -16.0) as i32;
                 let dst_x = self.card_left_expanded() as usize;
