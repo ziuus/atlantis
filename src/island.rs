@@ -4704,9 +4704,25 @@ impl IslandWidget {
                         20.0,
                         14.0,
                         if is_light {
-                            [0, 0, 0, 16]
+                            [0, 0, 0, 18]
                         } else {
-                            [245, 248, 255, 255]
+                            [255, 255, 255, 36]
+                        },
+                    );
+                    UIFont::draw_rounded_rect_stroke(
+                        buf,
+                        self.width,
+                        self.height,
+                        badge_cx,
+                        island_cy,
+                        20.0,
+                        20.0,
+                        14.0,
+                        1.0,
+                        if is_light {
+                            [0, 0, 0, 38]
+                        } else {
+                            [255, 255, 255, 68]
                         },
                     );
                     UIFont::draw_bell_icon(
@@ -4717,9 +4733,9 @@ impl IslandWidget {
                         island_cy,
                         9.5,
                         if is_light {
-                            [12, 16, 24, 255]
+                            [0, 0, 0, 255]
                         } else {
-                            [16, 20, 28, 255]
+                            [255, 255, 255, 255]
                         },
                     );
 

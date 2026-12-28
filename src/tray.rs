@@ -498,9 +498,9 @@ impl TrayWidget {
                 [255, 255, 255, 14]
             };
             let badge_bg = if is_light {
-                [0, 0, 0, 8]
+                [0, 0, 0, 44]
             } else {
-                [255, 255, 255, 8]
+                [255, 255, 255, 58]
             };
             let cy = gh * 0.5;
             let count = self.items.len().min(MAX_ITEMS);
@@ -537,7 +537,7 @@ impl TrayWidget {
                 if let Some(rgba) = icon_opt {
                     self.blit_icon(rgba, *cx, cy);
                 } else {
-                    UIFont::draw_rounded_rect_fill(
+                    UIFont::draw_rounded_rect_stroke(
                         &mut self.overlay_buffer,
                         self.width,
                         self.height,
@@ -546,6 +546,7 @@ impl TrayWidget {
                         10.0,
                         10.0,
                         10.0,
+                        1.0,
                         badge_bg,
                     );
                     self.font.draw_text_centered(
@@ -555,7 +556,7 @@ impl TrayWidget {
                         mono,
                         *cx,
                         cy,
-                        11.0,
+                        12.5,
                         ink,
                         [0, 0, 0, 0],
                         FontWeight::SemiBold,
