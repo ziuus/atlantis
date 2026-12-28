@@ -1048,7 +1048,7 @@ impl RightControlState {
                 glass_core::font::icons::ICON_MOON,
             ),
             (
-                if power_save { "Eco" } else { "Full" },
+                if power_save { "Eco" } else { "Perf" },
                 power_save,
                 false,
                 glass_core::font::icons::ICON_CPU,
@@ -1129,30 +1129,62 @@ impl RightControlState {
             );
         }
 
-        // ── Rows 3 & 4: Full-Sized Apple iOS / macOS 26 Capsule Sliders ──
+        // ── Rows 3 & 4: True Apple macOS Capsule Sliders (label above, full-rounded pill inside) ──
+        // Both ends of the active fill are rounded (`r = cap_h/2`), zero square guillotine edge,
+        // and text NEVER collides with the moving bar boundary at any percentage (0%..100%).
         let sliders = [
             (
-                209.0f32,
+                185.0f32,
+                210.0f32,
                 "Sound",
                 self.vol_pct as f32 / 100.0,
                 format!("{}%", self.vol_pct),
                 true,
             ),
             (
-                265.0f32,
+                242.0f32,
+                267.0f32,
                 "Display",
                 self.bright_pct as f32 / 100.0,
                 format!("{}%", self.bright_pct),
                 false,
             ),
         ];
-        for (sy, label, ratio, pct_s, is_vol) in sliders {
-            let cap_h = 46.0f32;
-            let cap_r = 18.0f32;
+        for (lbl_y, sy, label, ratio, pct_s, is_vol) in sliders {
+            let cap_h = 30.0f32;
+            let cap_r = cap_h * 0.5;
             let clamped = ratio.clamp(0.0, 1.0);
-            let fill_w = (full_w * clamped).max(if clamped > 0.01 { 26.0 } else { 0.0 });
-            let cap_fill = [255, 255, 255, 238];
-            let inv_ink = [0, 0, 0, 255];
+            // Smooth full-capsule thumb: minimum width = full circle (cap_h) so it never flattens
+            let fill_w = (cap_h + (full_w - cap_h) * clamped).min(full_w);
+            let cap_fill = [255, 255, 255, 240];
+            let icon_ink = [0, 0, 0, 235];
+
+            // Clean micro-header row: Label left, Percentage right (above the pill)
+            font.draw_text_centered_y(
+                buf,
+                content_w,
+                content_h,
+                label,
+                x0 + 4.0,
+                lbl_y,
+                12.2,
+                col_ink,
+                col_shadow,
+                FontWeight::SemiBold,
+            );
+            let pct_w = font.measure_text(&pct_s, 12.2, FontWeight::SemiBold);
+            font.draw_text_centered_y(
+                buf,
+                content_w,
+                content_h,
+                &pct_s,
+                x0 + full_w - pct_w - 4.0,
+                lbl_y,
+                12.2,
+                col_sub,
+                col_shadow,
+                FontWeight::SemiBold,
+            );
 
             // Subtle capsule backing in Flat mode (zero flat grey slab in Glass mode)
             if !use_glass_tiles {
@@ -1163,132 +1195,56 @@ impl RightControlState {
                     x0 + full_w * 0.5,
                     sy,
                     full_w * 0.5,
-                    cap_h * 0.5,
+                    cap_r,
                     cap_r,
                     tile_bg,
                 );
             }
 
-            // Full-height rounded-SDF-clipped liquid white fill inside the glass capsule
-            if fill_w > 1.0 {
-                let x_min = x0.max(0.0) as i32;
-                let x_max = (x0 + fill_w).min(content_w as f32) as i32;
-                let y_min = (sy - cap_h * 0.5 - 1.0).max(0.0) as i32;
-                let y_max = (sy + cap_h * 0.5 + 1.0).min(content_h as f32) as i32;
-                let cx = x0 + full_w * 0.5;
-                let hw = full_w * 0.5 - cap_r;
-                let hh = cap_h * 0.5 - cap_r;
-                let fill_edge = x0 + fill_w;
-                for py in y_min..y_max {
-                    for px in x_min..x_max {
-                        let fx = px as f32 + 0.5;
-                        let fy = py as f32 + 0.5;
-                        let qx = (fx - cx).abs() - hw;
-                        let qy = (fy - sy).abs() - hh;
-                        let ox = qx.max(0.0);
-                        let oy = qy.max(0.0);
-                        let sdf = (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - cap_r;
-                        let cov_outer = (0.5 - sdf).clamp(0.0, 1.0);
-                        let cov_right = (fill_edge - fx + 0.5).clamp(0.0, 1.0);
-                        let cov = cov_outer * cov_right;
-                        if cov > 0.004 {
-                            let idx = (py as usize * content_w as usize + px as usize) * 4;
-                            let a = (cap_fill[3] as f32 / 255.0) * cov;
-                            let inv = 1.0 - a;
-                            let dst_a = buf[idx + 3] as f32 / 255.0;
-                            let out_a = a + dst_a * inv;
-                            if out_a > 0.001 {
-                                for c in 0..3 {
-                                    let src_p = cap_fill[c] as f32 / 255.0 * a;
-                                    let dst_p = buf[idx + c] as f32 / 255.0 * inv;
-                                    buf[idx + c] =
-                                        ((src_p + dst_p) / out_a * 255.0).clamp(0.0, 255.0) as u8;
-                                }
-                                buf[idx + 3] = (out_a * 255.0).clamp(0.0, 255.0) as u8;
-                            }
-                        }
-                    }
-                }
-            }
+            // Rounded full-capsule porcelain white active fill
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                content_w,
+                content_h,
+                x0 + fill_w * 0.5,
+                sy,
+                fill_w * 0.5,
+                cap_r,
+                cap_r,
+                cap_fill,
+            );
 
-            // Pixel-exact split ink across the ceramic white slider bar edge (zero half-clipped text):
-            // 1) Draw icon, label & percentage in `col_ink` over the full capsule.
-            // 2) On dark glass where `inv_ink` differs from `col_ink`, redraw in `inv_ink` clipped
-            //    strictly to `px < fill_edge`.
-            let pct_w = font.measure_text(&pct_s, 13.0, FontWeight::SemiBold);
-            let draw_slider_fg = |dst: &mut [u8], fg: [u8; 4], sh: [u8; 4]| {
-                if is_vol {
-                    crate::island::IslandWidget::draw_speaker_icon(
-                        dst,
-                        content_w,
-                        content_h,
-                        x0 + 24.0,
-                        sy,
-                        fg,
-                        !self.vol_muted && self.vol_pct > 0,
-                    );
-                } else {
-                    crate::island::IslandWidget::draw_brightness_icon(
-                        dst,
-                        content_w,
-                        content_h,
-                        x0 + 24.0,
-                        sy,
-                        fg,
-                    );
-                }
-                font.draw_text_centered_y(
-                    dst,
+            // Icon always rests cleanly inside the left rounded end of the white capsule
+            if is_vol {
+                crate::island::IslandWidget::draw_speaker_icon(
+                    buf,
                     content_w,
                     content_h,
-                    label,
-                    x0 + 46.0,
+                    x0 + cap_r,
                     sy,
-                    13.5,
-                    fg,
-                    sh,
-                    FontWeight::SemiBold,
+                    icon_ink,
+                    !self.vol_muted && self.vol_pct > 0,
                 );
-                font.draw_text_centered_y(
-                    dst,
+            } else {
+                crate::island::IslandWidget::draw_brightness_icon(
+                    buf,
                     content_w,
                     content_h,
-                    &pct_s,
-                    x0 + full_w - pct_w - 18.0,
+                    x0 + cap_r,
                     sy,
-                    13.0,
-                    fg,
-                    sh,
-                    FontWeight::SemiBold,
+                    icon_ink,
                 );
-            };
-            draw_slider_fg(buf, col_ink, col_shadow);
-            if col_ink != inv_ink && fill_w > 1.0 {
-                let mut inv_layer = vec![0u8; (content_w * content_h * 4) as usize];
-                draw_slider_fg(&mut inv_layer, inv_ink, [0, 0, 0, 0]);
-                let x_min = x0.max(0.0) as i32;
-                let x_max = (x0 + fill_w).floor().min(content_w as f32) as i32;
-                let y_min = (sy - cap_h * 0.5).max(0.0) as i32;
-                let y_max = (sy + cap_h * 0.5).min(content_h as f32) as i32;
-                for py in y_min..y_max {
-                    let row = py as usize * content_w as usize * 4;
-                    for px in x_min..x_max {
-                        let idx = row + px as usize * 4;
-                        if inv_layer[idx + 3] > 0 {
-                            buf[idx..idx + 4].copy_from_slice(&inv_layer[idx..idx + 4]);
-                        }
-                    }
-                }
             }
         }
 
-        // ── Row 5: Appearance Mode Pill (left) + Power Menu Trigger (right) ──
-        let mode_lbl = match theme_mode {
-            1 => "Appearance: Dark",
-            2 => "Appearance: Light",
-            _ => "Appearance: Auto",
+        // ── Row 5: Clean Theme Pill with icon (left) + True Circle Power Trigger (right) ──
+        let (mode_lbl, mode_icon) = match theme_mode {
+            1 => ("Dark", glass_core::font::icons::ICON_MOON),
+            2 => ("Light", glass_core::font::icons::ICON_SUN),
+            _ => ("Auto", glass_core::font::icons::ICON_SUN),
         };
-        let app_w = full_w - 58.0;
+        let pwr_d = 38.0f32;
+        let app_w = full_w - pwr_d - 10.0;
         UIFont::draw_rounded_rect_fill(
             buf,
             content_w,
@@ -1297,7 +1253,7 @@ impl RightControlState {
             318.0,
             app_w * 0.5,
             19.0,
-            16.0,
+            19.0,
             tile_bg,
         );
         let ht_app = self.hover_ramp.get(30);
@@ -1311,7 +1267,7 @@ impl RightControlState {
                 318.0,
                 app_w * 0.5,
                 19.0,
-                16.0,
+                19.0,
                 1.1,
                 if is_light {
                     [0, 0, 0, ra]
@@ -1320,21 +1276,43 @@ impl RightControlState {
                 },
             );
         }
-        font.draw_text_centered(
+        let ml_w = font.measure_text(mode_lbl, 13.0, FontWeight::SemiBold);
+        let m_group_w = 14.0 + 6.0 + ml_w;
+        let m_start = x0 + (app_w - m_group_w) * 0.5;
+        glass_core::font::icons::draw_vector_icon(
+            buf,
+            content_w,
+            content_h,
+            m_start + 7.0,
+            318.0,
+            13.5,
+            1.6,
+            col_ink,
+            mode_icon,
+        );
+        font.draw_text_centered_y(
             buf,
             content_w,
             content_h,
             mode_lbl,
-            x0 + app_w * 0.5,
+            m_start + 20.0,
             318.0,
-            13.2,
+            13.0,
             col_ink,
             col_shadow,
             FontWeight::SemiBold,
         );
-        let pwr_cx = x0 + full_w - 23.0;
+        let pwr_cx = x0 + full_w - pwr_d * 0.5;
         UIFont::draw_rounded_rect_fill(
-            buf, content_w, content_h, pwr_cx, 318.0, 22.0, 19.0, 19.0, tile_bg,
+            buf,
+            content_w,
+            content_h,
+            pwr_cx,
+            318.0,
+            pwr_d * 0.5,
+            pwr_d * 0.5,
+            pwr_d * 0.5,
+            tile_bg,
         );
         let ht_pwr = self.hover_ramp.get(31);
         if ht_pwr > 0.01 {
@@ -1345,9 +1323,9 @@ impl RightControlState {
                 content_h,
                 pwr_cx,
                 318.0,
-                22.0,
-                19.0,
-                19.0,
+                pwr_d * 0.5,
+                pwr_d * 0.5,
+                pwr_d * 0.5,
                 1.1,
                 if is_light {
                     [0, 0, 0, ra]
@@ -2349,19 +2327,20 @@ impl ControlCenterWidget {
                         let tx = x0 + i as f32 * (slot_w + 10.0);
                         push_tile(&mut surfaces, tx, 119.0, slot_w, 50.0, 18.0, false);
                     }
-                    // Rows 3 & 4: Sound & Display slider capsules
-                    push_tile(&mut surfaces, x0, 186.0, full_w, 46.0, 18.0, false);
-                    push_tile(&mut surfaces, x0, 242.0, full_w, 46.0, 18.0, false);
-                    // Row 5: Appearance pill + Power button
-                    let app_w = full_w - 58.0;
-                    push_tile(&mut surfaces, x0, 299.0, app_w, 38.0, 16.0, false);
+                    // Rows 3 & 4: True full-capsule sliders (cy=210/267, h=30, r=15)
+                    push_tile(&mut surfaces, x0, 195.0, full_w, 30.0, 15.0, false);
+                    push_tile(&mut surfaces, x0, 252.0, full_w, 30.0, 15.0, false);
+                    // Row 5: Theme pill + True Circle Power button
+                    let pwr_d = 38.0f32;
+                    let app_w = full_w - pwr_d - 10.0;
+                    push_tile(&mut surfaces, x0, 299.0, app_w, 38.0, 19.0, false);
                     push_tile(
                         &mut surfaces,
-                        x0 + full_w - 45.0,
+                        x0 + full_w - pwr_d,
                         299.0,
-                        44.0,
-                        38.0,
-                        19.0,
+                        pwr_d,
+                        pwr_d,
+                        pwr_d * 0.5,
                         false,
                     );
                     // Row 6: Record / Shot / Clip
