@@ -3069,8 +3069,9 @@ fn main() {
         app.todo.check_todos();
         app.todo.check_calendar();
         let cc_open = app.control_center.size_spring.value > 0.05;
-        if app.tray.suppressed != cc_open {
-            app.tray.suppressed = cc_open;
+        let tray_hidden = cc_open || app.control_center.is_hidden_by_window;
+        if app.tray.suppressed != tray_hidden {
+            app.tray.suppressed = tray_hidden;
             app.tray.overlay_dirty = true;
             app.tray.needs_input_region_update = true;
             app.tray.needs_redraw = true;

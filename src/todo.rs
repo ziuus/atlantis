@@ -1223,7 +1223,7 @@ impl TodoWidget {
                 self.input_buffer.clear();
                 self.sync_keyboard_interactivity();
             }
-            if local_x <= -26.0 {
+            if local_x <= -22.0 {
                 self.active_tab = 0;
                 self.tab_spring.set_target(0.0);
             } else {
@@ -1236,24 +1236,14 @@ impl TodoWidget {
             return true;
         }
 
-        // Check Filters (filt_y = -148.0, cy = 79.5)
+        // Check Filters (filt_y = -148.0, cy = 79.5, full centered width x = 24..336 -> local_x -156..156)
         if self.active_tab == 0 && (local_y - (-148.0)).abs() <= 18.0 {
             self.task_pressed_row = None;
             self.is_sliding = false;
-            if (local_x - 120.0).abs() <= 16.0 {
-                // Refresh icon: reset daily tasks
-                for t in &mut self.todos.tasks {
-                    if t.r#type == "daily" {
-                        t.done = false;
-                    }
-                }
-                self.save_todos();
-                self.draw();
-                return true;
-            } else if local_x < -55.0 {
+            if local_x < -52.0 {
                 self.active_filter = 0; // All
                 self.filter_spring.set_target(0.0);
-            } else if local_x < 15.0 {
+            } else if local_x < 52.0 {
                 self.active_filter = 1; // Active
                 self.filter_spring.set_target(1.0);
             } else {
@@ -1614,27 +1604,24 @@ impl TodoWidget {
         let (col_primary, col_secondary, col_dimmed, _col_accent, col_shadow) =
             (col_ink, col_ink, col_ink, col_ink, col_shadow);
 
-        // ── Top Segmented Tabs: "Tasks ({count})" & "Agenda" (cy = 32.5) ──
-        let selected_ink = if is_light {
-            [255, 255, 255, 255]
-        } else {
-            [0, 0, 0, 255]
-        };
+        // ── Top Segmented Tabs: "Tasks {count}" & "Agenda" (cy = 32.5, x = 24..298) ──
+        // Luminous Apple porcelain white active pills on BOTH light & dark glass
+        let selected_ink = [0, 0, 0, 255];
         let tab_t = self.tab_spring.value.clamp(0.0, 1.0);
 
         let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
             || self.sub_glass == crate::appearance::SubGlassMode::Glass;
-        // Segmented Track (2 tabs: Tasks & Agenda, cx = 154.0, half_w = 122.0)
+        // Segmented Track (x = 24..298, cx = 161.0, half_w = 137.0)
         if !use_glass_tiles {
             UIFont::draw_rounded_rect_fill(
                 buf,
                 content_w,
                 content_h,
-                154.0,
+                161.0,
                 32.5,
-                122.0,
+                137.0,
                 16.0,
-                10.0,
+                11.0,
                 if is_light {
                     [0, 0, 0, 8]
                 } else {
@@ -1643,22 +1630,18 @@ impl TodoWidget {
             );
         }
 
-        // Sliding Active Tab Pill (crisp Apple ceramic pill)
-        let tab_pill_cx = 94.0 + tab_t * 120.0;
-        let pill_fill = if is_light {
-            [0, 0, 0, 226]
-        } else {
-            [255, 255, 255, 236]
-        };
+        // Sliding Active Tab Pill (crisp Apple porcelain white pill)
+        let tab_pill_cx = 92.5 + tab_t * 137.0;
+        let pill_fill = [255, 255, 255, 238];
         UIFont::draw_rounded_rect_fill(
             buf,
             content_w,
             content_h,
             tab_pill_cx,
             32.5,
-            58.0,
-            13.5,
-            8.0,
+            65.0,
+            13.0,
+            9.0,
             pill_fill,
         );
 
@@ -1745,7 +1728,7 @@ impl TodoWidget {
             content_w,
             content_h,
             &tasks_label,
-            94.0,
+            92.5,
             32.5,
             13.2,
             tab_col(tab_t < 0.5),
@@ -1757,7 +1740,7 @@ impl TodoWidget {
             content_w,
             content_h,
             "Agenda",
-            214.0,
+            229.5,
             32.5,
             13.2,
             tab_col(tab_t >= 0.5),
@@ -1768,9 +1751,9 @@ impl TodoWidget {
         if tasks_offset_x > -(content_w as f32) + 2.0 {
             let add_bar_cy = tasks_add_bar_cy;
 
-            // 2. Filter Bar (cy = 79.5)
+            // 2. Centered Full-Width Filter Bar (cy = 79.5, x = 24..336, w = 312)
             let filter_t = self.filter_spring.value.clamp(0.0, 2.0);
-            let filt_cx = 84.0 + filter_t * 72.0;
+            let filt_cx = 76.0 + filter_t * 104.0;
 
             // Subtle filter track
             if !use_glass_tiles {
@@ -1778,11 +1761,11 @@ impl TodoWidget {
                     buf,
                     content_w,
                     content_h,
-                    156.0 + tasks_offset_x,
+                    180.0 + tasks_offset_x,
                     79.5,
-                    108.0,
-                    13.0,
-                    8.0,
+                    156.0,
+                    14.0,
+                    10.0,
                     if is_light {
                         [0, 0, 0, 8]
                     } else {
@@ -1791,25 +1774,21 @@ impl TodoWidget {
                 );
             }
 
-            // Sliding active filter pill (crisp Apple ceramic pill)
-            let filter_pill_fill = if is_light {
-                [0, 0, 0, 224]
-            } else {
-                [255, 255, 255, 236]
-            };
+            // Sliding active filter pill (crisp Apple porcelain white pill)
+            let filter_pill_fill = [255, 255, 255, 238];
             UIFont::draw_rounded_rect_fill(
                 buf,
                 content_w,
                 content_h,
                 filt_cx + tasks_offset_x,
                 79.5,
-                32.0,
+                48.0,
                 11.0,
-                7.0,
+                8.0,
                 filter_pill_fill,
             );
 
-            // Filter Bar Labels: "All" (cx = 84.0), "Active" (cx = 156.0), "Done" (cx = 228.0), cy = 79.5
+            // Filter Bar Labels: "All" (cx = 76.0), "Active" (cx = 180.0), "Done" (cx = 284.0), cy = 79.5
             let filter_unselected = if self.pure_bw {
                 col_dimmed
             } else if is_light {
@@ -1839,36 +1818,36 @@ impl TodoWidget {
                 content_w,
                 content_h,
                 "All",
-                84.0 + tasks_offset_x,
+                76.0 + tasks_offset_x,
                 79.5,
-                14.0,
+                13.0,
                 f0_col,
                 [0, 0, 0, 0],
-                FontWeight::Medium,
+                FontWeight::SemiBold,
             );
             self.font.draw_text_centered(
                 buf,
                 content_w,
                 content_h,
                 "Active",
-                156.0 + tasks_offset_x,
+                180.0 + tasks_offset_x,
                 79.5,
-                14.0,
+                13.0,
                 f1_col,
                 [0, 0, 0, 0],
-                FontWeight::Medium,
+                FontWeight::SemiBold,
             );
             self.font.draw_text_centered(
                 buf,
                 content_w,
                 content_h,
                 "Done",
-                228.0 + tasks_offset_x,
+                284.0 + tasks_offset_x,
                 79.5,
-                14.0,
+                13.0,
                 f2_col,
                 [0, 0, 0, 0],
-                FontWeight::Medium,
+                FontWeight::SemiBold,
             );
 
             // 3. Task Rows (cy = 122.5 + row_idx * 44.0)
@@ -2062,50 +2041,44 @@ impl TodoWidget {
                         }
                     }
 
-                    // Delicate hairline divider between rows (clean Apple Reminders / Linear list design)
+                    // Delicate hairline divider inside unified grouped list container
                     if row_idx < visible_indices.len().min(6) - 1 {
                         let div_col = if row_is_light {
-                            [0, 0, 0, 14]
+                            [0, 0, 0, 22]
                         } else {
-                            [255, 255, 255, 14]
+                            [255, 255, 255, 24]
                         };
                         UIFont::draw_segment(
                             buf,
                             content_w,
                             content_h,
-                            (180.0 + slide_x + tasks_offset_x - 145.0, cy + 22.0),
-                            (180.0 + slide_x + tasks_offset_x + 145.0, cy + 22.0),
-                            1.0,
+                            (68.0 + slide_x + tasks_offset_x, cy + 22.0),
+                            (322.0 + slide_x + tasks_offset_x, cy + 22.0),
+                            0.8,
                             div_col,
                         );
                     }
                 }
 
-                // Precision anti-aliased vector checkbox
+                // Apple Reminders circular checkbox
                 let chk_cx = 44.0 + slide_x + tasks_offset_x;
                 if task.done {
-                    let bg_box = if row_is_light {
-                        [10, 14, 22, 255]
-                    } else {
-                        [255, 255, 255, 245]
-                    };
-                    let fg_chk = if row_is_light {
-                        [255, 255, 255, 255]
-                    } else {
-                        [10, 14, 22, 255]
-                    };
+                    let bg_box = [255, 255, 255, 238];
+                    let fg_chk = [0, 0, 0, 255];
                     UIFont::draw_rounded_rect_fill(
-                        buf, content_w, content_h, chk_cx, cy, 9.0, 9.0, 5.0, bg_box,
+                        buf, content_w, content_h, chk_cx, cy, 8.5, 8.5, 8.5, bg_box,
                     );
-                    UIFont::draw_checkmark(buf, content_w, content_h, chk_cx, cy, 1.1, 1.6, fg_chk);
+                    UIFont::draw_checkmark(
+                        buf, content_w, content_h, chk_cx, cy, 1.05, 1.6, fg_chk,
+                    );
                 } else {
                     let stroke_box = if row_is_light {
-                        [10, 14, 22, 230]
+                        [0, 0, 0, 175]
                     } else {
-                        [255, 255, 255, 230]
+                        [255, 255, 255, 220]
                     };
                     UIFont::draw_rounded_rect_stroke(
-                        buf, content_w, content_h, chk_cx, cy, 9.0, 9.0, 5.0, 1.3, stroke_box,
+                        buf, content_w, content_h, chk_cx, cy, 8.5, 8.5, 8.5, 1.35, stroke_box,
                     );
                 }
 
@@ -2319,35 +2292,27 @@ impl TodoWidget {
                     FontWeight::Medium,
                 );
 
-                // Dedicated '+' action button pill on right sharing input bar's ink
+                // Dedicated '+' action button pill (porcelain white ceramic matching active tabs)
                 UIFont::draw_rounded_rect_fill(
                     buf,
                     content_w,
                     content_h,
-                    315.0 + tasks_offset_x,
+                    316.0 + tasks_offset_x,
                     add_bar_cy,
                     11.0,
                     11.0,
                     11.0,
-                    if is_light {
-                        [0, 0, 0, 232]
-                    } else {
-                        [255, 255, 255, 232]
-                    },
+                    [255, 255, 255, 238],
                 );
                 self.font.draw_text_centered(
                     buf,
                     content_w,
                     content_h,
                     "+",
-                    315.0 + tasks_offset_x,
+                    316.0 + tasks_offset_x,
                     add_bar_cy,
                     16.0,
-                    if is_light {
-                        [255, 255, 255, 255]
-                    } else {
-                        [0, 0, 0, 255]
-                    },
+                    [0, 0, 0, 255],
                     [0, 0, 0, 0],
                     FontWeight::SemiBold,
                 );
@@ -2976,7 +2941,7 @@ impl TodoWidget {
                     }
                 };
                 // Header: segmented tab track + settings icon button
-                push_t(&mut surfaces, 32.0, 16.5, 244.0, 32.0, 10.0, false);
+                push_t(&mut surfaces, 24.0, 16.5, 274.0, 32.0, 11.0, false);
                 push_t(
                     &mut surfaces,
                     317.0,
@@ -2987,19 +2952,12 @@ impl TodoWidget {
                     self.is_cal_editing,
                 );
                 if self.active_tab == 0 {
-                    // Filter bar capsule
-                    push_t(&mut surfaces, 48.0, 66.5, 216.0, 26.0, 8.0, false);
+                    // Centered full-width Filter bar capsule
+                    push_t(&mut surfaces, 24.0, 65.5, 312.0, 28.0, 10.0, false);
                     let visible = visible_tasks;
-                    if is_frag {
-                        if visible > 0 {
-                            let list_h = visible as f32 * 44.0;
-                            push_t(&mut surfaces, 18.0, 100.5, 324.0, list_h, 14.0, false);
-                        }
-                    } else {
-                        for r in 0..visible {
-                            let cy = 122.5 + r as f32 * 44.0;
-                            push_t(&mut surfaces, 24.0, cy - 18.0, 312.0, 36.0, 10.0, false);
-                        }
+                    if visible > 0 {
+                        let list_h = visible as f32 * 44.0;
+                        push_t(&mut surfaces, 24.0, 100.5, 312.0, list_h, 14.0, false);
                     }
                     // Add task bar
                     let add_y = tasks_add_y;
@@ -3009,30 +2967,23 @@ impl TodoWidget {
                         add_y - 16.0,
                         312.0,
                         32.0,
-                        11.0,
+                        12.0,
                         self.is_editing,
                     );
                 } else {
                     let ev_count = self.events.len().min(6);
                     if ev_count > 0 {
-                        if is_frag {
-                            push_t(
-                                &mut surfaces,
-                                18.0,
-                                100.5,
-                                324.0,
-                                ev_count as f32 * 44.0,
-                                14.0,
-                                false,
-                            );
-                        } else {
-                            for r in 0..ev_count {
-                                let cy = 122.5 + r as f32 * 44.0;
-                                push_t(&mut surfaces, 24.0, cy - 18.0, 312.0, 36.0, 10.0, false);
-                            }
-                        }
+                        push_t(
+                            &mut surfaces,
+                            24.0,
+                            100.5,
+                            312.0,
+                            ev_count as f32 * 44.0,
+                            14.0,
+                            false,
+                        );
                     } else if is_frag {
-                        push_t(&mut surfaces, 18.0, 145.0, 324.0, 90.0, 14.0, false);
+                        push_t(&mut surfaces, 24.0, 145.0, 312.0, 90.0, 14.0, false);
                     }
                     let add_y = agenda_add_y;
                     push_t(

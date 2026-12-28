@@ -597,9 +597,9 @@ impl RightControlState {
             [255, 255, 255, 255]
         };
         let col_sub = if is_light {
-            [0, 0, 0, 215]
+            [0, 0, 0, 240]
         } else {
-            [255, 255, 255, 215]
+            [255, 255, 255, 238]
         };
         let col_shadow = if is_light {
             [0, 0, 0, 0]
@@ -1811,7 +1811,7 @@ impl ControlCenterWidget {
                 if at_top_right || self.is_hovered {
                     self.last_hover_time = Instant::now();
                 }
-            } else if self.last_hover_time.elapsed() >= Duration::from_millis(1000) {
+            } else if self.last_hover_time.elapsed() >= Duration::from_millis(250) {
                 self.is_hidden_by_window = true;
             }
         } else if !self.is_hovered && self.is_compact {
