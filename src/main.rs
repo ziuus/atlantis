@@ -879,6 +879,12 @@ impl ShellApp {
         self.settings.island_auto_hide = self.island.auto_hide;
         self.settings.island_hover_expand = self.island.hover_to_expand;
         self.settings.hero_clock_enabled = self.center_hero.enabled;
+        self.settings.hero_clock_theme = match self.center_hero.clock_theme {
+            center_clock::ClockTheme::Auto => 0,
+            center_clock::ClockTheme::White => 1,
+            center_clock::ClockTheme::Black => 2,
+            center_clock::ClockTheme::LiquidGlass => 3,
+        };
         self.settings.dock_icon_style = self.dock.icon_style;
         self.settings.dock_mode = self.dock.dock_mode;
         self.settings.edge_position = self.clock.edge_position;
@@ -1046,16 +1052,35 @@ impl ShellApp {
                 self.settings.overlay_dirty = true;
                 self.settings.needs_redraw = true;
             }
-            SettingsAction::ToggleHeroClock => {
-                let en = !self.center_hero.enabled;
-                self.center_hero.enabled = en;
-                self.settings.hero_clock_enabled = en;
-                self.persist_config_patch(|v| {
-                    if !v.get("center_hero").is_some_and(|x| x.is_object()) {
-                        v["center_hero"] = serde_json::json!({});
-                    }
-                    v["center_hero"]["enabled"] = serde_json::json!(en);
-                });
+            SettingsAction::SetClockMode(m) => {
+                if m == 4 {
+                    self.center_hero.enabled = false;
+                    self.settings.hero_clock_enabled = false;
+                    self.persist_config_patch(|v| {
+                        if !v.get("center_hero").is_some_and(|x| x.is_object()) {
+                            v["center_hero"] = serde_json::json!({});
+                        }
+                        v["center_hero"]["enabled"] = serde_json::json!(false);
+                    });
+                } else {
+                    let (theme, name) = match m {
+                        1 => (center_clock::ClockTheme::White, "white"),
+                        2 => (center_clock::ClockTheme::Black, "black"),
+                        3 => (center_clock::ClockTheme::LiquidGlass, "liquid_glass"),
+                        _ => (center_clock::ClockTheme::Auto, "auto"),
+                    };
+                    self.center_hero.enabled = true;
+                    self.center_hero.clock_theme = theme;
+                    self.settings.hero_clock_enabled = true;
+                    self.settings.hero_clock_theme = m;
+                    self.persist_config_patch(|v| {
+                        if !v.get("center_hero").is_some_and(|x| x.is_object()) {
+                            v["center_hero"] = serde_json::json!({});
+                        }
+                        v["center_hero"]["enabled"] = serde_json::json!(true);
+                        v["center_hero"]["clock_theme"] = serde_json::json!(name);
+                    });
+                }
                 self.center_hero.needs_redraw = true;
                 self.settings.overlay_dirty = true;
                 self.settings.needs_redraw = true;

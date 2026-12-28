@@ -453,9 +453,9 @@ impl CenterHeroClock {
         let is_multi_tone_overall = self.zone_profile.map(|p| p.is_multi_tone).unwrap_or(false);
         // Remap clock_theme to a theme_mode override for text color computation
         let effective_theme = match &self.clock_theme {
-            ClockTheme::White => 1,       // Force dark mode (white text)
-            ClockTheme::Black => 2,       // Force light mode (dark text)
-            ClockTheme::LiquidGlass => 1, // White frosted labels
+            ClockTheme::White => 1,             // Force dark mode (white text)
+            ClockTheme::Black => 2,             // Force light mode (dark text)
+            ClockTheme::LiquidGlass => self.theme_mode, // Adaptive date/AM-PM labels
             ClockTheme::Auto => self.theme_mode,
         };
         compute_zone_text_styling(
@@ -803,9 +803,10 @@ impl CenterHeroClock {
                 // Per-theme tuning for numeral Glass surface
                 let (curvature, bevel, refraction, dispersion, blur_val, specular, fresnel) =
                     if is_liquid_glass_theme {
-                        // Frosted glass: high refraction, low specular, strong blur = transparent lens look
+                        // Clear crystal liquid glass: ultra-low blur (<8.0 triggers clear lens path),
+                        // strong convex refraction & dispersion, crisp Fresnel specular edge.
                         (
-                            24.0f32, 18.0f32, 32.0f32, 0.20f32, 48.0f32, 0.80f32, 0.80f32,
+                            26.0f32, 18.0f32, 38.0f32, 0.24f32, 2.0f32, 1.65f32, 0.90f32,
                         )
                     } else {
                         // Default (white/black/auto): crisp Apple glass numerals

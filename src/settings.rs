@@ -52,7 +52,7 @@ pub enum SettingsAction {
     ToggleLauncherDesc,
     ToggleIslandAutoHide,
     ToggleIslandHover,
-    ToggleHeroClock,
+    SetClockMode(u8),
     SetFontScale(f32),
     OpenWallpaper,
     OpenWindows,
@@ -88,7 +88,7 @@ enum Hit {
     LauncherDesc,
     IslandAutoHide,
     IslandHover,
-    HeroClock(bool),
+    ClockMode(u8),
     FontMinus,
     FontPlus,
     Wallpaper,
@@ -156,6 +156,8 @@ pub struct SettingsWidget {
     pub island_auto_hide: bool,
     pub island_hover_expand: bool,
     pub hero_clock_enabled: bool,
+    /// 0=Auto, 1=White, 2=Black, 3=LiquidGlass
+    pub hero_clock_theme: u8,
     pub dock_icon_style: DockIconStyle,
     pub dock_mode: BottomDockMode,
     pub edge_position: EdgePosition,
@@ -248,6 +250,7 @@ impl SettingsWidget {
             island_auto_hide: false,
             island_hover_expand: true,
             hero_clock_enabled: true,
+            hero_clock_theme: 0,
             dock_icon_style: DockIconStyle::Color,
             dock_mode: BottomDockMode::Floating,
             edge_position: EdgePosition::Middle,
@@ -480,7 +483,8 @@ impl SettingsWidget {
                         });
                     }
                     if (428.0..=468.0).contains(&ly) {
-                        return Some(Hit::HeroClock(seg2() == 0));
+                        let seg5 = ((lx - 166.0) / (348.0 / 5.0)).floor().clamp(0.0, 4.0) as u8;
+                        return Some(Hit::ClockMode(seg5));
                     }
                 }
             }
@@ -551,7 +555,7 @@ impl SettingsWidget {
                         self.pending_action = SettingsAction::ToggleIslandAutoHide
                     }
                     Hit::IslandHover => self.pending_action = SettingsAction::ToggleIslandHover,
-                    Hit::HeroClock(_) => self.pending_action = SettingsAction::ToggleHeroClock,
+                    Hit::ClockMode(m) => self.pending_action = SettingsAction::SetClockMode(m),
                     Hit::PanelLayout(i) => {
                         let pl = if i == 0 {
                             crate::appearance::PanelLayout::Unified
@@ -642,8 +646,9 @@ impl SettingsWidget {
             | Hit::DockMode(v)
             | Hit::EdgePos(v)
             | Hit::PanelLayout(v)
-            | Hit::SubGlass(v) => v.hash(&mut h),
-            Hit::PureBw(b) | Hit::HeroClock(b) => b.hash(&mut h),
+            | Hit::SubGlass(v)
+            | Hit::ClockMode(v) => v.hash(&mut h),
+            Hit::PureBw(b) => b.hash(&mut h),
             _ => {}
         }
         h.finish()
@@ -695,6 +700,7 @@ impl SettingsWidget {
         self.island_auto_hide.hash(&mut h);
         self.island_hover_expand.hash(&mut h);
         self.hero_clock_enabled.hash(&mut h);
+        self.hero_clock_theme.hash(&mut h);
         (self.dock_icon_style as u8).hash(&mut h);
         (self.dock_mode as u8).hash(&mut h);
         (self.edge_position as u8).hash(&mut h);
@@ -1305,10 +1311,13 @@ impl SettingsWidget {
                 seg_row(
                     buf,
                     448.0,
-                    "Hero Clock",
+                    "Clock",
                     &[
-                        ("Show", self.hero_clock_enabled, Hit::HeroClock(true)),
-                        ("Hide", !self.hero_clock_enabled, Hit::HeroClock(false)),
+                        ("Auto", self.hero_clock_enabled && self.hero_clock_theme == 0, Hit::ClockMode(0)),
+                        ("White", self.hero_clock_enabled && self.hero_clock_theme == 1, Hit::ClockMode(1)),
+                        ("Black", self.hero_clock_enabled && self.hero_clock_theme == 2, Hit::ClockMode(2)),
+                        ("Glass", self.hero_clock_enabled && self.hero_clock_theme == 3, Hit::ClockMode(3)),
+                        ("Off", !self.hero_clock_enabled, Hit::ClockMode(4)),
                     ],
                 );
             }
