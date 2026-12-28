@@ -8,7 +8,8 @@
 //! Safety note: password buffers are zeroized with `write_volatile` after use
 //! and never logged or written to disk.
 
-use chrono::Local;
+use chrono::{Local, Timelike};
+use glass_core::animation::{Spring, SpringParams};
 use glass_core::font::{FontWeight, QuicksandFont, UIFont};
 use glass_core::geometry::Shape;
 use glass_core::{GlassRenderer, GlassSurface, Material, SharedGpu};
@@ -21,14 +22,15 @@ use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers};
+use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::session_lock::{
     SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface,
     SessionLockSurfaceConfigure,
 };
 use smithay_client_toolkit::{
-    delegate_compositor, delegate_keyboard, delegate_output, delegate_registry, delegate_seat,
-    delegate_session_lock, registry_handlers,
+    delegate_compositor, delegate_keyboard, delegate_output, delegate_pointer, delegate_registry,
+    delegate_seat, delegate_session_lock, registry_handlers,
 };
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_void};
@@ -40,7 +42,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use wayland_client::globals::registry_queue_init;
-use wayland_client::protocol::{wl_keyboard, wl_output, wl_seat, wl_surface};
+use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface};
 use wayland_client::{Connection, Proxy, QueueHandle};
 
 const PAM_SUCCESS: c_int = 0;
@@ -202,10 +204,17 @@ pub fn verify_password_pam(username: &str, mut password: String) -> bool {
 }
 
 fn fallback_hyprlock() -> i32 {
-    if let Ok(st) = Command::new("hyprlock").status() {
+    eprintln!("atlantis lock: ext-session-lock-v1 unavailable; falling back to hyprlock");
+    let home = std::env::var("HOME").unwrap_or_default();
+    let cfg = format!("{home}/.config/hypr/hyprlock-minimal.conf");
+    let mut cmd = Command::new("hyprlock");
+    if std::path::Path::new(&cfg).exists() {
+        cmd.args(["-c", &cfg]);
+    }
+    if let Ok(st) = cmd.status() {
         st.code().unwrap_or(0)
     } else {
-        eprintln!("atlantis lock: ext-session-lock-v1 unavailable and hyprlock not found");
+        eprintln!("atlantis lock: hyprlock not found");
         1
     }
 }
@@ -228,18 +237,14 @@ enum FpState {
     Retry(&'static str),
 }
 
-fn ease_out_cubic(t: f32) -> f32 {
-    let u = 1.0 - t.clamp(0.0, 1.0);
-    1.0 - u * u * u
-}
-
-fn ease_in_out_cubic(t: f32) -> f32 {
+fn lerp_col(a: [u8; 4], b: [u8; 4], t: f32) -> [u8; 4] {
     let t = t.clamp(0.0, 1.0);
-    if t < 0.5 {
-        4.0 * t * t * t
-    } else {
-        1.0 - (-2.0 * t + 2.0).powi(3) * 0.5
-    }
+    [
+        (a[0] as f32 + (b[0] as f32 - a[0] as f32) * t) as u8,
+        (a[1] as f32 + (b[1] as f32 - a[1] as f32) * t) as u8,
+        (a[2] as f32 + (b[2] as f32 - a[2] as f32) * t) as u8,
+        (a[3] as f32 + (b[3] as f32 - a[3] as f32) * t) as u8,
+    ]
 }
 
 fn fade_col(c: [u8; 4], alpha: f32) -> [u8; 4] {
@@ -326,7 +331,9 @@ fn draw_fingerprint_badge(
     cy: f32,
     t_sec: f32,
     fp_state: FpState,
-    fp_event_age: f32,
+    match_t: f32,
+    error_t: f32,
+    retry_t: f32,
     unlock_t: f32,
     base_ink: [u8; 4],
     alpha: f32,
@@ -335,32 +342,25 @@ fn draw_fingerprint_badge(
         return;
     }
     let tau = std::f32::consts::TAU;
-    let breath = (t_sec * 2.2).sin() * 0.5 + 0.5;
-    let (ring_col, shake_x) = match fp_state {
-        FpState::Matched => ([78, 224, 146, 255], 0.0),
-        FpState::Failed => {
-            let sh = if fp_event_age < 0.45 {
-                (fp_event_age * 52.0).sin() * 9.0 * (1.0 - fp_event_age / 0.45)
-            } else {
-                0.0
-            };
-            ([255, 86, 78, 245], sh)
-        }
-        FpState::Retry(_) => ([255, 196, 82, 235], 0.0),
-        _ => (base_ink, 0.0),
-    };
-    let fx = cx + shake_x;
+    let breath = (t_sec * 2.1).sin() * 0.5 + 0.5;
+    let base_ring = lerp_col(
+        lerp_col(base_ink, [255, 196, 82, 240], retry_t),
+        [255, 86, 78, 250],
+        error_t,
+    );
+    let ring_col = lerp_col(base_ring, [78, 224, 146, 255], match_t);
+    let fx = cx;
 
-    // Expanding biometric pulse halo
-    let pulse_r = if matches!(fp_state, FpState::Matched) {
-        24.0 + unlock_t * 36.0
+    // Dual-phase biometric aura pulse (quiet when idle, luminous shockwave on unlock)
+    let pulse_r = if match_t > 0.02 {
+        26.0 + unlock_t * 54.0 + match_t * 6.0
     } else {
-        24.0 + breath * 10.0
+        26.0 + breath * 11.0 + error_t * 5.0
     };
-    let pulse_a = if matches!(fp_state, FpState::Matched) {
-        (1.0 - unlock_t) * 0.55 * alpha
+    let pulse_a = if match_t > 0.02 {
+        (1.0 - unlock_t).max(0.0) * 0.62 * alpha
     } else {
-        (1.0 - breath) * 0.24 * alpha
+        ((1.0 - breath) * 0.22 + error_t * 0.35) * alpha
     };
     draw_ring_arc(
         buf,
@@ -369,67 +369,115 @@ fn draw_fingerprint_badge(
         fx,
         cy,
         pulse_r,
-        1.6,
+        1.7,
         0.0,
         tau,
         fade_col(ring_col, pulse_a),
     );
-
-    // Subtle glass ring bezel
-    draw_ring_arc(
-        buf,
-        w,
-        h,
-        fx,
-        cy,
-        24.0,
-        1.3,
-        0.0,
-        tau,
-        fade_col(ring_col, 0.34 * alpha),
-    );
-
-    // Rotating luminous radar sweep while waiting for finger
-    if matches!(fp_state, FpState::Ready | FpState::Retry(_)) {
+    if match_t > 0.02 && unlock_t > 0.06 {
+        let wave2_r = 24.0 + (unlock_t - 0.06) * 86.0;
+        let wave2_a = (1.0 - unlock_t).max(0.0) * 0.32 * alpha;
         draw_ring_arc(
             buf,
             w,
             h,
             fx,
             cy,
-            24.0,
-            2.1,
-            t_sec * 2.8,
-            1.65,
-            fade_col(ring_col, 0.85 * alpha),
+            wave2_r,
+            1.2,
+            0.0,
+            tau,
+            fade_col(ring_col, wave2_a),
         );
     }
 
-    if matches!(fp_state, FpState::Matched) {
-        // Animated crisp checkmark inside ring on unlock
-        let check_p = (fp_event_age / 0.22).clamp(0.0, 1.0);
-        let p0 = (fx - 8.5, cy + 0.5);
-        let p1 = (fx - 2.0, cy + 7.0);
-        let p2 = (fx + 9.5, cy - 6.0);
+    // Crisp outer glass bezel ring
+    draw_ring_arc(
+        buf,
+        w,
+        h,
+        fx,
+        cy,
+        24.5,
+        1.3,
+        0.0,
+        tau,
+        fade_col(ring_col, (0.30 + error_t * 0.45 + match_t * 0.55) * alpha),
+    );
+
+    // Dual counter-phase rotating quartz radar sweep while waiting
+    if match_t < 0.15 {
+        let speed = 2.6 + retry_t * 2.2;
+        draw_ring_arc(
+            buf,
+            w,
+            h,
+            fx,
+            cy,
+            24.5,
+            2.2,
+            t_sec * speed,
+            1.55,
+            fade_col(ring_col, (0.86 - match_t * 2.0).max(0.0) * alpha),
+        );
+        draw_ring_arc(
+            buf,
+            w,
+            h,
+            fx,
+            cy,
+            24.5,
+            1.5,
+            t_sec * speed + std::f32::consts::PI,
+            0.65,
+            fade_col(ring_col, 0.38 * alpha),
+        );
+    }
+
+    if match_t > 0.18 {
+        // Spring-overshoot animated checkmark inside glass puck
+        let check_p = ((match_t - 0.18) / 0.82).clamp(0.0, 1.0);
+        let scale = 0.86 + match_t.min(1.12) * 0.14;
+        let p0 = (fx - 8.5 * scale, cy + 0.5 * scale);
+        let p1 = (fx - 2.0 * scale, cy + 7.2 * scale);
+        let p2 = (fx + 9.5 * scale, cy - 6.0 * scale);
         let col = fade_col(ring_col, alpha);
         let seg1 = (check_p * 2.0).clamp(0.0, 1.0);
         let mid = (p0.0 + (p1.0 - p0.0) * seg1, p0.1 + (p1.1 - p0.1) * seg1);
-        UIFont::draw_segment(buf, w, h, p0, mid, 2.4, col);
+        UIFont::draw_segment(buf, w, h, p0, mid, 2.6, col);
         if check_p > 0.5 {
             let seg2 = ((check_p - 0.5) * 2.0).clamp(0.0, 1.0);
             let end = (p1.0 + (p2.0 - p1.0) * seg2, p1.1 + (p2.1 - p1.1) * seg2);
-            UIFont::draw_segment(buf, w, h, p1, end, 2.4, col);
+            UIFont::draw_segment(buf, w, h, p1, end, 2.6, col);
         }
     } else {
-        // Procedural concentric fingerprint ridges with gentle shimmer
-        let ridge_col = fade_col(ring_col, (0.72 + 0.22 * breath) * alpha);
-        draw_ring_arc(buf, w, h, fx, cy + 1.0, 12.2, 1.6, 3.65, 2.55, ridge_col);
-        draw_ring_arc(buf, w, h, fx, cy + 1.0, 12.2, 1.6, 0.28, 1.25, ridge_col);
-        draw_ring_arc(buf, w, h, fx, cy + 1.0, 8.6, 1.6, 3.25, 3.10, ridge_col);
-        draw_ring_arc(buf, w, h, fx, cy + 1.0, 8.6, 1.6, 0.48, 1.35, ridge_col);
-        draw_ring_arc(buf, w, h, fx, cy + 1.0, 5.0, 1.6, 3.60, 2.75, ridge_col);
-        draw_ring_arc(buf, w, h, fx, cy + 1.0, 5.0, 1.6, 0.55, 1.40, ridge_col);
-        draw_ring_arc(buf, w, h, fx, cy + 1.5, 1.9, 1.5, 4.10, 2.20, ridge_col);
+        // Concentric fingerprint ridges with organic breathing shimmer
+        let ridge_col = fade_col(ring_col, (0.76 + 0.20 * breath) * (1.0 - match_t * 2.0).max(0.0) * alpha);
+        draw_ring_arc(buf, w, h, fx, cy + 1.0, 12.2, 1.65, 3.65, 2.55, ridge_col);
+        draw_ring_arc(buf, w, h, fx, cy + 1.0, 12.2, 1.65, 0.28, 1.25, ridge_col);
+        draw_ring_arc(buf, w, h, fx, cy + 1.0, 8.6, 1.65, 3.25, 3.10, ridge_col);
+        draw_ring_arc(buf, w, h, fx, cy + 1.0, 8.6, 1.65, 0.48, 1.35, ridge_col);
+        draw_ring_arc(buf, w, h, fx, cy + 1.0, 5.0, 1.65, 3.60, 2.75, ridge_col);
+        draw_ring_arc(buf, w, h, fx, cy + 1.0, 5.0, 1.65, 0.55, 1.40, ridge_col);
+        draw_ring_arc(buf, w, h, fx, cy + 1.5, 1.9, 1.55, 4.10, 2.20, ridge_col);
+    }
+}
+
+fn draw_arrow_right(buf: &mut [u8], w: u32, h: u32, cx: f32, cy: f32, col: [u8; 4]) {
+    UIFont::draw_segment(buf, w, h, (cx - 5.0, cy), (cx + 4.5, cy), 1.9, col);
+    UIFont::draw_segment(buf, w, h, (cx + 0.5, cy - 4.2), (cx + 4.8, cy), 1.9, col);
+    UIFont::draw_segment(buf, w, h, (cx + 0.5, cy + 4.2), (cx + 4.8, cy), 1.9, col);
+}
+
+struct FpStopGuard {
+    stop: Arc<AtomicBool>,
+    pid: Arc<AtomicU32>,
+}
+
+impl Drop for FpStopGuard {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        kill_child_pid(self.pid.swap(0, Ordering::Relaxed));
     }
 }
 
@@ -457,6 +505,7 @@ fn spawn_fingerprint_worker(
         }
         let _ = tx.send(FpEvent::Ready);
 
+        let mut backoff_ms = 300u64;
         while !stop.load(Ordering::Relaxed) {
             let mut child = match Command::new("fprintd-verify")
                 .arg(&username)
@@ -473,7 +522,8 @@ fn spawn_fingerprint_worker(
             };
             child_pid.store(child.id(), Ordering::Relaxed);
             let mut matched = false;
-            let mut retry_delay_ms = 250u64;
+            let mut saw_event = false;
+            let mut retry_delay_ms = backoff_ms;
             if let Some(stdout) = child.stdout.take() {
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                     if stop.load(Ordering::Relaxed) {
@@ -482,18 +532,24 @@ fn spawn_fingerprint_worker(
                     let l = line.trim();
                     if l.contains("verify-match") {
                         matched = true;
+                        saw_event = true;
                         let _ = tx.send(FpEvent::Match);
                         break;
                     } else if l.contains("verify-no-match") {
+                        saw_event = true;
                         retry_delay_ms = 850;
                         let _ = tx.send(FpEvent::NoMatch);
                     } else if l.contains("verify-swipe-too-short") {
+                        saw_event = true;
                         let _ = tx.send(FpEvent::Retry("Swipe too short"));
                     } else if l.contains("verify-finger-not-centered") {
+                        saw_event = true;
                         let _ = tx.send(FpEvent::Retry("Center finger"));
                     } else if l.contains("verify-remove-and-retry") {
+                        saw_event = true;
                         let _ = tx.send(FpEvent::Retry("Lift and try again"));
                     } else if l.contains("verify-retry-scan") {
+                        saw_event = true;
                         let _ = tx.send(FpEvent::Retry("Try again"));
                     }
                 }
@@ -504,6 +560,11 @@ fn spawn_fingerprint_worker(
             if matched || stop.load(Ordering::Relaxed) {
                 return;
             }
+            backoff_ms = if saw_event {
+                300
+            } else {
+                (backoff_ms * 2).min(2000)
+            };
             let waited_end = Instant::now() + Duration::from_millis(retry_delay_ms);
             while Instant::now() < waited_end {
                 if stop.load(Ordering::Relaxed) {
@@ -569,7 +630,7 @@ impl LockConfig {
         let mut cfg = Self {
             style_mode: 2.0,
             theme_mode: 0,
-            blur_radius: 4.0,
+            blur_radius: 0.0,
             accent: [18, 108, 224],
         };
         let home = std::env::var("HOME").unwrap_or_default();
@@ -583,7 +644,7 @@ impl LockConfig {
                     cfg.theme_mode = t as u32;
                 }
                 if let Some(b) = val.get("blur_radius").and_then(|v| v.as_f64()) {
-                    cfg.blur_radius = (b as f32).max(2.0);
+                    cfg.blur_radius = (b as f32).max(0.0);
                 }
                 if let Some(arr) = val.get("accent_color").and_then(|v| v.as_array()) {
                     if arr.len() >= 3 {
@@ -615,6 +676,8 @@ struct LockApp {
     lock: Option<SessionLock>,
     surfaces: Vec<LockSurfaceState>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    pointer: Option<wl_pointer::WlPointer>,
+    pointer_pos: [f32; 2],
     modifiers: Modifiers,
 
     username: String,
@@ -630,7 +693,14 @@ struct LockApp {
     unlocked: bool,
     dirty: bool,
     start_time: Instant,
+    last_frame: Instant,
     unlock_started: Option<Instant>,
+    enter_spring: Spring,
+    unlock_spring: Spring,
+    shake_spring: Spring,
+    fp_error_spring: Spring,
+    fp_retry_spring: Spring,
+    fp_match_spring: Spring,
     fp_state: FpState,
     fp_event_at: Instant,
     fp_rx: Option<Receiver<FpEvent>>,
@@ -639,6 +709,34 @@ struct LockApp {
 }
 
 impl LockApp {
+    fn trigger_error(&mut self, msg: &'static str, fp_fail: bool) {
+        self.failed_at = Some(Instant::now());
+        self.error_msg = msg;
+        self.shake_spring.set_target_with_velocity(0.0, 520.0);
+        if fp_fail {
+            self.fp_state = FpState::Failed;
+            self.fp_event_at = Instant::now();
+            self.fp_error_spring.set_target(1.0);
+        }
+        self.dirty = true;
+    }
+
+    fn step_springs(&mut self, dt: f32) -> bool {
+        let dt = dt.clamp(0.001, 0.05);
+        self.enter_spring.update(dt);
+        self.unlock_spring.update(dt);
+        self.shake_spring.update(dt);
+        self.fp_error_spring.update(dt);
+        self.fp_retry_spring.update(dt);
+        self.fp_match_spring.update(dt);
+        !self.enter_spring.is_at_rest()
+            || !self.unlock_spring.is_at_rest()
+            || !self.shake_spring.is_at_rest()
+            || !self.fp_error_spring.is_at_rest()
+            || !self.fp_retry_spring.is_at_rest()
+            || !self.fp_match_spring.is_at_rest()
+    }
+
     fn begin_unlock(&mut self, via_fingerprint: bool) {
         if self.unlock_started.is_some() {
             return;
@@ -648,41 +746,33 @@ impl LockApp {
         if via_fingerprint {
             self.fp_state = FpState::Matched;
             self.fp_event_at = Instant::now();
+            self.fp_match_spring.set_target(1.0);
+            self.fp_error_spring.set_target(0.0);
+            self.fp_retry_spring.set_target(0.0);
         }
         self.failed_at = None;
         self.unlock_started = Some(Instant::now());
+        self.unlock_spring.set_target(1.0);
         self.dirty = true;
     }
 
     fn draw_all(&mut self) {
         let now = Local::now();
-        let time_str = now.format("%-I:%M").to_string();
-        let date_str = now.format("%A, %B %-d").to_string();
+        let (hour_12, period_str) = match now.hour12() {
+            (true, h) => (h, "PM"),
+            (false, h) => (h, "AM"),
+        };
+        let time_str = format!("{}:{:02}", hour_12, now.minute());
+        let date_str = now.format("%A  ·  %B %-d").to_string().to_uppercase();
         let user_line = format!("{}@{}", self.username, self.hostname);
         let t_sec = self.start_time.elapsed().as_secs_f32();
-        let enter_raw = (t_sec / 0.34).clamp(0.0, 1.0);
-        let enter_t = ease_out_cubic(enter_raw);
-        let unlock_raw = self
-            .unlock_started
-            .map(|u| (u.elapsed().as_secs_f32() / 0.34).clamp(0.0, 1.0))
-            .unwrap_or(0.0);
-        let unlock_t = ease_in_out_cubic(unlock_raw);
+        let enter_t = self.enter_spring.value.clamp(0.0, 1.0);
+        let unlock_t = self.unlock_spring.value.clamp(0.0, 1.0);
         let ui_alpha = (enter_t * (1.0 - unlock_t)).clamp(0.0, 1.0);
-        let clock_dy = -20.0 * (1.0 - enter_t) - 24.0 * unlock_t;
-        let pill_dy = 22.0 * (1.0 - enter_t) + 18.0 * unlock_t;
+        let clock_dy = -18.0 * (1.0 - enter_t) - 26.0 * unlock_t;
+        let pill_dy = 20.0 * (1.0 - enter_t) + 18.0 * unlock_t;
         let blur_mul = enter_t * (1.0 - unlock_t);
-
-        let shake_x = self
-            .failed_at
-            .map(|t| {
-                let s = t.elapsed().as_secs_f32();
-                if s < 0.45 {
-                    (s * 54.0).sin() * 14.0 * (1.0 - s / 0.45)
-                } else {
-                    0.0
-                }
-            })
-            .unwrap_or(0.0);
+        let shake_x = self.shake_spring.value;
         let show_err = self
             .failed_at
             .is_some_and(|t| t.elapsed() < Duration::from_secs(3));
@@ -696,13 +786,15 @@ impl LockApp {
         let caps = self.modifiers.caps_lock;
         let err_msg = self.error_msg;
         let fp_state = self.fp_state;
-        let fp_event_age = self.fp_event_at.elapsed().as_secs_f32();
+        let match_t = self.fp_match_spring.value.max(0.0);
+        let error_t = self.fp_error_spring.value.clamp(0.0, 1.0);
+        let retry_t = self.fp_retry_spring.value.clamp(0.0, 1.0);
         let fp_alpha = if matches!(fp_state, FpState::Matched) {
-            // Keep checkmark visible briefly as unlock starts
-            (enter_t * (1.0 - (unlock_raw - 0.35).max(0.0) / 0.65)).clamp(0.0, 1.0)
+            (enter_t * (1.0 - (unlock_t - 0.30).max(0.0) / 0.70)).clamp(0.0, 1.0)
         } else {
             ui_alpha
         };
+        let ptr = self.pointer_pos;
 
         for st in &mut self.surfaces {
             let w = st.width;
@@ -762,35 +854,57 @@ impl LockApp {
             let cx = w as f32 * 0.5;
             let cy = h as f32 * 0.5;
 
-            // Giant optical clock & date
+            // Luxury tracked uppercase date eyebrow + giant refractive Liquid Glass clock
             self.font.draw_text_centered(
                 &mut st.overlay_buf,
                 w,
                 h,
                 &date_str,
                 cx,
-                cy - 150.0 + clock_dy,
-                19.0,
+                cy - 180.0 + clock_dy,
+                14.0,
                 sub,
                 shadow,
-                FontWeight::Medium,
+                FontWeight::SemiBold,
             );
-            self.font.draw_text_centered(
+            let clock_right = if ui_alpha > 0.15 {
+                self.font.draw_lens_text(
+                    &mut st.overlay_buf,
+                    [w, h],
+                    [cx, cy - 92.0 + clock_dy],
+                    &time_str,
+                    136.0,
+                )
+            } else {
+                self.font.draw_text_centered(
+                    &mut st.overlay_buf,
+                    w,
+                    h,
+                    &time_str,
+                    cx,
+                    cy - 92.0 + clock_dy,
+                    108.0,
+                    ink,
+                    shadow,
+                    FontWeight::SemiBold,
+                )
+            };
+            self.font.draw_text_centered_y(
                 &mut st.overlay_buf,
                 w,
                 h,
-                &time_str,
-                cx,
-                cy - 88.0 + clock_dy,
-                84.0,
-                ink,
+                period_str,
+                clock_right + 14.0,
+                cy - 54.0 + clock_dy,
+                17.0,
+                fade_col(sub, 0.9),
                 shadow,
                 FontWeight::SemiBold,
             );
 
-            // Password capsule text (centered inside 332×50 glass pill)
-            let pill_w = 332.0f32;
-            let pill_h = 50.0f32;
+            // Password capsule text (centered inside 348×54 liquid glass pill)
+            let pill_w = 348.0f32;
+            let pill_h = 54.0f32;
             let pill_x = cx - pill_w * 0.5 + shake_x;
             let pill_y = cy + 28.0 + pill_dy;
             let pill_cy = pill_y + pill_h * 0.5;
@@ -804,7 +918,7 @@ impl LockApp {
                     pill_cy,
                     pill_w * 0.5,
                     pill_h * 0.5,
-                    25.0,
+                    27.0,
                     1.6,
                     fade_col([255, 76, 68, 220], ui_alpha),
                 );
@@ -863,25 +977,28 @@ impl LockApp {
                 }
             }
 
-            let fp_cy = pill_y + pill_h + 62.0;
+            let fp_cy = pill_y + pill_h + 68.0;
+            let fp_shake = shake_x * 0.72;
             draw_fingerprint_badge(
                 &mut st.overlay_buf,
                 w,
                 h,
-                cx,
+                cx + fp_shake,
                 fp_cy,
                 t_sec,
                 fp_state,
-                fp_event_age,
+                match_t,
+                error_t,
+                retry_t,
                 unlock_t,
                 fp_ink,
                 fp_alpha,
             );
 
             let status_y = if matches!(fp_state, FpState::Off) {
-                pill_y + pill_h + 24.0
+                pill_y + pill_h + 26.0
             } else {
-                fp_cy + 40.0
+                fp_cy + 48.0
             };
             if show_err && !err_msg.is_empty() {
                 self.font.draw_text_centered(
@@ -937,51 +1054,57 @@ impl LockApp {
                 );
             }
 
-            // Bottom user/host identity pill
+            // Bottom user/host identity badge with crisp lock glyph
             let id_y = h as f32 - 44.0;
+            UIFont::draw_lock_icon(
+                &mut st.overlay_buf,
+                w,
+                h,
+                cx - self.font.measure_text(&user_line, 12.5, FontWeight::Medium) * 0.5 - 12.0,
+                id_y,
+                fade_col(sub, 0.9),
+            );
             self.font.draw_text_centered(
                 &mut st.overlay_buf,
                 w,
                 h,
                 &user_line,
-                cx,
+                cx + 4.0,
                 id_y,
                 12.5,
                 sub,
                 shadow,
                 FontWeight::Medium,
             );
-            // Submit arrow circle inside right end of password pill when typing
+            // Submit arrow porcelain circle inside right end of password pill when typing
             if !pw_dots.is_empty() && !verifying {
-                let ax = pill_x + pill_w - 24.0;
+                let ax = pill_x + pill_w - 27.0;
+                let pill_col = if accent == [0, 0, 0] {
+                    fade_col([255, 255, 255, 240], ui_alpha)
+                } else {
+                    fade_col([accent_ui[0], accent_ui[1], accent_ui[2], 240], ui_alpha)
+                };
                 UIFont::draw_rounded_rect_fill(
                     &mut st.overlay_buf,
                     w,
                     h,
                     ax,
                     pill_cy,
-                    15.0,
-                    15.0,
-                    15.0,
-                    [accent_ui[0], accent_ui[1], accent_ui[2], 235],
+                    16.5,
+                    16.5,
+                    16.5,
+                    pill_col,
                 );
-                let a_ink = crate::theme::contrast_ink(accent_ui);
-                self.font.draw_text_centered(
-                    &mut st.overlay_buf,
-                    w,
-                    h,
-                    ">",
-                    ax + 0.5,
-                    pill_cy,
-                    13.5,
-                    a_ink,
-                    [0, 0, 0, 0],
-                    FontWeight::SemiBold,
-                );
+                let a_ink = if accent == [0, 0, 0] {
+                    fade_col([0, 0, 0, 255], ui_alpha)
+                } else {
+                    fade_col(crate::theme::contrast_ink(accent_ui), ui_alpha)
+                };
+                draw_arrow_right(&mut st.overlay_buf, w, h, ax, pill_cy, a_ink);
             }
-            // Top-right battery status pill (zero subprocess)
+            // Top-right battery status pill (zero subprocess, synchronized alpha fade)
             if let Some(bat) = read_battery_badge() {
-                let bw = self.font.measure_text(&bat, 12.0, FontWeight::SemiBold) + 20.0;
+                let bw = self.font.measure_text(&bat, 12.0, FontWeight::SemiBold) + 22.0;
                 let bx = w as f32 - 28.0 - bw * 0.5;
                 UIFont::draw_rounded_rect_fill(
                     &mut st.overlay_buf,
@@ -990,13 +1113,16 @@ impl LockApp {
                     bx,
                     28.0,
                     bw * 0.5,
-                    12.5,
-                    12.5,
-                    if is_light {
-                        [0, 0, 0, 8]
-                    } else {
-                        [255, 255, 255, 8]
-                    },
+                    13.0,
+                    13.0,
+                    fade_col(
+                        if is_light {
+                            [0, 0, 0, 14]
+                        } else {
+                            [255, 255, 255, 16]
+                        },
+                        ui_alpha,
+                    ),
                 );
                 UIFont::draw_rounded_rect_stroke(
                     &mut st.overlay_buf,
@@ -1005,14 +1131,17 @@ impl LockApp {
                     bx,
                     28.0,
                     bw * 0.5,
-                    12.5,
-                    12.5,
+                    13.0,
+                    13.0,
                     1.0,
-                    if is_light {
-                        [0, 0, 0, 42]
-                    } else {
-                        [255, 255, 255, 62]
-                    },
+                    fade_col(
+                        if is_light {
+                            [0, 0, 0, 44]
+                        } else {
+                            [255, 255, 255, 66]
+                        },
+                        ui_alpha,
+                    ),
                 );
                 self.font.draw_text_centered(
                     &mut st.overlay_buf,
@@ -1038,26 +1167,73 @@ impl LockApp {
                     .shape(Shape::RoundedRectangle { radius: 0.0 })
                     .bounds(0.0, 0.0, 1.0, 1.0)
                     .blur(blur_radius)
-                    .style_mode(style_mode.max(1.0))
-                    .tint(0.0, 0.0, 1.0, is_l)
+                    .refraction(0.0)
+                    .specular(0.0)
+                    .fresnel(0.0)
+                    .rim_boost(0.0)
+                    .style_mode(2.0)
+                    // Keep backdrop 1-tap & free of the dark card contrast roll/wash.
+                    .tint(0.0, 0.0, 1.0, 1.0)
                     .element_type(27.0);
                 let _ = if ui_alpha > 0.04 {
                     let pw_pill = GlassSurface::new()
                         .material(Material::LiquidGlass)
                         .shape(Shape::Capsule)
                         .bounds(pill_x / sw, pill_y / sh, pill_w / sw, pill_h / sh)
-                        .curvature(20.0 * ui_alpha)
-                        .bevel(12.0 * ui_alpha)
-                        .refraction(16.0 * ui_alpha)
-                        .dispersion(0.10 * ui_alpha)
-                        .blur(blur_radius)
-                        .specular(1.30 * ui_alpha)
-                        .fresnel(0.68 * ui_alpha)
-                        .rim_boost(1.18 * ui_alpha)
+                        .curvature(24.0 * ui_alpha)
+                        .bevel(14.0 * ui_alpha)
+                        .refraction(20.0 * ui_alpha)
+                        .dispersion(0.14 * ui_alpha)
+                        .blur(blur_radius * 0.5)
+                        .specular(1.45 * ui_alpha)
+                        .fresnel(0.78 * ui_alpha)
+                        .rim_boost(1.22 * ui_alpha)
                         .style_mode(style_mode)
+                        .pointer_pos(ptr[0], ptr[1])
                         .tint(0.0, 0.0, 1.0, is_l)
                         .element_type(27.0);
-                    renderer.render(&[backdrop, pw_pill])
+                    let clock_lens = GlassSurface::new()
+                        .material(Material::LiquidGlass)
+                        .shape(Shape::RoundedRectangle { radius: 0.0 })
+                        .bounds(0.0, 0.0, 1.0, 1.0)
+                        .curvature(26.0)
+                        .bevel(18.0)
+                        .refraction(38.0)
+                        .dispersion(0.24)
+                        .blur(2.0)
+                        .specular(1.65)
+                        .fresnel(0.90)
+                        .style_mode(2.0)
+                        .pointer_pos(ptr[0], ptr[1])
+                        .tint(hour_12 as f32, now.minute() as f32, now.second() as f32, 0.0)
+                        .element_type(40.25);
+                    if !matches!(fp_state, FpState::Off) {
+                        let puck = 64.0f32;
+                        let fp_puck = GlassSurface::new()
+                            .material(Material::LiquidGlass)
+                            .shape(Shape::Capsule)
+                            .bounds(
+                                (cx + fp_shake - puck * 0.5) / sw,
+                                (fp_cy - puck * 0.5) / sh,
+                                puck / sw,
+                                puck / sh,
+                            )
+                            .curvature(26.0 * fp_alpha)
+                            .bevel(14.0 * fp_alpha)
+                            .refraction(22.0 * fp_alpha)
+                            .dispersion(0.14 * fp_alpha)
+                            .blur(blur_radius * 0.35)
+                            .specular(1.50 * fp_alpha)
+                            .fresnel(0.82 * fp_alpha)
+                            .rim_boost(1.25 * fp_alpha)
+                            .style_mode(style_mode)
+                            .pointer_pos(ptr[0], ptr[1])
+                            .tint(0.0, 0.0, 1.0, is_l)
+                            .element_type(27.0);
+                        renderer.render(&[backdrop, pw_pill, fp_puck, clock_lens])
+                    } else {
+                        renderer.render(&[backdrop, pw_pill, clock_lens])
+                    }
                 } else {
                     renderer.render(&[backdrop])
                 };
@@ -1137,6 +1313,11 @@ impl SeatHandler for LockApp {
                 self.keyboard = Some(kb);
             }
         }
+        if cap == Capability::Pointer && self.pointer.is_none() {
+            if let Ok(ptr) = self.seat_state.get_pointer(qh, &seat) {
+                self.pointer = Some(ptr);
+            }
+        }
     }
     fn remove_capability(
         &mut self,
@@ -1150,8 +1331,57 @@ impl SeatHandler for LockApp {
                 kb.release();
             }
         }
+        if cap == Capability::Pointer {
+            if let Some(ptr) = self.pointer.take() {
+                ptr.release();
+            }
+        }
     }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl PointerHandler for LockApp {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_pointer::WlPointer,
+        events: &[PointerEvent],
+    ) {
+        for ev in events {
+            let Some(st) = self.surfaces.first() else {
+                continue;
+            };
+            let (sw, sh) = (st.width.max(1) as f32, st.height.max(1) as f32);
+            let (px, py) = (ev.position.0 as f32, ev.position.1 as f32);
+            match ev.kind {
+                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                    self.pointer_pos = [px / sw, py / sh];
+                    self.dirty = true;
+                }
+                PointerEventKind::Leave { .. } => {
+                    self.pointer_pos = [-10.0, -10.0];
+                    self.dirty = true;
+                }
+                PointerEventKind::Press { button: 272, .. } => {
+                    let cx = sw * 0.5;
+                    let cy = sh * 0.5;
+                    let pill_w = 348.0f32;
+                    let pill_h = 54.0f32;
+                    let ax = cx + pill_w * 0.5 - 27.0;
+                    let ay = cy + 28.0 + pill_h * 0.5;
+                    if !self.password.is_empty()
+                        && !self.verifying
+                        && self.unlock_started.is_none()
+                        && (px - ax).hypot(py - ay) <= 22.0
+                    {
+                        self.submit_password();
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 impl KeyboardHandler for LockApp {
@@ -1293,6 +1523,7 @@ delegate_compositor!(LockApp);
 delegate_output!(LockApp);
 delegate_seat!(LockApp);
 delegate_keyboard!(LockApp);
+delegate_pointer!(LockApp);
 delegate_session_lock!(LockApp);
 delegate_registry!(LockApp);
 
@@ -1338,6 +1569,10 @@ pub fn run_lock_screen() -> i32 {
 
     let fp_stop = Arc::new(AtomicBool::new(false));
     let fp_pid = Arc::new(AtomicU32::new(0));
+    let _fp_guard = FpStopGuard {
+        stop: fp_stop.clone(),
+        pid: fp_pid.clone(),
+    };
     let (fp_tx, fp_rx) = mpsc::channel();
     spawn_fingerprint_worker(username.clone(), fp_stop.clone(), fp_pid.clone(), fp_tx);
 
@@ -1355,6 +1590,8 @@ pub fn run_lock_screen() -> i32 {
         lock: None,
         surfaces: Vec::new(),
         keyboard: None,
+        pointer: None,
+        pointer_pos: [-10.0, -10.0],
         modifiers: Modifiers::default(),
         username,
         hostname,
@@ -1368,7 +1605,54 @@ pub fn run_lock_screen() -> i32 {
         unlocked: false,
         dirty: true,
         start_time: Instant::now(),
+        last_frame: Instant::now(),
         unlock_started: None,
+        enter_spring: {
+            let mut s = Spring::with_params(
+                0.0,
+                SpringParams {
+                    stiffness: 340.0,
+                    damping: 0.84,
+                    mass: 0.85,
+                    initial_velocity: 0.0,
+                    epsilon: 0.002,
+                },
+            );
+            s.set_target(1.0);
+            s
+        },
+        unlock_spring: Spring::with_params(
+            0.0,
+            SpringParams {
+                stiffness: 420.0,
+                damping: 0.90,
+                mass: 0.72,
+                initial_velocity: 0.0,
+                epsilon: 0.002,
+            },
+        ),
+        shake_spring: Spring::with_params(
+            0.0,
+            SpringParams {
+                stiffness: 720.0,
+                damping: 0.22,
+                mass: 0.60,
+                initial_velocity: 0.0,
+                epsilon: 0.08,
+            },
+        ),
+        fp_error_spring: Spring::with_params(0.0, SpringParams::smooth()),
+        fp_retry_spring: Spring::with_params(0.0, SpringParams::smooth()),
+        fp_match_spring: Spring::with_params(
+            0.0,
+            SpringParams {
+                stiffness: 360.0,
+                damping: 0.68,
+                mass: 0.78,
+                initial_velocity: 0.0,
+                epsilon: 0.002,
+            },
+        ),
         fp_state: FpState::Off,
         fp_event_at: Instant::now(),
         fp_rx: Some(fp_rx),
@@ -1404,6 +1688,10 @@ pub fn run_lock_screen() -> i32 {
     app.lock = Some(lock);
 
     while !app.finished && !app.unlocked {
+        let now_frame = Instant::now();
+        let dt = now_frame.duration_since(app.last_frame).as_secs_f32();
+        app.last_frame = now_frame;
+
         if let Some(rx) = &app.auth_rx {
             if let Ok(ok) = rx.try_recv() {
                 app.auth_rx = None;
@@ -1411,9 +1699,7 @@ pub fn run_lock_screen() -> i32 {
                 if ok {
                     app.begin_unlock(false);
                 } else {
-                    app.failed_at = Some(Instant::now());
-                    app.error_msg = "Incorrect password";
-                    app.dirty = true;
+                    app.trigger_error("Incorrect password", false);
                 }
             }
         }
@@ -1422,19 +1708,19 @@ pub fn run_lock_screen() -> i32 {
                 FpEvent::Ready => {
                     app.fp_state = FpState::Ready;
                     app.fp_event_at = Instant::now();
+                    app.fp_error_spring.set_target(0.0);
+                    app.fp_retry_spring.set_target(0.0);
                 }
                 FpEvent::Match => {
                     app.begin_unlock(true);
                 }
                 FpEvent::NoMatch => {
-                    app.fp_state = FpState::Failed;
-                    app.fp_event_at = Instant::now();
-                    app.failed_at = Some(Instant::now());
-                    app.error_msg = "Fingerprint not recognized";
+                    app.trigger_error("Fingerprint not recognized", true);
                 }
                 FpEvent::Retry(msg) => {
                     app.fp_state = FpState::Retry(msg);
                     app.fp_event_at = Instant::now();
+                    app.fp_retry_spring.set_target(1.0);
                 }
                 FpEvent::Unavailable => {
                     app.fp_state = FpState::Off;
@@ -1443,26 +1729,24 @@ pub fn run_lock_screen() -> i32 {
             }
             app.dirty = true;
         }
-        // Reset Failed badge back to Ready after brief flash
+        // Smoothly settle Failed/Retry badge back to Ready
         if matches!(app.fp_state, FpState::Failed | FpState::Retry(_))
-            && app.fp_event_at.elapsed() > Duration::from_millis(1200)
+            && app.fp_event_at.elapsed() > Duration::from_millis(900)
         {
             app.fp_state = FpState::Ready;
+            app.fp_error_spring.set_target(0.0);
+            app.fp_retry_spring.set_target(0.0);
             app.dirty = true;
         }
+        let springs_active = app.step_springs(dt);
         if let Some(u) = app.unlock_started {
-            if u.elapsed() >= Duration::from_millis(340) {
+            if app.unlock_spring.value >= 0.985 || u.elapsed() >= Duration::from_millis(320) {
                 app.unlocked = true;
                 break;
             }
         }
-        let entering = app.start_time.elapsed() < Duration::from_millis(360);
-        let unlocking = app.unlock_started.is_some();
-        let shaking = app
-            .failed_at
-            .is_some_and(|t| t.elapsed() < Duration::from_millis(480));
         let fp_active = !matches!(app.fp_state, FpState::Off);
-        if app.dirty || entering || unlocking || shaking || fp_active || !app.password.is_empty() {
+        if app.dirty || springs_active || fp_active || !app.password.is_empty() {
             app.draw_all();
         }
         if queue.flush().is_err() {
@@ -1488,12 +1772,12 @@ pub fn run_lock_screen() -> i32 {
         if queue.dispatch_pending(&mut app).is_err() {
             break;
         }
-        let sleep_ms = if entering || unlocking || shaking {
+        let sleep_ms = if springs_active {
             16
         } else if fp_active {
-            33
+            24
         } else {
-            40
+            45
         };
         std::thread::sleep(Duration::from_millis(sleep_ms));
     }
