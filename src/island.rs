@@ -358,6 +358,13 @@ type ArtPendingPayload = (String, Vec<u8>, Vec<u8>, Vec<u8>, bool);
 type ArtPendingSlot = std::sync::Arc<std::sync::Mutex<Option<ArtPendingPayload>>>;
 type LyricsPendingSlot = std::sync::Arc<std::sync::Mutex<Option<(String, Vec<(f32, String)>)>>>;
 
+struct MediaPollResult {
+    has_player: bool,
+    is_playing: bool,
+    meta_line: Option<String>,
+    pos_sec: Option<f32>,
+}
+
 #[derive(Debug, Clone)]
 pub struct MusicState {
     pub title: String,
@@ -774,6 +781,7 @@ pub struct IslandWidget {
 
     pub music: MusicState,
     pub last_music_poll: Instant,
+    media_poll_rx: Option<std::sync::mpsc::Receiver<MediaPollResult>>,
 
     pub active_notif: Option<NotificationData>,
     pub notif_history: Vec<NotificationData>,
@@ -1435,6 +1443,7 @@ impl IslandWidget {
                 disc_rotation: 0.0,
             },
             last_music_poll: Instant::now() - Duration::from_secs(10),
+            media_poll_rx: None,
 
             active_notif: None,
             notif_history: Vec::new(),
@@ -3005,214 +3014,278 @@ impl IslandWidget {
         } else {
             Duration::from_millis(5000)
         };
-        if self.last_music_poll.elapsed() < poll_interval {
+        // Apply any completed async media poll first (never blocks the UI thread).
+        if let Some(rx) = &self.media_poll_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.media_poll_rx = None;
+                self.apply_media_poll(res);
+            }
+        }
+        // Apply async art fetch even between polls.
+        if let Ok(mut guard) = self.music.art_pending.try_lock() {
+            if let Some((url, big, small, wide, is_wide)) = guard.take() {
+                if url == self.music.art_url {
+                    self.music.art_thumbnail = Some(big);
+                    self.music.art_thumb_small = Some(small);
+                    self.music.art_thumb_wide = Some(wide);
+                    self.music.is_video = is_wide;
+                    self.needs_redraw = true;
+                }
+            }
+        }
+        if let Ok(mut guard) = self.music.lyrics_pending.try_lock() {
+            if let Some((k, lines)) = guard.take() {
+                if k == self.music.lyrics_key {
+                    self.music.lyrics_lines = lines;
+                    self.overlay_dirty = true;
+                }
+            }
+        }
+
+        if self.media_poll_rx.is_some() || self.last_music_poll.elapsed() < poll_interval {
             return;
         }
         self.last_music_poll = Instant::now();
 
-        // Query playerctl if available
-        if let Ok(out) = Command::new("playerctl").args(["status"]).output() {
-            if out.status.success() {
-                let status_str = String::from_utf8_lossy(&out.stdout).trim().to_lowercase();
-                let was_playing = self.music.is_playing;
-                self.music.is_playing = status_str.contains("playing");
-                if self.mode == IslandMode::CompactPill && self.hud.is_none() {
-                    let desired_w = if self.music.is_playing {
-                        236.0
-                    } else {
-                        COMPACT_PILL_W
-                    };
-                    if (self.target_w - desired_w).abs() > 0.5 {
-                        self.target_w = desired_w;
-                        self.animating = true;
-                        self.needs_input_region_update = true;
-                        self.needs_redraw = true;
-                    }
-                }
-                if self.music.is_playing && !was_playing && self.mode == IslandMode::Hidden {
-                    self.set_mode(IslandMode::CompactPill);
-                }
-
-                let need_meta = self.music.is_playing
-                    || was_playing
-                    || self.music.title.is_empty()
-                    || self.music.title == "No Media Playing"
-                    || self.mode == IslandMode::MusicExpanded;
-                if need_meta {
-                    if let Ok(meta_out) = Command::new("playerctl")
-                    .args([
-                        "metadata",
-                        "--format",
-                        "{{title}}||{{artist}}||{{mpris:length}}||{{mpris:artUrl}}||{{album}}||{{xesam:url}}||{{playerName}}",
-                    ])
-                    .output()
-                {
-                    if meta_out.status.success() {
-                        let text = String::from_utf8_lossy(&meta_out.stdout);
-                        let parts: Vec<&str> = text.trim().split("||").collect();
-                        if !parts.is_empty() && !parts[0].is_empty() {
-                            self.music.title = parts[0].to_string();
-                        }
-                        if parts.len() > 1 && !parts[1].is_empty() {
-                            self.music.artist = parts[1].to_string();
-                        }
-                        if let Ok(mut guard) = self.music.lyrics_pending.try_lock() {
-                            if let Some((k, lines)) = guard.take() {
-                                if k == self.music.lyrics_key {
-                                    self.music.lyrics_lines = lines;
-                                    self.overlay_dirty = true;
-                                }
-                            }
-                        }
-                        let new_lk = format!("{}|{}", self.music.artist, self.music.title);
-                        if new_lk != self.music.lyrics_key
-                            && !self.music.title.is_empty()
-                            && self.music.artist != "System Idle"
+        let prev_playing = self.music.is_playing;
+        let prev_title = self.music.title.clone();
+        let mode_is_music = self.mode == IslandMode::MusicExpanded;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.media_poll_rx = Some(rx);
+        std::thread::spawn(move || {
+            let mut res = MediaPollResult {
+                has_player: false,
+                is_playing: false,
+                meta_line: None,
+                pos_sec: None,
+            };
+            if let Ok(out) = Command::new("playerctl").args(["status"]).output() {
+                if out.status.success() {
+                    res.has_player = true;
+                    let status_str = String::from_utf8_lossy(&out.stdout).trim().to_lowercase();
+                    res.is_playing = status_str.contains("playing");
+                    let need_meta = res.is_playing
+                        || prev_playing
+                        || prev_title.is_empty()
+                        || prev_title == "No Media Playing"
+                        || mode_is_music;
+                    if need_meta {
+                        if let Ok(meta_out) = Command::new("playerctl")
+                            .args([
+                                "metadata",
+                                "--format",
+                                "{{title}}||{{artist}}||{{mpris:length}}||{{mpris:artUrl}}||{{album}}||{{xesam:url}}||{{playerName}}",
+                            ])
+                            .output()
                         {
-                            self.music.lyrics_key = new_lk.clone();
-                            self.music.lyrics_lines.clear();
-                            spawn_lyrics_fetch(
-                                self.music.artist.clone(),
-                                self.music.title.clone(),
-                                new_lk,
-                                self.music.lyrics_pending.clone(),
-                            );
-                        }
-                        if parts.len() > 2 {
-                            if let Ok(len_us) = parts[2].parse::<f32>() {
-                                if len_us > 1000.0 {
-                                    self.music.duration_sec = len_us / 1_000_000.0;
-                                }
-                            }
-                        }
-                        if parts.len() > 4 && !parts[4].is_empty() {
-                            self.music.album = parts[4].trim().to_string();
-                        }
-                        let media_url = parts.get(5).map(|s| s.trim()).unwrap_or("");
-                        let player_name = parts.get(6).map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
-                        let lower_m = media_url.to_ascii_lowercase();
-                        let url_is_video = [".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"]
-                            .iter()
-                            .any(|ext| lower_m.ends_with(ext))
-                            || matches!(player_name.as_str(), "mpv" | "vlc" | "celluloid" | "totem" | "haruna");
-                        let art_url = parts.get(3).map(|s| s.trim().to_string()).unwrap_or_default();
-                        let art_key = if !art_url.is_empty() {
-                            art_url.clone()
-                        } else {
-                            media_url.to_string()
-                        };
-                        if art_key != self.music.art_url || media_url != self.music.media_url {
-                            self.music.art_url = art_key.clone();
-                            self.music.media_url = media_url.to_string();
-                            self.music.art_thumbnail = None;
-                            self.music.art_thumb_small = None;
-                            self.music.art_thumb_wide = None;
-                            self.music.is_video = url_is_video;
-
-                            if art_url.starts_with("file://") {
-                                let raw_path = art_url.trim_start_matches("file://");
-                                let clean_path = raw_path.replace("%20", " ");
-                                if let Ok(bytes) = std::fs::read(&clean_path) {
-                                    if let Ok(img) = image::load_from_memory(&bytes) {
-                                        let is_wide = url_is_video || (img.width() as f32 > img.height() as f32 * 1.15);
-                                        let thumb = img.resize_exact(46, 46, image::imageops::FilterType::Triangle).to_rgba8();
-                                        let small = img.resize_exact(22, 22, image::imageops::FilterType::Triangle).to_rgba8();
-                                        let wide = img.resize_exact(72, 42, image::imageops::FilterType::Triangle).to_rgba8();
-                                        self.music.is_video = is_wide;
-                                        self.music.art_thumbnail = Some(thumb.into_raw());
-                                        self.music.art_thumb_small = Some(small.into_raw());
-                                        self.music.art_thumb_wide = Some(wide.into_raw());
-                                        self.needs_redraw = true;
-                                    }
-                                }
-                            } else if art_url.starts_with("http://") || art_url.starts_with("https://") {
-                                let slot = self.music.art_pending.clone();
-                                let url_clone = art_key.clone();
-                                std::thread::spawn(move || {
-                                    if let Ok(out) = Command::new("curl")
-                                        .args(["-sL", "--max-time", "4", &url_clone])
-                                        .output()
-                                    {
-                                        if out.status.success() && !out.stdout.is_empty() {
-                                            if let Ok(img) = image::load_from_memory(&out.stdout) {
-                                                let is_wide = url_is_video || (img.width() as f32 > img.height() as f32 * 1.15);
-                                                let thumb = img.resize_exact(46, 46, image::imageops::FilterType::Triangle).to_rgba8().into_raw();
-                                                let small = img.resize_exact(22, 22, image::imageops::FilterType::Triangle).to_rgba8().into_raw();
-                                                let wide = img.resize_exact(72, 42, image::imageops::FilterType::Triangle).to_rgba8().into_raw();
-                                                if let Ok(mut guard) = slot.lock() {
-                                                    *guard = Some((url_clone, thumb, small, wide, is_wide));
-                                                }
-                                            }
-                                        }
-                                    }
-                                });
-                            } else if url_is_video && media_url.starts_with("file://") {
-                                let slot = self.music.art_pending.clone();
-                                let key_clone = art_key.clone();
-                                let vid_path = media_url.trim_start_matches("file://").replace("%20", " ");
-                                let seek_sec = self.music.elapsed_sec.max(3.0) as u32;
-                                std::thread::spawn(move || {
-                                    if let Ok(out) = Command::new("ffmpeg")
-                                        .args(["-ss", &seek_sec.to_string(), "-i", &vid_path, "-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"])
-                                        .output()
-                                    {
-                                        if out.status.success() && !out.stdout.is_empty() {
-                                            if let Ok(img) = image::load_from_memory(&out.stdout) {
-                                                let thumb = img.resize_exact(46, 46, image::imageops::FilterType::Triangle).to_rgba8().into_raw();
-                                                let small = img.resize_exact(22, 22, image::imageops::FilterType::Triangle).to_rgba8().into_raw();
-                                                let wide = img.resize_exact(72, 42, image::imageops::FilterType::Triangle).to_rgba8().into_raw();
-                                                if let Ok(mut guard) = slot.lock() {
-                                                    *guard = Some((key_clone, thumb, small, wide, true));
-                                                }
-                                            }
-                                        }
-                                    }
-                                });
-                            }
-                        }
-                        if let Ok(mut guard) = self.music.art_pending.lock() {
-                            if let Some((url, big, small, wide, is_wide)) = guard.take() {
-                                if url == self.music.art_url {
-                                    self.music.art_thumbnail = Some(big);
-                                    self.music.art_thumb_small = Some(small);
-                                    self.music.art_thumb_wide = Some(wide);
-                                    self.music.is_video = is_wide;
-                                    self.needs_redraw = true;
-                                }
+                            if meta_out.status.success() {
+                                res.meta_line = Some(String::from_utf8_lossy(&meta_out.stdout).into_owned());
                             }
                         }
                     }
-                }
-                }
-
-                if self.music.is_playing {
-                    if let Ok(pos_out) = Command::new("playerctl").args(["position"]).output() {
-                        if pos_out.status.success() {
-                            if let Ok(pos_sec) = String::from_utf8_lossy(&pos_out.stdout)
-                                .trim()
-                                .parse::<f32>()
-                            {
-                                self.music.elapsed_sec = pos_sec;
-                                if self.music.duration_sec > 0.0 {
-                                    self.music.progress =
-                                        (pos_sec / self.music.duration_sec).clamp(0.0, 1.0);
-                                }
+                    if res.is_playing {
+                        if let Ok(pos_out) = Command::new("playerctl").args(["position"]).output() {
+                            if pos_out.status.success() {
+                                res.pos_sec = String::from_utf8_lossy(&pos_out.stdout).trim().parse::<f32>().ok();
                             }
                         }
                     }
-                }
-            } else {
-                self.music.is_playing = false;
-                if self.music.title.is_empty() || self.music.title == "Starboy" {
-                    self.music.title = "No Media Playing".to_string();
-                    self.music.artist = "System Idle".to_string();
                 }
             }
-        } else {
+            let _ = tx.send(res);
+        });
+    }
+
+    fn apply_media_poll(&mut self, res: MediaPollResult) {
+        if !res.has_player {
             self.music.is_playing = false;
             if self.music.title.is_empty() || self.music.title == "Starboy" {
                 self.music.title = "No Media Playing".to_string();
                 self.music.artist = "System Idle".to_string();
+            }
+            return;
+        }
+        let was_playing = self.music.is_playing;
+        self.music.is_playing = res.is_playing;
+        if self.mode == IslandMode::CompactPill && self.hud.is_none() {
+            let desired_w = if self.music.is_playing {
+                236.0
+            } else {
+                COMPACT_PILL_W
+            };
+            if (self.target_w - desired_w).abs() > 0.5 {
+                self.target_w = desired_w;
+                self.animating = true;
+                self.needs_input_region_update = true;
+                self.needs_redraw = true;
+            }
+        }
+        if self.music.is_playing && !was_playing && self.mode == IslandMode::Hidden {
+            self.set_mode(IslandMode::CompactPill);
+        }
+        if let Some(text) = res.meta_line {
+            let parts: Vec<&str> = text.trim().split("||").collect();
+            if !parts.is_empty() && !parts[0].is_empty() {
+                self.music.title = parts[0].to_string();
+            }
+            if parts.len() > 1 && !parts[1].is_empty() {
+                self.music.artist = parts[1].to_string();
+            }
+            let new_lk = format!("{}|{}", self.music.artist, self.music.title);
+            if new_lk != self.music.lyrics_key
+                && !self.music.title.is_empty()
+                && self.music.artist != "System Idle"
+            {
+                self.music.lyrics_key = new_lk.clone();
+                self.music.lyrics_lines.clear();
+                spawn_lyrics_fetch(
+                    self.music.artist.clone(),
+                    self.music.title.clone(),
+                    new_lk,
+                    self.music.lyrics_pending.clone(),
+                );
+            }
+            if parts.len() > 2 {
+                if let Ok(len_us) = parts[2].parse::<f32>() {
+                    if len_us > 1000.0 {
+                        self.music.duration_sec = len_us / 1_000_000.0;
+                    }
+                }
+            }
+            if parts.len() > 4 && !parts[4].is_empty() {
+                self.music.album = parts[4].trim().to_string();
+            }
+            let media_url = parts.get(5).map(|s| s.trim()).unwrap_or("");
+            let player_name = parts
+                .get(6)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .unwrap_or_default();
+            let lower_m = media_url.to_ascii_lowercase();
+            let url_is_video = [".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"]
+                .iter()
+                .any(|ext| lower_m.ends_with(ext))
+                || matches!(
+                    player_name.as_str(),
+                    "mpv" | "vlc" | "celluloid" | "totem" | "haruna"
+                );
+            let art_url = parts.get(3).map(|s| s.trim().to_string()).unwrap_or_default();
+            let art_key = if !art_url.is_empty() {
+                art_url.clone()
+            } else {
+                media_url.to_string()
+            };
+            if art_key != self.music.art_url || media_url != self.music.media_url {
+                self.music.art_url = art_key.clone();
+                self.music.media_url = media_url.to_string();
+                self.music.art_thumbnail = None;
+                self.music.art_thumb_small = None;
+                self.music.art_thumb_wide = None;
+                self.music.is_video = url_is_video;
+
+                if art_url.starts_with("file://") {
+                    let raw_path = art_url.trim_start_matches("file://");
+                    let clean_path = raw_path.replace("%20", " ");
+                    if let Ok(bytes) = std::fs::read(&clean_path) {
+                        if let Ok(img) = image::load_from_memory(&bytes) {
+                            let is_wide =
+                                url_is_video || (img.width() as f32 > img.height() as f32 * 1.15);
+                            let thumb = img
+                                .resize_exact(46, 46, image::imageops::FilterType::Triangle)
+                                .to_rgba8();
+                            let small = img
+                                .resize_exact(22, 22, image::imageops::FilterType::Triangle)
+                                .to_rgba8();
+                            let wide = img
+                                .resize_exact(72, 42, image::imageops::FilterType::Triangle)
+                                .to_rgba8();
+                            self.music.is_video = is_wide;
+                            self.music.art_thumbnail = Some(thumb.into_raw());
+                            self.music.art_thumb_small = Some(small.into_raw());
+                            self.music.art_thumb_wide = Some(wide.into_raw());
+                            self.needs_redraw = true;
+                        }
+                    }
+                } else if art_url.starts_with("http://") || art_url.starts_with("https://") {
+                    let slot = self.music.art_pending.clone();
+                    let url_clone = art_key.clone();
+                    std::thread::spawn(move || {
+                        if let Ok(out) = Command::new("curl")
+                            .args(["-sL", "--max-time", "4", &url_clone])
+                            .output()
+                        {
+                            if out.status.success() && !out.stdout.is_empty() {
+                                if let Ok(img) = image::load_from_memory(&out.stdout) {
+                                    let is_wide = url_is_video
+                                        || (img.width() as f32 > img.height() as f32 * 1.15);
+                                    let thumb = img
+                                        .resize_exact(46, 46, image::imageops::FilterType::Triangle)
+                                        .to_rgba8()
+                                        .into_raw();
+                                    let small = img
+                                        .resize_exact(22, 22, image::imageops::FilterType::Triangle)
+                                        .to_rgba8()
+                                        .into_raw();
+                                    let wide = img
+                                        .resize_exact(72, 42, image::imageops::FilterType::Triangle)
+                                        .to_rgba8()
+                                        .into_raw();
+                                    if let Ok(mut guard) = slot.lock() {
+                                        *guard = Some((url_clone, thumb, small, wide, is_wide));
+                                    }
+                                }
+                            }
+                        }
+                    });
+                } else if url_is_video && media_url.starts_with("file://") {
+                    let slot = self.music.art_pending.clone();
+                    let key_clone = art_key.clone();
+                    let vid_path = media_url.trim_start_matches("file://").replace("%20", " ");
+                    let seek_sec = self.music.elapsed_sec.max(3.0) as u32;
+                    std::thread::spawn(move || {
+                        if let Ok(out) = Command::new("ffmpeg")
+                            .args([
+                                "-ss",
+                                &seek_sec.to_string(),
+                                "-i",
+                                &vid_path,
+                                "-vframes",
+                                "1",
+                                "-f",
+                                "image2pipe",
+                                "-vcodec",
+                                "png",
+                                "-",
+                            ])
+                            .output()
+                        {
+                            if out.status.success() && !out.stdout.is_empty() {
+                                if let Ok(img) = image::load_from_memory(&out.stdout) {
+                                    let thumb = img
+                                        .resize_exact(46, 46, image::imageops::FilterType::Triangle)
+                                        .to_rgba8()
+                                        .into_raw();
+                                    let small = img
+                                        .resize_exact(22, 22, image::imageops::FilterType::Triangle)
+                                        .to_rgba8()
+                                        .into_raw();
+                                    let wide = img
+                                        .resize_exact(72, 42, image::imageops::FilterType::Triangle)
+                                        .to_rgba8()
+                                        .into_raw();
+                                    if let Ok(mut guard) = slot.lock() {
+                                        *guard = Some((key_clone, thumb, small, wide, true));
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        if let Some(pos_sec) = res.pos_sec {
+            self.music.elapsed_sec = pos_sec;
+            if self.music.duration_sec > 0.0 {
+                self.music.progress = (pos_sec / self.music.duration_sec).clamp(0.0, 1.0);
             }
         }
     }

@@ -3492,7 +3492,7 @@ fn main() {
         {
             50
         } else {
-            4
+            14
         };
         let frame_interval = Duration::from_millis(frame_ms);
         let draw_start = Instant::now();
