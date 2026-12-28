@@ -591,20 +591,17 @@ impl RightControlState {
     ) {
         let x0 = 18.0 + offset_x;
         let full_w = 324.0f32;
-        let col_ink = if is_light {
-            [0, 0, 0, 255]
-        } else {
-            [255, 255, 255, 255]
-        };
-        let col_sub = if is_light {
-            [0, 0, 0, 240]
-        } else {
-            [255, 255, 255, 238]
-        };
+        let col_ink = crate::theme::sloped_ink(is_light, accent == [0, 0, 0], accent);
+        let col_sub = [
+            col_ink[0],
+            col_ink[1],
+            col_ink[2],
+            if is_light { 240 } else { 238 },
+        ];
         let col_shadow = if is_light {
             [0, 0, 0, 0]
         } else {
-            [0, 0, 0, 108]
+            crate::theme::sloped_shadow(accent == [0, 0, 0], accent, 108)
         };
         // Zero flat-grey opacity fill on nested glass wells (linear alpha 16 -> 30% grey bug).
         let tile_bg = if use_glass_tiles {
@@ -2085,11 +2082,14 @@ impl ControlCenterWidget {
 
             if t < 0.35 {
                 let comp_a = ((0.35 - t) / 0.35).clamp(0.0, 1.0);
-                let ink = if is_light {
-                    [0, 0, 0, (255.0 * comp_a) as u8]
-                } else {
-                    [255, 255, 255, (255.0 * comp_a) as u8]
-                };
+                let base_ink =
+                    crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
+                let ink = [
+                    base_ink[0],
+                    base_ink[1],
+                    base_ink[2],
+                    (255.0 * comp_a) as u8,
+                ];
                 let dim_ink = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.40) as u8];
                 let pill_cx = card_right - CC_COMPACT_W * 0.5;
                 let pill_cy = card_top + CC_COMPACT_H * 0.5;

@@ -564,20 +564,13 @@ impl PowerMenuWidget {
 
             let is_light = self.effective_is_light();
             let a_u8 = |v: f32| (v * t).round().clamp(0.0, 255.0) as u8;
-            let ink = if is_light {
-                [0, 0, 0, a_u8(255.0)]
-            } else {
-                [255, 255, 255, a_u8(255.0)]
-            };
-            let sub = if is_light {
-                [0, 0, 0, a_u8(215.0)]
-            } else {
-                [255, 255, 255, a_u8(215.0)]
-            };
+            let base_ink = crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
+            let ink = [base_ink[0], base_ink[1], base_ink[2], a_u8(255.0)];
+            let sub = [base_ink[0], base_ink[1], base_ink[2], a_u8(215.0)];
             let shadow = if is_light {
                 [0, 0, 0, 0]
             } else {
-                [0, 0, 0, a_u8(135.0)]
+                crate::theme::sloped_shadow(self.pure_bw, self.accent_color, a_u8(135.0))
             };
 
             let card_left = ((self.width as f32) - CARD_W) * 0.5;

@@ -660,11 +660,8 @@ impl LauncherWidget {
     fn lens_palette(&self, lens_light: bool, alpha: f32) -> LensColors {
         let a = (255.0 * alpha) as u8;
         let ac = self.accent_color;
-        let ink = if lens_light {
-            [0, 0, 0, a]
-        } else {
-            [255, 255, 255, a]
-        };
+        let base_ink = crate::theme::sloped_ink(lens_light, self.pure_bw, ac);
+        let ink = [base_ink[0], base_ink[1], base_ink[2], a];
         let dim = [ink[0], ink[1], ink[2], (ink[3] as f32 * 0.90).round() as u8];
         // Guarantee high-contrast accent ink for "Open" and selection indicator
         // regardless of dark/bright extracted wallpaper hues.
