@@ -229,6 +229,7 @@ pub struct DockWidget {
         crate::glass_icons::IconMip,
     >,
     pub last_client_poll: Instant,
+    client_poll_rx: Option<std::sync::mpsc::Receiver<(Vec<String>, Option<String>)>>,
     gesture: crate::dock_input::Gesture,
 
     pub is_window_overlapping: bool,
@@ -362,6 +363,7 @@ impl DockWidget {
             icon_cache: std::collections::HashMap::new(),
             glass_icon_cache: std::collections::HashMap::new(),
             last_client_poll: Instant::now(),
+            client_poll_rx: None,
             gesture: crate::dock_input::Gesture::default(),
 
             is_window_overlapping: false,
@@ -887,30 +889,49 @@ impl DockWidget {
     }
 
     pub fn poll_hyprland_clients(&mut self) {
+        if let Some(rx) = &self.client_poll_rx {
+            if let Ok((active_classes, focused_class)) = rx.try_recv() {
+                self.client_poll_rx = None;
+                if !active_classes.is_empty() || focused_class.is_some() {
+                    let mut changed = false;
+                    for item in &mut self.items {
+                        let pat = item.class.to_lowercase();
+                        let next_running =
+                            !pat.is_empty() && active_classes.iter().any(|c| c.contains(&pat));
+                        let next_focused = !pat.is_empty()
+                            && focused_class
+                                .as_ref()
+                                .map(|f| f.contains(&pat))
+                                .unwrap_or(false);
+                        if item.is_running != next_running || item.is_focused != next_focused {
+                            item.is_running = next_running;
+                            item.is_focused = next_focused;
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        self.overlay_dirty = true;
+                        self.needs_redraw = true;
+                    }
+                }
+            }
+        }
+
         let interval = if self.is_hovered {
             Duration::from_millis(4000)
         } else {
             Duration::from_secs(30)
         };
-        if self.last_client_poll.elapsed() < interval {
+        if self.client_poll_rx.is_some() || self.last_client_poll.elapsed() < interval {
             return;
         }
         self.last_client_poll = Instant::now();
 
-        // Query active windows from running Wayland compositor (Hyprland / Sway / Niri)
-        let (active_classes, focused_class) = crate::compositor::running_app_classes();
-        if !active_classes.is_empty() || focused_class.is_some() {
-            for item in &mut self.items {
-                let pat = item.class.to_lowercase();
-                item.is_running =
-                    !pat.is_empty() && active_classes.iter().any(|c| c.contains(&pat));
-                item.is_focused = !pat.is_empty()
-                    && focused_class
-                        .as_ref()
-                        .map(|f| f.contains(&pat))
-                        .unwrap_or(false);
-            }
-        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.client_poll_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::compositor::running_app_classes());
+        });
     }
 
     pub fn on_pointer_event(&mut self, event: &PointerEvent) -> bool {
@@ -1468,12 +1489,14 @@ impl DockWidget {
             && !self.is_hovered
             && self.size_spring.is_at_rest()
         {
-            if let Some(renderer) = &mut self.renderer {
-                self.overlay_buffer.fill(0);
-                renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
-                self.overlay_dirty = true;
-                self.last_overlay_key = 0;
-                let _ = renderer.render(&[]);
+            if self.last_overlay_key != u64::MAX {
+                if let Some(renderer) = &mut self.renderer {
+                    self.overlay_buffer.fill(0);
+                    renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                    self.overlay_dirty = true;
+                    self.last_overlay_key = u64::MAX;
+                    let _ = renderer.render(&[]);
+                }
             }
             return false;
         }
