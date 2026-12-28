@@ -6068,9 +6068,8 @@ impl IslandWidget {
         }
 
         let overlay_key = self.overlay_state_key();
-        let force_overlay = self.overlay_dirty
-            || self.power_held.is_some()
-            || overlay_key != self.last_overlay_key;
+        let force_overlay =
+            self.overlay_dirty || self.power_held.is_some() || overlay_key != self.last_overlay_key;
         if force_overlay {
             self.render_ui_overlay();
         }
