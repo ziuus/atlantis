@@ -34,11 +34,6 @@ pub const LAUNCHER_W: u32 = 860;
 pub const LAUNCHER_H: u32 = 468;
 
 // Crystal-clear non-overlapping Liquid Glass surfaces: search capsule, list deck, and optional side inspector.
-const SEARCH_Y: f32 = 14.0;
-const SEARCH_H: f32 = 60.0;
-
-const PANEL_Y: f32 = 86.0;
-const PANEL_H: f32 = 372.0;
 const PANEL_RADIUS: f32 = 28.0;
 /// Concentric with the panel: outer radius minus the 10px inset.
 const ROW_RADIUS: f32 = PANEL_RADIUS - 10.0;
@@ -60,23 +55,6 @@ struct SearchPills {
     desc_cx: f32,
     desc_hw: f32,
     desc_lbl: &'static str,
-}
-
-struct LauncherLayout {
-    search_x: f32,
-    search_y: f32,
-    search_w: f32,
-    search_h: f32,
-    panel_x: f32,
-    panel_y: f32,
-    panel_w: f32,
-    panel_h: f32,
-    list_x: f32,
-    list_w: f32,
-    detail_x: f32,
-    detail_y: f32,
-    detail_w: f32,
-    detail_h: f32,
 }
 
 type LensColors = ([u8; 4], [u8; 4], [u8; 4], [u8; 4], [u8; 4]);
@@ -343,8 +321,9 @@ impl LauncherWidget {
     }
 
     pub fn set_screen_geometry(&mut self, screen_w: u32, screen_h: u32) {
-        self.pos_x = (screen_w as i32 - self.width as i32) / 2;
-        self.pos_y = ((screen_h as i32 - self.height as i32) / 3).max(80);
+        let fit = crate::launcher_layout::fit_surface(screen_w, screen_h);
+        self.pos_x = fit.x;
+        self.pos_y = fit.top;
         if let Some(ls) = &self.layer_surface {
             ls.set_margin(self.pos_y, 0, 0, 0);
             ls.commit();
@@ -393,42 +372,8 @@ impl LauncherWidget {
         }
     }
 
-    fn layout(&self) -> LauncherLayout {
-        if self.show_details {
-            LauncherLayout {
-                search_x: 10.0,
-                search_y: SEARCH_Y,
-                search_w: 840.0,
-                search_h: SEARCH_H,
-                panel_x: 10.0,
-                panel_y: PANEL_Y,
-                panel_w: 480.0,
-                panel_h: PANEL_H,
-                list_x: 24.0,
-                list_w: 452.0,
-                detail_x: 502.0,
-                detail_y: PANEL_Y,
-                detail_w: 348.0,
-                detail_h: PANEL_H,
-            }
-        } else {
-            LauncherLayout {
-                search_x: 130.0,
-                search_y: SEARCH_Y,
-                search_w: 600.0,
-                search_h: SEARCH_H,
-                panel_x: 130.0,
-                panel_y: PANEL_Y,
-                panel_w: 600.0,
-                panel_h: PANEL_H,
-                list_x: 144.0,
-                list_w: 572.0,
-                detail_x: 502.0,
-                detail_y: PANEL_Y,
-                detail_w: 348.0,
-                detail_h: PANEL_H,
-            }
-        }
+    fn layout(&self) -> crate::launcher_layout::LauncherLayout {
+        crate::launcher_layout::LauncherLayout::new(self.width, self.height, self.show_details)
     }
 
     pub fn toggle_details(&mut self) {
@@ -855,10 +800,11 @@ impl LauncherWidget {
         self.needs_input_region_update = false;
         let region = compositor.wl_compositor().create_region(qh, ());
         if self.is_open {
-            if self.show_details {
-                region.add(0, 0, self.width as i32, self.height as i32);
-            } else {
-                region.add(120, 0, 620, self.height as i32);
+            let l = self.layout();
+            for (rx, ry, rw, rh) in l.input_rects() {
+                if rw > 0.0 && rh > 0.0 {
+                    region.add(rx as i32, ry as i32, rw.ceil() as i32, rh.ceil() as i32);
+                }
             }
         }
         self.surface.set_input_region(Some(&region));
@@ -1925,7 +1871,7 @@ impl LauncherWidget {
         }
     }
 
-    fn search_pills(&self, l: &LauncherLayout) -> SearchPills {
+    fn search_pills(&self, l: &crate::launcher_layout::LauncherLayout) -> SearchPills {
         let q = self.query.text().trim().to_lowercase();
         let is_clip = q.starts_with(">clip") || q == "clip" || q.starts_with("clip ");
         let is_wall = q.starts_with(">wall") || q == "wall" || q.starts_with("wall ");
@@ -2158,18 +2104,9 @@ impl LauncherWidget {
     }
 
     fn hit_test_row(&self, lx: f32, ly: f32) -> Option<usize> {
-        let l = self.layout();
-        if lx < l.list_x || lx > l.list_x + l.list_w || ly < LIST_Y {
-            return None;
-        }
-        let rel = ((ly - LIST_Y) / ROW_H).floor() as usize;
-        if rel < MAX_VISIBLE_ROWS {
-            let idx = self.scroll_offset + rel;
-            if idx < self.filtered.len() {
-                return Some(idx);
-            }
-        }
-        None
+        let slot = self.layout().row_at(lx, ly)?;
+        let idx = self.scroll_offset + slot;
+        (idx < self.filtered.len()).then_some(idx)
     }
 
     pub fn on_pointer_event(&mut self, event: &PointerEvent) -> bool {
