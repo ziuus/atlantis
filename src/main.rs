@@ -27,7 +27,9 @@ mod appearance;
 mod center_clock;
 mod clock;
 mod compositor;
+mod config_store;
 mod dock;
+mod doctor;
 mod glass_icons;
 mod icons;
 mod ipc;
@@ -895,15 +897,18 @@ impl ShellApp {
     }
 
     fn persist_config_patch<F: FnOnce(&mut serde_json::Value)>(&self, f: F) {
-        let home = std::env::var("HOME").unwrap_or_default();
-        let conf_path = format!("{}/.config/atlantis/config.json", home);
-        let mut val = std::fs::read_to_string(&conf_path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-            .unwrap_or_else(|| serde_json::json!({}));
-        f(&mut val);
-        if let Ok(pretty) = serde_json::to_string_pretty(&val) {
-            let _ = std::fs::write(&conf_path, pretty);
+        if let Err(err) = config_store::update_current(|root| {
+            let mut val = serde_json::Value::Object(std::mem::take(root));
+            f(&mut val);
+            match val {
+                serde_json::Value::Object(map) => {
+                    *root = map;
+                    Ok(())
+                }
+                _ => Err("Settings must remain a JSON object.".into()),
+            }
+        }) {
+            log::warn!("atlantis config save skipped: {err}");
         }
     }
 
@@ -2223,6 +2228,13 @@ fn handle_cli_if_present() -> Option<i32> {
                     eprintln!("Update failed. Try: curl -sSL https://raw.githubusercontent.com/ziuus/atlantis/master/install.sh | bash");
                     Some(1)
                 }
+            }
+        }
+        "doctor" => {
+            if arg == "--probe-wayland" {
+                Some(doctor::run_probe_child())
+            } else {
+                Some(doctor::run())
             }
         }
         "lock" | "lock-screen" => {

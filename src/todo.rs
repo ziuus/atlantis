@@ -1397,8 +1397,13 @@ impl TodoWidget {
         let dir = format!("{}/.local/state", home);
         let _ = std::fs::create_dir_all(&dir);
         let path = format!("{}/todos.json", dir);
-        if let Ok(json) = serde_json::to_string_pretty(&self.todos) {
-            if std::fs::write(&path, json).is_ok() {
+        if let Ok(serde_json::Value::Object(map)) = serde_json::to_value(&self.todos) {
+            if let Err(err) = crate::config_store::update(std::path::Path::new(&path), |root| {
+                *root = map;
+                Ok(())
+            }) {
+                log::warn!("atlantis todos save skipped: {err}");
+            } else {
                 self.last_todo_mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
             }
         }
@@ -1420,8 +1425,12 @@ impl TodoWidget {
             if let Ok(mtime) = meta.modified() {
                 if Some(mtime) != self.last_todo_mtime {
                     self.last_todo_mtime = Some(mtime);
-                    if let Ok(content) = std::fs::read_to_string(&path) {
-                        if let Ok(st) = serde_json::from_str::<TodoState>(&content) {
+                    if let Ok(Some(map)) =
+                        crate::config_store::read_object_at(std::path::Path::new(&path))
+                    {
+                        if let Ok(st) =
+                            serde_json::from_value::<TodoState>(serde_json::Value::Object(map))
+                        {
                             self.todos = st;
                             self.target_h = self.get_card_height();
                             self.overlay_dirty = true;
