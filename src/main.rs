@@ -102,7 +102,8 @@ struct ShellApp {
     first_configure_count: u32,
     wallpaper_mgr: WallpaperManager,
     live_backdrop: live_backdrop::LiveBackdrop,
-    prev_menu_open: [bool; 6],
+    prev_menu_open: [bool; 8],
+    prev_island_mode: island::IslandMode,
 }
 
 impl CompositorHandler for ShellApp {
@@ -2558,7 +2559,8 @@ fn main() {
         first_configure_count: 0,
         wallpaper_mgr,
         live_backdrop: live_backdrop::LiveBackdrop::new(true),
-        prev_menu_open: [false; 6],
+        prev_menu_open: [false; 8],
+        prev_island_mode: island::IslandMode::CompactPill,
         launcher,
         ripple,
     };
@@ -3163,8 +3165,12 @@ fn main() {
             }
         }
 
-        // 1-shot cross-compositor live backdrop capture right when any menu opens
-        // (zero plugins, zero idle GPU cost, true Liquid Glass refraction over live windows).
+        // 1-shot cross-compositor live backdrop capture right when any floating panel/menu/island
+        // opens or changes mode (zero plugins, zero idle GPU cost, real live windows behind glass).
+        let island_expanded = !matches!(
+            app.island.mode,
+            island::IslandMode::Hidden | island::IslandMode::CompactPill
+        );
         let now_menu_open = [
             app.control_center.size_spring.target > 0.5,
             app.todo.size_spring.target > 0.5,
@@ -3172,6 +3178,8 @@ fn main() {
             app.launcher.is_open,
             app.settings.is_open,
             app.power_menu.is_open,
+            island_expanded,
+            app.osd.visible,
         ];
         if app.live_backdrop.is_enabled() {
             if now_menu_open[0] && !app.prev_menu_open[0] {
@@ -3182,6 +3190,7 @@ fn main() {
                     app.control_center.height,
                 ) {
                     app.control_center.update_wallpaper(rgba);
+                    app.control_center.needs_redraw = true;
                 }
             }
             if now_menu_open[1] && !app.prev_menu_open[1] {
@@ -3192,6 +3201,7 @@ fn main() {
                     app.todo.height,
                 ) {
                     app.todo.update_wallpaper(rgba);
+                    app.todo.needs_redraw = true;
                 }
             }
             if now_menu_open[2] && !app.prev_menu_open[2] {
@@ -3202,6 +3212,7 @@ fn main() {
                     app.clock.height,
                 ) {
                     app.clock.update_wallpaper(rgba);
+                    app.clock.needs_redraw = true;
                 }
             }
             if now_menu_open[3] && !app.prev_menu_open[3] {
@@ -3212,6 +3223,7 @@ fn main() {
                     app.launcher.height,
                 ) {
                     app.launcher.update_wallpaper(rgba);
+                    app.launcher.needs_redraw = true;
                 }
             }
             if now_menu_open[4] && !app.prev_menu_open[4] {
@@ -3222,6 +3234,7 @@ fn main() {
                     app.settings.height,
                 ) {
                     app.settings.update_wallpaper(rgba);
+                    app.settings.needs_redraw = true;
                 }
             }
             if now_menu_open[5] && !app.prev_menu_open[5] {
@@ -3232,10 +3245,35 @@ fn main() {
                     app.power_menu.height,
                 ) {
                     app.power_menu.update_wallpaper(rgba);
+                    app.power_menu.needs_redraw = true;
+                }
+            }
+            if island_expanded && (!app.prev_menu_open[6] || app.island.mode != app.prev_island_mode)
+            {
+                if let Some(rgba) = app.live_backdrop.capture_region(
+                    app.island.pos_x,
+                    app.island.pos_y,
+                    app.island.width,
+                    app.island.height,
+                ) {
+                    app.island.update_wallpaper(rgba);
+                    app.island.needs_redraw = true;
+                }
+            }
+            if now_menu_open[7] && !app.prev_menu_open[7] {
+                if let Some(rgba) = app.live_backdrop.capture_region(
+                    app.osd.pos_x,
+                    app.osd.pos_y,
+                    app.osd.width,
+                    app.osd.height,
+                ) {
+                    app.osd.update_wallpaper(rgba);
+                    app.osd.needs_redraw = true;
                 }
             }
         }
         app.prev_menu_open = now_menu_open;
+        app.prev_island_mode = app.island.mode;
 
         let island_active = app.island.update_physics(dt);
         let todo_active = app.todo.update_physics(dt);

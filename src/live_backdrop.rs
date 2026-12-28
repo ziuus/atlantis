@@ -211,8 +211,9 @@ impl LiveBackdrop {
         let qh = queue.handle();
         let manager: ZwlrScreencopyManagerV1 = match globals.bind(&qh, 1..=3, ()) {
             Ok(m) => m,
-            Err(_) => {
+            Err(err) => {
                 // Compositor lacks wlr-screencopy; fall back cleanly to wallpaper.
+                log::warn!("live_backdrop disabled (wlr-screencopy unavailable): {err}");
                 self.unavailable = true;
                 return None;
             }
