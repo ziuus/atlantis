@@ -45,6 +45,7 @@ mod settings;
 mod theme;
 mod todo;
 mod tray;
+mod workspace_control;
 use center_clock::CenterHeroClock;
 use clock::{ClockWidget, HubAction};
 use dock::DockWidget;
@@ -1987,16 +1988,13 @@ fn handle_cli_if_present() -> Option<i32> {
                 Some(1)
             }
         }
-        "workspace" | "ws" => {
-            if let Ok(ws) = arg.parse::<usize>() {
-                island::IslandWidget::switch_workspace(ws.clamp(1, 5));
-                println!("switched to workspace {}", ws.clamp(1, 5));
-                Some(0)
-            } else {
+        "workspace" | "ws" => match arg.parse::<usize>() {
+            Ok(ws @ 1..=5) => Some(workspace_control::run_cli(ws)),
+            _ => {
                 eprintln!("Usage: atlantis workspace <1..5>");
                 Some(2)
             }
-        }
+        },
         "wallpaper" | "wp" => {
             let sub = args.get(1).map(|s| s.as_str()).unwrap_or("");
             let sub2 = args.get(2).map(|s| s.as_str()).unwrap_or("");
