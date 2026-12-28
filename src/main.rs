@@ -39,6 +39,7 @@ mod icons;
 mod ipc;
 mod island;
 mod launcher;
+mod live_backdrop;
 mod lock;
 mod osd;
 mod pacing;
@@ -100,6 +101,8 @@ struct ShellApp {
     exit: bool,
     first_configure_count: u32,
     wallpaper_mgr: WallpaperManager,
+    live_backdrop: live_backdrop::LiveBackdrop,
+    prev_menu_open: [bool; 6],
 }
 
 impl CompositorHandler for ShellApp {
@@ -1262,10 +1265,15 @@ impl ShellApp {
     pub fn reload_config(&mut self, conf_path: &str) {
         if let Ok(content) = std::fs::read_to_string(conf_path) {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                // "compositor": see-through panels for HyprGlass; "wallpaper" (default) otherwise.
-                glass_core::renderer::set_compositor_backdrop(
-                    val.get("backdrop").and_then(|v| v.as_str()) == Some("compositor"),
-                );
+                // "compositor": see-through panels for compositor blur;
+                // "wallpaper": cached wallpaper only (zero capture);
+                // "live" (default): 1-shot wlr-screencopy live windows behind opened menus.
+                let backdrop_mode = val
+                    .get("backdrop")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("live");
+                glass_core::renderer::set_compositor_backdrop(backdrop_mode == "compositor");
+                self.live_backdrop.set_enabled(backdrop_mode == "live");
                 if let Some(t) = parse_theme_mode(&val) {
                     self.clock.theme_mode = t;
                     self.osd.theme_mode = t;
@@ -2549,6 +2557,8 @@ fn main() {
         exit: false,
         first_configure_count: 0,
         wallpaper_mgr,
+        live_backdrop: live_backdrop::LiveBackdrop::new(true),
+        prev_menu_open: [false; 6],
         launcher,
         ripple,
     };
@@ -3152,6 +3162,80 @@ fn main() {
                 }
             }
         }
+
+        // 1-shot cross-compositor live backdrop capture right when any menu opens
+        // (zero plugins, zero idle GPU cost, true Liquid Glass refraction over live windows).
+        let now_menu_open = [
+            app.control_center.size_spring.target > 0.5,
+            app.todo.size_spring.target > 0.5,
+            app.clock.size_spring.target > 0.5,
+            app.launcher.is_open,
+            app.settings.is_open,
+            app.power_menu.is_open,
+        ];
+        if app.live_backdrop.is_enabled() {
+            if now_menu_open[0] && !app.prev_menu_open[0] {
+                if let Some(rgba) = app.live_backdrop.capture_region(
+                    app.control_center.pos_x,
+                    app.control_center.pos_y,
+                    app.control_center.width,
+                    app.control_center.height,
+                ) {
+                    app.control_center.update_wallpaper(rgba);
+                }
+            }
+            if now_menu_open[1] && !app.prev_menu_open[1] {
+                if let Some(rgba) = app.live_backdrop.capture_region(
+                    app.todo.pos_x,
+                    app.todo.pos_y,
+                    app.todo.width,
+                    app.todo.height,
+                ) {
+                    app.todo.update_wallpaper(rgba);
+                }
+            }
+            if now_menu_open[2] && !app.prev_menu_open[2] {
+                if let Some(rgba) = app.live_backdrop.capture_region(
+                    app.clock.pos_x,
+                    app.clock.pos_y,
+                    app.clock.width,
+                    app.clock.height,
+                ) {
+                    app.clock.update_wallpaper(rgba);
+                }
+            }
+            if now_menu_open[3] && !app.prev_menu_open[3] {
+                if let Some(rgba) = app.live_backdrop.capture_region(
+                    app.launcher.pos_x,
+                    app.launcher.pos_y,
+                    app.launcher.width,
+                    app.launcher.height,
+                ) {
+                    app.launcher.update_wallpaper(rgba);
+                }
+            }
+            if now_menu_open[4] && !app.prev_menu_open[4] {
+                if let Some(rgba) = app.live_backdrop.capture_region(
+                    app.settings.pos_x,
+                    app.settings.pos_y,
+                    app.settings.width,
+                    app.settings.height,
+                ) {
+                    app.settings.update_wallpaper(rgba);
+                }
+            }
+            if now_menu_open[5] && !app.prev_menu_open[5] {
+                if let Some(rgba) = app.live_backdrop.capture_region(
+                    app.power_menu.pos_x,
+                    app.power_menu.pos_y,
+                    app.power_menu.width,
+                    app.power_menu.height,
+                ) {
+                    app.power_menu.update_wallpaper(rgba);
+                }
+            }
+        }
+        app.prev_menu_open = now_menu_open;
 
         let island_active = app.island.update_physics(dt);
         let todo_active = app.todo.update_physics(dt);
