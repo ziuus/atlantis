@@ -5455,8 +5455,8 @@ impl IslandWidget {
 
                 for (idx, (lbl, val, ratio, alert)) in stat_items.iter().enumerate() {
                     let col_cx = start_x + (idx as f32) * item_w;
-                    // Subtle 1px vertical hairline between columns (replaces muddy grey tile boxes)
-                    if idx > 0 {
+                    // Subtle 1px vertical hairline between columns (skip when glass tiles already frame them)
+                    if idx > 0 && self.sub_glass != crate::appearance::SubGlassMode::Glass {
                         UIFont::draw_rounded_rect_fill(
                             buf,
                             self.width,
