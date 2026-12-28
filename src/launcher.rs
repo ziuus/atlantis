@@ -181,7 +181,7 @@ pub struct LauncherWidget {
     pub needs_redraw: bool,
     pub needs_input_region_update: bool,
 
-    pub query: String,
+    pub query: crate::launcher_input::QueryInput,
     pub selected_idx: usize,
     pub scroll_offset: usize,
     pub apps: Vec<DesktopApp>,
@@ -323,7 +323,7 @@ impl LauncherWidget {
             scroll_accum: 0.0,
             needs_redraw: false,
             needs_input_region_update: true,
-            query: String::new(),
+            query: crate::launcher_input::QueryInput::default(),
             selected_idx: 0,
             scroll_offset: 0,
             apps,
@@ -554,7 +554,8 @@ impl LauncherWidget {
 
     pub fn open_with_query(&mut self, query: &str) {
         self.open();
-        self.query = query.to_string();
+        self.query.clear();
+        self.query.insert(query);
         self.refilter();
     }
 
@@ -817,15 +818,6 @@ impl LauncherWidget {
             lines.push(self.truncate_text(&cur, max_w, size, weight));
         }
         lines
-    }
-
-    fn pop_word(s: &mut String) {
-        while s.ends_with(char::is_whitespace) {
-            s.pop();
-        }
-        while s.ends_with(|c: char| !c.is_whitespace()) {
-            s.pop();
-        }
     }
 
     pub fn close(&mut self) {
@@ -1767,11 +1759,11 @@ impl LauncherWidget {
 
     fn refilter(&mut self) {
         self.filtered.clear();
-        let q = self.query.trim().to_lowercase();
+        let q = self.query.text().trim().to_lowercase();
 
-        if let Some(ans) = Self::eval_math(&self.query) {
+        if let Some(ans) = Self::eval_math(self.query.text()) {
             self.filtered.push(SearchResult::Calc {
-                expr: self.query.trim().to_string(),
+                expr: self.query.text().trim().to_string(),
                 value: ans,
             });
         }
@@ -1839,10 +1831,11 @@ impl LauncherWidget {
             }
         } else if let Some(raw_rest) = self
             .query
+            .text()
             .trim()
             .strip_prefix(">todo")
-            .or_else(|| self.query.trim().strip_prefix(">task"))
-            .or_else(|| self.query.trim().strip_prefix("todo "))
+            .or_else(|| self.query.text().trim().strip_prefix(">task"))
+            .or_else(|| self.query.text().trim().strip_prefix("todo "))
         {
             for item in Self::todo_entries(raw_rest) {
                 self.filtered.push(SearchResult::App(item));
@@ -1855,7 +1848,7 @@ impl LauncherWidget {
                 }
             }
         } else {
-            let query = crate::launcher_search::Query::new(&self.query);
+            let query = crate::launcher_search::Query::new(self.query.text());
             let mut scored: Vec<(i32, &DesktopApp)> = self
                 .apps
                 .iter()
@@ -1933,7 +1926,7 @@ impl LauncherWidget {
     }
 
     fn search_pills(&self, l: &LauncherLayout) -> SearchPills {
-        let q = self.query.trim().to_lowercase();
+        let q = self.query.text().trim().to_lowercase();
         let is_clip = q.starts_with(">clip") || q == "clip" || q.starts_with("clip ");
         let is_wall = q.starts_with(">wall") || q == "wall" || q.starts_with("wall ");
         let is_tray = q.starts_with(">tray") || q == "tray" || q.starts_with("tray ");
@@ -1946,7 +1939,7 @@ impl LauncherWidget {
             || q.starts_with("keys ");
         let is_todo = q.starts_with(">todo") || q.starts_with(">task") || q.starts_with("todo ");
         let is_actions_mode = q.starts_with('>');
-        let is_calc_mode = Self::eval_math(&self.query).is_some();
+        let is_calc_mode = Self::eval_math(self.query.text()).is_some();
         let mode_label = if is_clip {
             "Clip"
         } else if is_wall {
@@ -2049,9 +2042,46 @@ impl LauncherWidget {
                 true
             }
             Keysym::u | Keysym::U if mods.ctrl => {
-                if !self.query.is_empty() {
-                    self.query.clear();
+                if self.query.clear() {
                     self.refilter();
+                }
+                true
+            }
+            Keysym::Left => {
+                let dir = if mods.ctrl {
+                    crate::launcher_input::Cursor::WordLeft
+                } else {
+                    crate::launcher_input::Cursor::Left
+                };
+                if self.query.move_cursor(dir) {
+                    self.overlay_dirty = true;
+                    self.needs_redraw = true;
+                }
+                true
+            }
+            Keysym::Right => {
+                let dir = if mods.ctrl {
+                    crate::launcher_input::Cursor::WordRight
+                } else {
+                    crate::launcher_input::Cursor::Right
+                };
+                if self.query.move_cursor(dir) {
+                    self.overlay_dirty = true;
+                    self.needs_redraw = true;
+                }
+                true
+            }
+            Keysym::Home => {
+                if self.query.move_cursor(crate::launcher_input::Cursor::Start) {
+                    self.overlay_dirty = true;
+                    self.needs_redraw = true;
+                }
+                true
+            }
+            Keysym::End => {
+                if self.query.move_cursor(crate::launcher_input::Cursor::End) {
+                    self.overlay_dirty = true;
+                    self.needs_redraw = true;
                 }
                 true
             }
@@ -2089,19 +2119,23 @@ impl LauncherWidget {
                 true
             }
             Keysym::BackSpace => {
-                if !self.query.is_empty() {
-                    if mods.ctrl {
-                        Self::pop_word(&mut self.query);
-                    } else {
-                        self.query.pop();
-                    }
+                let dir = if mods.ctrl {
+                    crate::launcher_input::Cursor::WordLeft
+                } else {
+                    crate::launcher_input::Cursor::Left
+                };
+                if self.query.erase(dir) {
                     self.refilter();
                 }
                 true
             }
             Keysym::Delete => {
-                if !self.query.is_empty() {
-                    self.query.pop();
+                let dir = if mods.ctrl {
+                    crate::launcher_input::Cursor::WordRight
+                } else {
+                    crate::launcher_input::Cursor::Right
+                };
+                if self.query.erase(dir) {
                     self.refilter();
                 }
                 true
@@ -2111,13 +2145,7 @@ impl LauncherWidget {
                     return false;
                 }
                 if let Some(txt) = &event.utf8 {
-                    let mut pushed = false;
-                    for ch in txt.chars() {
-                        if !ch.is_control() {
-                            self.query.push(ch);
-                            pushed = true;
-                        }
-                    }
+                    let pushed = self.query.insert(txt);
                     if pushed {
                         self.refilter();
                     }
@@ -2202,10 +2230,11 @@ impl LauncherWidget {
                         return true;
                     }
                     if (lx - p.mode_cx).abs() <= p.mode_hw {
-                        if self.query.trim().starts_with('>') {
+                        if self.query.text().trim().starts_with('>') {
                             self.query.clear();
                         } else {
-                            self.query = ">".to_string();
+                            self.query.clear();
+                            self.query.insert(">");
                         }
                         self.refilter();
                         return true;
@@ -2369,12 +2398,21 @@ impl LauncherWidget {
         let q_size = 16.0;
         let q_start = l.search_x + 52.0;
         let max_q_w = (p.desc_cx - p.desc_hw - 12.0 - q_start).max(120.0);
-        let display_q = if self.query.is_empty() {
-            self.truncate_text("Search apps, > commands, = math", max_q_w, q_size, q_weight)
+        let q_empty = self.query.text().is_empty();
+        let view = if q_empty {
+            None
         } else {
-            self.truncate_text(&self.query, max_q_w, q_size, q_weight)
+            self.query
+                .view(max_q_w, |s| self.font.measure_text(s, q_size, q_weight))
         };
-        let q_col = if self.query.is_empty() { s_dim } else { s_ink };
+        let display_q = if q_empty {
+            self.truncate_text("Search apps, > commands, = math", max_q_w, q_size, q_weight)
+        } else if let Some(ref v) = view {
+            v.shown.clone()
+        } else {
+            self.truncate_text(self.query.text(), max_q_w, q_size, q_weight)
+        };
+        let q_col = if q_empty { s_dim } else { s_ink };
         let q_end = self.font.draw_text_centered_y(
             &mut buf,
             self.width,
@@ -2387,12 +2425,13 @@ impl LauncherWidget {
             s_shadow,
             q_weight,
         );
-        if !self.query.is_empty() {
+        if !q_empty {
+            let caret_x = view.map(|v| q_start + v.caret_x).unwrap_or(q_end + 4.0);
             UIFont::draw_rounded_rect_fill(
                 &mut buf,
                 self.width,
                 self.height,
-                q_end + 4.0,
+                caret_x + 1.5,
                 search_cy,
                 1.2,
                 10.0,
