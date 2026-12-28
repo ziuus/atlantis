@@ -115,6 +115,13 @@ pub struct DesktopApp {
     pub is_action: bool,
 }
 
+pub struct DesktopEntry {
+    pub name: String,
+    pub icon: String,
+    pub startup_class: Option<String>,
+    pub desktop_file: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone)]
 enum SearchResult {
     Calc { expr: String, value: String },
@@ -970,6 +977,55 @@ impl LauncherWidget {
             }
         }
         newest
+    }
+
+    pub fn desktop_by_id(id: &str) -> Option<DesktopEntry> {
+        if !crate::desktop_index::valid(id) {
+            return None;
+        }
+        let path = crate::desktop_index::index(&Self::app_dirs()).remove(id)?;
+        let raw = crate::desktop_index::read(&path)?;
+        let mut in_entry = false;
+        let mut name = None;
+        let mut exec = None;
+        let mut icon = String::new();
+        let mut startup_class = None;
+        let mut hidden = false;
+        let mut app_type = String::new();
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                in_entry = trimmed == "[Desktop Entry]";
+                continue;
+            }
+            if !in_entry || trimmed.starts_with('#') {
+                continue;
+            }
+            if let Some((k, v)) = trimmed.split_once('=') {
+                match k.trim() {
+                    "Type" => app_type = v.trim().to_string(),
+                    "Hidden" if v.trim().eq_ignore_ascii_case("true") => hidden = true,
+                    "Name" if name.is_none() => name = Some(v.trim().to_string()),
+                    "Exec" if exec.is_none() && !v.trim().is_empty() => {
+                        exec = Some(v.trim().to_string());
+                    }
+                    "Icon" if icon.is_empty() => icon = v.trim().to_string(),
+                    "StartupWMClass" if startup_class.is_none() && !v.trim().is_empty() => {
+                        startup_class = Some(v.trim().to_string());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if hidden || (!app_type.is_empty() && app_type != "Application") || exec.is_none() {
+            return None;
+        }
+        Some(DesktopEntry {
+            name: name?,
+            icon,
+            startup_class,
+            desktop_file: Some(path),
+        })
     }
 
     fn scan_desktop_apps() -> Vec<DesktopApp> {

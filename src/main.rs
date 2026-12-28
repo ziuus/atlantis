@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface};
 use wayland_client::{Connection, Proxy, QueueHandle};
 
+mod app_launch;
 mod appearance;
 mod center_clock;
 mod clock;
@@ -30,6 +31,8 @@ mod compositor;
 mod config_store;
 mod desktop_index;
 mod dock;
+mod dock_activation;
+mod dock_pins;
 mod doctor;
 mod glass_icons;
 mod icons;
@@ -2229,6 +2232,7 @@ fn handle_cli_if_present() -> Option<i32> {
                 }
             }
         }
+        "dock" => Some(dock_pins::run_cli(&args[1..])),
         "doctor" => {
             if arg == "--probe-wayland" {
                 Some(doctor::run_probe_child())
