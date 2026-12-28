@@ -24,25 +24,6 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrL
 
 #[allow(non_snake_case)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TodoItem {
-    pub text: String,
-    pub done: bool,
-    #[serde(default)]
-    pub r#type: String,
-    #[serde(default)]
-    pub lastCompletedDate: String,
-}
-
-#[allow(non_snake_case)]
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TodoState {
-    #[serde(default)]
-    pub lastResetDate: String,
-    pub tasks: Vec<TodoItem>,
-}
-
-#[allow(non_snake_case)]
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CalendarEvent {
     pub title: String,
     #[serde(default)]
@@ -111,9 +92,9 @@ pub struct TodoWidget {
     last_content_key: u64,
     pub is_wallpaper_light: bool,
 
-    pub todos: TodoState,
+    task_store: crate::todo_store::Tasks,
+    last_reset_date: String,
     pub last_todo_check: Instant,
-    pub last_todo_mtime: Option<std::time::SystemTime>,
     pub events: Vec<CalendarEvent>,
     pub last_calendar_check: Instant,
     pub last_calendar_mtime: Option<std::time::SystemTime>,
@@ -239,18 +220,7 @@ impl TodoWidget {
         });
 
         let home = std::env::var("HOME").unwrap_or_default();
-        let todo_path = format!("{}/.local/state/todos.json", home);
-        let todos = if let Ok(s) = std::fs::read_to_string(&todo_path) {
-            serde_json::from_str::<TodoState>(&s).unwrap_or(TodoState {
-                lastResetDate: String::new(),
-                tasks: Vec::new(),
-            })
-        } else {
-            TodoState {
-                lastResetDate: String::new(),
-                tasks: Vec::new(),
-            }
-        };
+        let task_store = crate::todo_store::Tasks::configured();
 
         let events = {
             let path = format!("{}/.local/state/calendar_events.json", home);
@@ -287,9 +257,9 @@ impl TodoWidget {
             last_content_key: 0,
             is_wallpaper_light: false,
 
-            todos,
+            task_store,
+            last_reset_date: chrono::Local::now().format("%Y-%m-%d").to_string(),
             last_todo_check: Instant::now(),
-            last_todo_mtime: None,
             events,
             last_calendar_check: Instant::now(),
             last_calendar_mtime: None,
@@ -582,27 +552,37 @@ impl TodoWidget {
         }
     }
 
+    fn sync_after_task_change(&mut self) {
+        self.target_h = self.get_card_height();
+        self.needs_input_region_update = true;
+        self.overlay_dirty = true;
+        self.needs_redraw = true;
+    }
+
     fn commit_task_input(&mut self) {
         let text = self.input_buffer.trim().to_string();
-        if !text.is_empty() {
-            self.todos.tasks.push(TodoItem {
-                text,
-                done: false,
-                r#type: "general".to_string(),
-                lastCompletedDate: String::new(),
-            });
-            // Ensure a newly added incomplete task is visible if viewing Done.
+        if text.is_empty() {
+            self.is_editing = false;
+            self.input_buffer.clear();
+            self.sync_keyboard_interactivity();
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
+            return;
+        }
+        if self.task_store.commit(crate::todo_store::Edit::Add(&text)) {
             if self.active_filter == 2 {
                 self.active_filter = 0;
                 self.filter_spring.set_target(0.0);
             }
-            self.save_todos();
+            self.is_editing = false;
+            self.input_buffer.clear();
+            self.sync_keyboard_interactivity();
+            self.sync_after_task_change();
+        } else {
+            // Keep input_buffer intact on save/validation issue so user can retry.
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
         }
-        self.is_editing = false;
-        self.input_buffer.clear();
-        self.sync_keyboard_interactivity();
-        self.overlay_dirty = true;
-        self.needs_redraw = true;
     }
 
     pub fn expand(&mut self) {
@@ -886,9 +866,10 @@ impl TodoWidget {
                         let (_, visible) = self.paged_indices();
                         if off < -75.0 && row < visible.len() {
                             let actual_idx = visible[row];
-                            if actual_idx < self.todos.tasks.len() {
-                                self.todos.tasks.remove(actual_idx);
-                                self.save_todos();
+                            if let Some(sel) = self.task_store.select(actual_idx) {
+                                if self.task_store.commit(crate::todo_store::Edit::Remove(sel)) {
+                                    self.sync_after_task_change();
+                                }
                             }
                             self.slide_offsets.fill(0.0);
                         }
@@ -898,9 +879,10 @@ impl TodoWidget {
                     let (_, visible) = self.paged_indices();
                     if row < visible.len() {
                         let actual_idx = visible[row];
-                        if actual_idx < self.todos.tasks.len() {
-                            self.todos.tasks[actual_idx].done = !self.todos.tasks[actual_idx].done;
-                            self.save_todos();
+                        if let Some(sel) = self.task_store.select(actual_idx) {
+                            if self.task_store.commit(crate::todo_store::Edit::Toggle(sel)) {
+                                self.sync_after_task_change();
+                            }
                         }
                     }
                 }
@@ -1135,8 +1117,8 @@ impl TodoWidget {
         }
     }
     fn filtered_indices(&self) -> Vec<usize> {
-        self.todos
-            .tasks
+        self.task_store
+            .items()
             .iter()
             .enumerate()
             .filter(|(_, t)| match self.active_filter {
@@ -1285,12 +1267,12 @@ impl TodoWidget {
             let (_, visible_indices) = self.paged_indices();
             for (display_row, &actual_idx) in visible_indices.iter().enumerate() {
                 let row_y = -105.0 + (display_row as f32) * 44.0;
-                if (-156.0..=156.0).contains(&local_x)
-                    && (local_y - row_y).abs() <= 18.0
-                    && actual_idx < self.todos.tasks.len()
-                {
-                    self.todos.tasks.remove(actual_idx);
-                    self.save_todos();
+                if (-156.0..=156.0).contains(&local_x) && (local_y - row_y).abs() <= 18.0 {
+                    if let Some(sel) = self.task_store.select(actual_idx) {
+                        if self.task_store.commit(crate::todo_store::Edit::Remove(sel)) {
+                            self.sync_after_task_change();
+                        }
+                    }
                     self.draw();
                     return true;
                 }
@@ -1416,67 +1398,23 @@ impl TodoWidget {
         false
     }
 
-    fn save_todos(&mut self) {
-        let home = std::env::var("HOME").unwrap_or_default();
-        let dir = format!("{}/.local/state", home);
-        let _ = std::fs::create_dir_all(&dir);
-        let path = format!("{}/todos.json", dir);
-        if let Ok(serde_json::Value::Object(map)) = serde_json::to_value(&self.todos) {
-            if let Err(err) = crate::config_store::update(std::path::Path::new(&path), |root| {
-                *root = map;
-                Ok(())
-            }) {
-                log::warn!("atlantis todos save skipped: {err}");
-            } else {
-                self.last_todo_mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-            }
-        }
-        self.target_h = self.get_card_height();
-        self.needs_input_region_update = true;
-        self.overlay_dirty = true;
-        self.needs_redraw = true;
-    }
-
     pub fn check_todos(&mut self) {
         let interval_ms = if self.is_editing { 200 } else { 10_000 };
         if self.last_todo_check.elapsed().as_millis() < interval_ms {
             return;
         }
         self.last_todo_check = Instant::now();
-        let home = std::env::var("HOME").unwrap_or_default();
-        let path = format!("{}/.local/state/todos.json", home);
-        if let Ok(meta) = std::fs::metadata(&path) {
-            if let Ok(mtime) = meta.modified() {
-                if Some(mtime) != self.last_todo_mtime {
-                    self.last_todo_mtime = Some(mtime);
-                    if let Ok(Some(map)) =
-                        crate::config_store::read_object_at(std::path::Path::new(&path))
-                    {
-                        if let Ok(st) =
-                            serde_json::from_value::<TodoState>(serde_json::Value::Object(map))
-                        {
-                            self.todos = st;
-                            self.target_h = self.get_card_height();
-                            self.overlay_dirty = true;
-                            self.draw();
-                        }
-                    }
-                }
-            }
+        if self.task_store.refresh() {
+            self.sync_after_task_change();
+            self.draw();
         }
         // Auto-reset daily tasks whenever the local calendar date rolls over.
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-        if self.todos.lastResetDate != today {
-            let mut changed = false;
-            for task in &mut self.todos.tasks {
-                if task.r#type == "daily" && task.done {
-                    task.done = false;
-                    changed = true;
-                }
-            }
-            self.todos.lastResetDate = today;
-            if changed || !self.todos.tasks.is_empty() {
-                self.save_todos();
+        if self.last_reset_date != today {
+            self.last_reset_date = today;
+            if self.task_store.commit(crate::todo_store::Edit::ResetDaily) {
+                self.sync_after_task_change();
+                self.draw();
             }
         }
     }
@@ -1748,7 +1686,7 @@ impl TodoWidget {
             settings_col,
         );
 
-        let tasks_count = self.todos.tasks.len();
+        let tasks_count = self.task_store.items().len();
         let tasks_label = format!("Tasks {}", tasks_count);
         let tab_col = |active: bool| {
             if active {
@@ -1888,10 +1826,14 @@ impl TodoWidget {
             // 3. Task Rows (cy = 122.5 + row_idx * 44.0)
             let (task_page_info, visible_indices) = self.paged_indices();
             if visible_indices.is_empty() {
-                let msg = match self.active_filter {
-                    1 => "All tasks completed",
-                    2 => "No completed tasks yet",
-                    _ => "No tasks found",
+                let msg = if let Some(issue) = self.task_store.issue() {
+                    issue.message()
+                } else {
+                    match self.active_filter {
+                        1 => "All tasks completed",
+                        2 => "No completed tasks yet",
+                        _ => "No tasks found",
+                    }
                 };
                 self.font.draw_text_centered(
                     buf,
@@ -1908,7 +1850,7 @@ impl TodoWidget {
             }
             for (row_idx, &actual_idx) in visible_indices.iter().enumerate() {
                 let cy = 122.5 + (row_idx as f32) * 44.0;
-                let task = &self.todos.tasks[actual_idx];
+                let task = &self.task_store.items()[actual_idx];
                 let slide_x = self.slide_offsets[row_idx];
 
                 // Regional luminance adaptation: sample the actual text's bounding box width
@@ -2662,7 +2604,7 @@ impl TodoWidget {
         self.active_filter.hash(&mut h);
         self.task_page.hash(&mut h);
         progress_packed.to_bits().hash(&mut h);
-        self.todos.tasks.len().hash(&mut h);
+        self.task_store.generation().hash(&mut h);
         self.events.len().hash(&mut h);
         self.is_editing.hash(&mut h);
         self.is_cal_editing.hash(&mut h);
@@ -2709,7 +2651,7 @@ impl TodoWidget {
             let (_, visible_indices) = self.paged_indices();
             let mut bm = 0u32;
             for (display_row, &actual_idx) in visible_indices.iter().enumerate() {
-                if actual_idx < self.todos.tasks.len() && self.todos.tasks[actual_idx].done {
+                if self.task_store.items().get(actual_idx).is_some_and(|t| t.done) {
                     bm |= 1 << display_row;
                 }
             }
@@ -2838,7 +2780,7 @@ impl TodoWidget {
             );
 
             // Count pending tasks
-            let pending = self.todos.tasks.iter().filter(|tk| !tk.done).count();
+            let pending = self.task_store.items().iter().filter(|tk| !tk.done).count();
             let badge_str = format!("{}", pending);
             let badge_w = self
                 .font

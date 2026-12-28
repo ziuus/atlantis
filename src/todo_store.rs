@@ -1,5 +1,4 @@
 //! Bounded local task transactions. Never opens agenda, calendar or network data.
-#![allow(dead_code)]
 use crate::config_store::{self, Object};
 use serde::Deserialize;
 use serde_json::Value;
@@ -101,6 +100,7 @@ impl Tasks {
         self.read_issue.or(self.edit_issue)
     }
 
+    #[allow(dead_code)]
     pub(crate) fn unavailable(&self) -> bool {
         self.raw.is_none() && self.read_issue.is_some()
     }
