@@ -442,8 +442,8 @@ impl SettingsWidget {
                         return Some(Hit::SubGlass(seg2()));
                     }
                     if (372.0..=412.0).contains(&ly) {
-                        let seg6 = ((lx - 166.0) / (348.0 / 6.0)).floor().clamp(0.0, 5.0) as u8;
-                        return Some(Hit::ColorTheme(seg6));
+                        let seg7 = ((lx - 166.0) / (348.0 / 7.0)).floor().clamp(0.0, 6.0) as u8;
+                        return Some(Hit::ColorTheme(seg7));
                     }
                     if (428.0..=468.0).contains(&ly) {
                         if lx < 276.0 {
@@ -1134,6 +1134,7 @@ impl SettingsWidget {
                         ("Green", self.color_theme_idx == 3, Hit::ColorTheme(3)),
                         ("Red", self.color_theme_idx == 4, Hit::ColorTheme(4)),
                         ("Amber", self.color_theme_idx == 5, Hit::ColorTheme(5)),
+                        ("Auto", self.color_theme_idx == 6, Hit::ColorTheme(6)),
                     ],
                 );
 

@@ -108,6 +108,8 @@ struct ShellApp {
     exit: bool,
     first_configure_count: u32,
     wallpaper_mgr: WallpaperManager,
+    wallpaper_accent_mode: bool,
+    last_wallpaper_accent: [u8; 3],
     live_backdrop: live_backdrop::LiveBackdrop,
     prev_menu_open: [bool; 8],
     prev_island_mode: island::IslandMode,
@@ -892,7 +894,9 @@ impl ShellApp {
         self.settings.app_backdrop_solid = self.island.app_backdrop_solid;
         self.settings.tray_strip = self.tray.enabled;
         self.settings.pure_bw = self.island.pure_bw;
-        self.settings.color_theme_idx = if self.island.pure_bw {
+        self.settings.color_theme_idx = if self.wallpaper_accent_mode {
+            6
+        } else if self.island.pure_bw {
             0
         } else {
             match self.island.accent_color {
@@ -1014,14 +1018,16 @@ impl ShellApp {
                 self.settings.needs_redraw = true;
             }
             SettingsAction::SetColorTheme(idx) => {
-                let (name, bw, ac) = match idx {
-                    1 => ("ocean", false, [30u8, 144, 255]),
-                    2 => ("purple", false, [140u8, 108, 255]),
-                    3 => ("emerald", false, [34u8, 197, 94]),
-                    4 => ("crimson", false, [239u8, 68, 68]),
-                    5 => ("amber", false, [245u8, 158, 11]),
-                    _ => ("bw", true, [0u8, 0, 0]),
+                let (name, bw, ac, wall_mode) = match idx {
+                    1 => ("ocean", false, [30u8, 144, 255], false),
+                    2 => ("purple", false, [140u8, 108, 255], false),
+                    3 => ("emerald", false, [34u8, 197, 94], false),
+                    4 => ("crimson", false, [239u8, 68, 68], false),
+                    5 => ("amber", false, [245u8, 158, 11], false),
+                    6 => ("wallpaper", false, self.last_wallpaper_accent, true),
+                    _ => ("bw", true, [0u8, 0, 0], false),
                 };
+                self.wallpaper_accent_mode = wall_mode;
                 self.island.pure_bw = bw;
                 self.launcher.pure_bw = bw;
                 self.clock.pure_bw = bw;
@@ -1414,20 +1420,22 @@ impl ShellApp {
                 self.control_center.overlay_dirty = true;
                 self.power_menu.overlay_dirty = true;
                 self.launcher.overlay_dirty = true;
-                // color_theme: "bw" (default pure #000/#fff), "slate"/"glass", or named accent ("ocean", "purple", "emerald", "crimson", "amber")
+                // color_theme: "bw" (default pure #000/#fff), "wallpaper"/"auto", "slate"/"glass", or named accent ("ocean", "purple", "emerald", "crimson", "amber")
                 let mut color_theme_applied = false;
                 if let Some(ct) = val.get("color_theme").and_then(|v| v.as_str()) {
                     color_theme_applied = true;
-                    let (bw, ac) = match ct.to_lowercase().as_str() {
-                        "bw" | "black_white" | "monochrome" | "default" => (true, [0, 0, 0]),
-                        "slate" | "glass" => (false, [18, 108, 224]),
-                        "ocean" | "blue" => (false, [30, 144, 255]),
-                        "purple" | "violet" => (false, [140, 108, 255]),
-                        "emerald" | "green" => (false, [34, 197, 94]),
-                        "crimson" | "red" => (false, [239, 68, 68]),
-                        "amber" | "gold" => (false, [245, 158, 11]),
-                        _ => (true, [0, 0, 0]),
+                    let (bw, ac, wall_mode) = match ct.to_lowercase().as_str() {
+                        "bw" | "black_white" | "monochrome" | "default" => (true, [0, 0, 0], false),
+                        "slate" | "glass" => (false, [18, 108, 224], false),
+                        "ocean" | "blue" => (false, [30, 144, 255], false),
+                        "purple" | "violet" => (false, [140, 108, 255], false),
+                        "emerald" | "green" => (false, [34, 197, 94], false),
+                        "crimson" | "red" => (false, [239, 68, 68], false),
+                        "amber" | "gold" => (false, [245, 158, 11], false),
+                        "wallpaper" | "auto" | "dynamic" => (false, self.last_wallpaper_accent, true),
+                        _ => (true, [0, 0, 0], false),
                     };
+                    self.wallpaper_accent_mode = wall_mode;
                     self.clock.pure_bw = bw;
                     self.island.pure_bw = bw;
                     self.todo.pure_bw = bw;
@@ -1445,6 +1453,7 @@ impl ShellApp {
                 }
                 // accent_color: only overrides when no named color_theme is present
                 if !color_theme_applied {
+                    self.wallpaper_accent_mode = false;
                     if let Some(ac_val) = val.get("accent_color") {
                         let ac = parse_color(ac_val).unwrap_or([18, 108, 224]);
                         self.clock.accent_color = ac;
@@ -2459,6 +2468,7 @@ fn main() {
         }
     }
 
+    let mut startup_accent = theme::DEFAULT_ACCENT;
     if let Some(cache) = wallpaper_mgr.cached_buffer() {
         let clock_crop = WallpaperManager::get_wallpaper_crop(
             cache,
@@ -2559,16 +2569,8 @@ fn main() {
         );
         launcher.update_wallpaper(launcher_crop);
         let (mw, mh) = compositor::monitor_size();
-        let auto_accent =
+        startup_accent =
             theme::extract_wallpaper_accent(cache, mw.max(1) as u32, mh.max(1) as u32);
-        clock.accent_color = auto_accent;
-        island.accent_color = auto_accent;
-        todo.accent_color = auto_accent;
-        control_center.accent_color = auto_accent;
-        power_menu.accent_color = auto_accent;
-        settings.accent_color = auto_accent;
-        dock.accent_color = auto_accent;
-        launcher.accent_color = auto_accent;
     }
     wallpaper_mgr.release_full_buffer();
 
@@ -2604,6 +2606,8 @@ fn main() {
         exit: false,
         first_configure_count: 0,
         wallpaper_mgr,
+        wallpaper_accent_mode: false,
+        last_wallpaper_accent: startup_accent,
         live_backdrop: live_backdrop::LiveBackdrop::new(true),
         prev_menu_open: [false; 8],
         prev_island_mode: island::IslandMode::CompactPill,
@@ -3343,13 +3347,33 @@ fn main() {
                 let (mw, mh) = compositor::monitor_size();
                 let auto_accent =
                     theme::extract_wallpaper_accent(cache, mw.max(1) as u32, mh.max(1) as u32);
-                app.clock.accent_color = auto_accent;
-                app.island.accent_color = auto_accent;
-                app.todo.accent_color = auto_accent;
-                app.control_center.accent_color = auto_accent;
-                app.power_menu.accent_color = auto_accent;
-                app.dock.accent_color = auto_accent;
-                app.launcher.accent_color = auto_accent;
+                app.last_wallpaper_accent = auto_accent;
+                if app.wallpaper_accent_mode {
+                    app.clock.pure_bw = false;
+                    app.island.pure_bw = false;
+                    app.todo.pure_bw = false;
+                    app.control_center.pure_bw = false;
+                    app.power_menu.pure_bw = false;
+                    app.dock.pure_bw = false;
+                    app.launcher.pure_bw = false;
+                    app.settings.pure_bw = false;
+                    app.clock.accent_color = auto_accent;
+                    app.island.accent_color = auto_accent;
+                    app.todo.accent_color = auto_accent;
+                    app.control_center.accent_color = auto_accent;
+                    app.power_menu.accent_color = auto_accent;
+                    app.dock.accent_color = auto_accent;
+                    app.launcher.accent_color = auto_accent;
+                    app.settings.accent_color = auto_accent;
+                    app.clock.overlay_dirty = true;
+                    app.island.overlay_dirty = true;
+                    app.todo.overlay_dirty = true;
+                    app.control_center.overlay_dirty = true;
+                    app.power_menu.overlay_dirty = true;
+                    app.dock.overlay_dirty = true;
+                    app.launcher.overlay_dirty = true;
+                    app.settings.overlay_dirty = true;
+                }
                 let c = WallpaperManager::get_wallpaper_crop(
                     cache,
                     app.clock.pos_x.max(0) as u32,
