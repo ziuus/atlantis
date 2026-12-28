@@ -45,6 +45,7 @@ Install Options:
   --deps               Install system dependencies via pacman/dnf/apt/xbps
   --check              Verify prerequisites without modifying the system
   --dry-run            Preview every planned action without touching any file
+  --systemd            Install/enable systemd user service (default)
   --no-systemd         Skip installing/enabling atlantis.service
   --autostart          Install XDG autostart desktop entry (atlantis.desktop)
   --disable-conflicts  Stop & record conflicting bar/notif services so --uninstall restores them
@@ -67,6 +68,7 @@ for arg in "$@"; do
         --check) CHECK_ONLY=true ;;
         --dry-run) DRY_RUN=true ;;
         --status) SHOW_STATUS=true ;;
+        --systemd) INSTALL_SYSTEMD=true ;;
         --no-systemd) INSTALL_SYSTEMD=false ;;
         --autostart) INSTALL_AUTOSTART=true ;;
         --disable-conflicts) DISABLE_CONFLICTS=true ;;
@@ -125,10 +127,9 @@ begin_snapshot() {
         return 0
     fi
     local ts
-    ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf -v ts '%(%Y-%m-%dT%H:%M:%SZ)T' -1
     local prev="$BACKUP_ROOT/snapshot-$ts"
     mkdir -p "$prev/files"
-    rm -f "$BACKUP_ROOT/latest"
     ln -sfn "$prev" "$BACKUP_DIR"
     if [ ! -e "$BACKUP_INITIAL" ]; then
         ln -sfn "$prev" "$BACKUP_INITIAL"
@@ -205,6 +206,39 @@ restore_snapshot() {
     echo "==> Restored $restored file(s), removed $removed file(s)."
 }
 
+if [ "$DO_UNINSTALL" = true ] && { [ "$CHECK_ONLY" = true ] || [ "$INSTALL_DEPS" = true ]; }; then
+    echo "ERROR: --uninstall cannot be combined with --check or --deps." >&2
+    exit 1
+fi
+
+if [ "$DO_UNINSTALL" = true ] && [ "$DRY_RUN" = true ]; then
+    echo "==> [DRY-RUN] Planned Atlantis uninstall (no changes):"
+    echo "  Stop/disable atlantis.service & restore initial snapshot ($BACKUP_ROOT/initial)"
+    echo "  Remove installed binaries under $BIN_DIR, systemd unit, and autostart entry"
+    exit 0
+fi
+
+if [ "$INSTALL_SYSTEMD" = true ] && [ "$DO_UNINSTALL" = false ]; then
+    case "$BIN_DIR" in
+        /*) ;;
+        *) echo "ERROR: PREFIX must be absolute for systemd installation." >&2; exit 1 ;;
+    esac
+    if [[ "$BIN_DIR" == *$'\n'* || "$BIN_DIR" == *$'\r'* ]]; then
+        echo "ERROR: PREFIX cannot contain a line break for systemd installation." >&2
+        exit 1
+    fi
+    if [[ "$BIN_DIR" == *\"* || "$BIN_DIR" == *\'* || "$BIN_DIR" == *\\* || "$BIN_DIR" =~ [[:cntrl:]] ]]; then
+        echo "ERROR: PREFIX contains unsupported systemd executable path characters." >&2
+        exit 1
+    fi
+fi
+
+if [ "$INSTALL_DEPS" = true ]; then
+    if [ "$DRY_RUN" = true ] || [ "$CHECK_ONLY" = true ]; then
+        echo "==> Read-only mode: dependency installation will not be performed."
+    fi
+fi
+
 if [ "$SHOW_STATUS" = true ]; then
     show_status
     exit 0
@@ -216,8 +250,8 @@ if [ "$DO_UNINSTALL" = true ]; then
         systemctl --user stop atlantis.service liquid-shell.service 2>/dev/null || true
         systemctl --user disable atlantis.service liquid-shell.service 2>/dev/null || true
     fi
-    pkill -x atlantis 2>/dev/null || true
-    pkill -x liquid-shell 2>/dev/null || true
+    pkill -x atlantis 2>/dev/null || killall -9 atlantis 2>/dev/null || true
+    pkill -x liquid-shell 2>/dev/null || killall -9 liquid-shell 2>/dev/null || true
     pkill -f "[a]tlantis-tray.py" 2>/dev/null || true
 
     restore_snapshot
@@ -268,8 +302,30 @@ install_dependencies() {
     fi
 }
 
+# A custom PREFIX can include spaces; a systemd executable must be absolute
+# and the generated unit's command must remain a single line.
+if [ "$INSTALL_SYSTEMD" = true ] && [ "$DRY_RUN" = false ] && [ "$CHECK_ONLY" = false ]; then
+    case "$BIN_DIR" in
+        /*) ;;
+        *) echo "ERROR: PREFIX must be absolute for systemd installation." >&2; exit 1 ;;
+    esac
+    if [[ "$BIN_DIR" == *$'\n'* || "$BIN_DIR" == *$'\r'* ]]; then
+        echo "ERROR: PREFIX cannot contain a line break for systemd installation." >&2
+        exit 1
+    fi
+    if [[ "$BIN_DIR" == *\"* || "$BIN_DIR" == *\'* || "$BIN_DIR" == *\\* || "$BIN_DIR" =~ [[:cntrl:]] ]]; then
+        echo "ERROR: PREFIX contains unsupported systemd executable path characters." >&2
+        exit 1
+    fi
+fi
+
+
 if [ "$INSTALL_DEPS" = true ]; then
-    install_dependencies
+    if [ "$DRY_RUN" = true ] || [ "$CHECK_ONLY" = true ]; then
+        echo "==> Read-only mode: dependency installation will not be performed."
+    else
+        install_dependencies
+    fi
 fi
 
 check_prerequisites() {
@@ -278,7 +334,7 @@ check_prerequisites() {
     if command -v cargo &>/dev/null; then
         echo "  [OK] cargo: $(cargo --version)"
     else
-        echo "  [FAIL] cargo missing (install via https://rustup.rs)" >&2
+        echo "  [FAIL] cargo: missing (install via https://rustup.rs)" >&2
         missing=$((missing + 1))
     fi
     if [ -f /usr/include/security/pam_appl.h ]; then
@@ -306,11 +362,15 @@ fi
 if [ "$DRY_RUN" = true ]; then
     echo "==> [DRY-RUN] Simulating Atlantis installation (no files modified)..."
     check_prerequisites || true
+    echo "==> [DRY-RUN] Planned installation targets and actions:"
     echo "  Snapshot:  $BACKUP_ROOT/snapshot-<timestamp> (tracks every overwritten/created file)"
     echo "  Binaries:  $BIN_DIR/{atlantis,liquid-shell,atlantis-tray.py,atlantis-ctl,island-ctl}"
     echo "  Config:    $CONFIG_DIR/config.json (created only if absent)"
     if [ "$INSTALL_SYSTEMD" = true ]; then
-        echo "  Systemd:   $SYSTEMD_USER_DIR/atlantis.service (portable, inherits live WAYLAND_DISPLAY)"
+        echo "  Systemd unit: $SYSTEMD_USER_DIR/atlantis.service (portable, inherits live WAYLAND_DISPLAY)"
+    fi
+    if [ "$INSTALL_AUTOSTART" = true ]; then
+        echo "  Autostart: $AUTOSTART_DIR/atlantis.desktop"
     fi
     if [ "$DISABLE_CONFLICTS" = true ]; then
         echo "  Conflicts: will stop/disable active waybar/swaync/mako/dunst user units and record them"
@@ -385,26 +445,39 @@ if [ "$INSTALL_SYSTEMD" = true ]; then
     mkdir -p "$SYSTEMD_USER_DIR"
     backup_before_write "$SYSTEMD_USER_DIR/atlantis.service"
     backup_before_write "$SYSTEMD_USER_DIR/liquid-shell.service"
+    service_exec="$BIN_DIR/atlantis"
+    service_exec=${service_exec//%/%%}
     cat << EOF > "$SYSTEMD_USER_DIR/atlantis.service"
 [Unit]
 Description=Atlantis — Liquid Glass Wayland Desktop Shell
 PartOf=graphical-session.target
 After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
 Type=simple
 KillMode=process
-ExecStart=$BIN_DIR/atlantis
+ExecStart="$service_exec"
 Restart=on-failure
-RestartSec=2
+RestartSec=1
 
 [Install]
 WantedBy=graphical-session.target
 EOF
     ln -sf atlantis.service "$SYSTEMD_USER_DIR/liquid-shell.service"
     systemctl --user daemon-reload
-    systemctl --user enable --now atlantis.service
-    echo "==> Active: atlantis.service"
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        session_vars=(WAYLAND_DISPLAY)
+        if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+            session_vars+=(HYPRLAND_INSTANCE_SIGNATURE)
+        fi
+        systemctl --user import-environment "${session_vars[@]}"
+        systemctl --user enable --now atlantis.service
+        echo "==> Active: atlantis.service"
+    else
+        systemctl --user enable atlantis.service
+        echo "==> Systemd service enabled; start from a Wayland session after its environment is imported."
+    fi
 fi
 
 if [ "$INSTALL_AUTOSTART" = true ]; then
