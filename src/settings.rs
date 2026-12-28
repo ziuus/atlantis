@@ -40,7 +40,7 @@ pub enum SettingsAction {
     SetBlur(f32),
     SetPanelLayout(crate::appearance::PanelLayout),
     SetSubGlass(crate::appearance::SubGlassMode),
-    SetPureBw(bool),
+    SetColorTheme(u8),
     SetDockIcons(DockIconStyle),
     SetDockMode(BottomDockMode),
     SetEdgePosition(EdgePosition),
@@ -76,7 +76,7 @@ enum Hit {
     Blur(u8),
     PanelLayout(u8),
     SubGlass(u8),
-    PureBw(bool),
+    ColorTheme(u8),
     DockIcon(u8),
     DockMode(u8),
     EdgePos(u8),
@@ -151,6 +151,8 @@ pub struct SettingsWidget {
     pub app_backdrop_solid: bool,
     pub tray_strip: bool,
     pub pure_bw: bool,
+    /// 0=B&W, 1=Ocean, 2=Purple, 3=Emerald, 4=Crimson, 5=Amber
+    pub color_theme_idx: u8,
     pub launcher_details: bool,
     pub launcher_descriptions: bool,
     pub island_auto_hide: bool,
@@ -245,6 +247,7 @@ impl SettingsWidget {
             app_backdrop_solid: false,
             tray_strip: false,
             pure_bw: true,
+            color_theme_idx: 0,
             launcher_details: false,
             launcher_descriptions: true,
             island_auto_hide: false,
@@ -439,7 +442,8 @@ impl SettingsWidget {
                         return Some(Hit::SubGlass(seg2()));
                     }
                     if (372.0..=412.0).contains(&ly) {
-                        return Some(Hit::PureBw(seg2() == 0));
+                        let seg6 = ((lx - 166.0) / (348.0 / 6.0)).floor().clamp(0.0, 5.0) as u8;
+                        return Some(Hit::ColorTheme(seg6));
                     }
                     if (428.0..=468.0).contains(&ly) {
                         if lx < 276.0 {
@@ -548,7 +552,7 @@ impl SettingsWidget {
                         };
                         self.pending_action = SettingsAction::SetBlur(r);
                     }
-                    Hit::PureBw(b) => self.pending_action = SettingsAction::SetPureBw(b),
+                    Hit::ColorTheme(idx) => self.pending_action = SettingsAction::SetColorTheme(idx),
                     Hit::LauncherDet => self.pending_action = SettingsAction::ToggleLauncherDetails,
                     Hit::LauncherDesc => self.pending_action = SettingsAction::ToggleLauncherDesc,
                     Hit::IslandAutoHide => {
@@ -647,8 +651,8 @@ impl SettingsWidget {
             | Hit::EdgePos(v)
             | Hit::PanelLayout(v)
             | Hit::SubGlass(v)
-            | Hit::ClockMode(v) => v.hash(&mut h),
-            Hit::PureBw(b) => b.hash(&mut h),
+            | Hit::ClockMode(v)
+            | Hit::ColorTheme(v) => v.hash(&mut h),
             _ => {}
         }
         h.finish()
@@ -695,6 +699,7 @@ impl SettingsWidget {
         (self.style_mode as i32).hash(&mut h);
         (self.blur_radius as i32).hash(&mut h);
         self.pure_bw.hash(&mut h);
+        self.color_theme_idx.hash(&mut h);
         self.launcher_details.hash(&mut h);
         self.launcher_descriptions.hash(&mut h);
         self.island_auto_hide.hash(&mut h);
@@ -1121,10 +1126,14 @@ impl SettingsWidget {
                 seg_row(
                     buf,
                     392.0,
-                    "Ink Mode",
+                    "Color",
                     &[
-                        ("Pure B/W", self.pure_bw, Hit::PureBw(true)),
-                        ("Accent", !self.pure_bw, Hit::PureBw(false)),
+                        ("B&W", self.color_theme_idx == 0, Hit::ColorTheme(0)),
+                        ("Ocean", self.color_theme_idx == 1, Hit::ColorTheme(1)),
+                        ("Purple", self.color_theme_idx == 2, Hit::ColorTheme(2)),
+                        ("Green", self.color_theme_idx == 3, Hit::ColorTheme(3)),
+                        ("Red", self.color_theme_idx == 4, Hit::ColorTheme(4)),
+                        ("Amber", self.color_theme_idx == 5, Hit::ColorTheme(5)),
                     ],
                 );
 

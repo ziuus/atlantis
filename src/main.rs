@@ -885,6 +885,18 @@ impl ShellApp {
         self.settings.app_backdrop_solid = self.island.app_backdrop_solid;
         self.settings.tray_strip = self.tray.enabled;
         self.settings.pure_bw = self.island.pure_bw;
+        self.settings.color_theme_idx = if self.island.pure_bw {
+            0
+        } else {
+            match self.island.accent_color {
+                [30, 144, 255] => 1,
+                [140, 108, 255] => 2,
+                [34, 197, 94] => 3,
+                [239, 68, 68] => 4,
+                [245, 158, 11] => 5,
+                _ => 1,
+            }
+        };
         self.settings.launcher_details = self.launcher.show_details;
         self.settings.launcher_descriptions = self.launcher.show_descriptions;
         self.settings.island_auto_hide = self.island.auto_hide;
@@ -994,27 +1006,50 @@ impl ShellApp {
                 self.settings.overlay_dirty = true;
                 self.settings.needs_redraw = true;
             }
-            SettingsAction::SetPureBw(bw) => {
+            SettingsAction::SetColorTheme(idx) => {
+                let (name, bw, ac) = match idx {
+                    1 => ("ocean", false, [30u8, 144, 255]),
+                    2 => ("purple", false, [140u8, 108, 255]),
+                    3 => ("emerald", false, [34u8, 197, 94]),
+                    4 => ("crimson", false, [239u8, 68, 68]),
+                    5 => ("amber", false, [245u8, 158, 11]),
+                    _ => ("bw", true, [0u8, 0, 0]),
+                };
                 self.island.pure_bw = bw;
                 self.launcher.pure_bw = bw;
                 self.clock.pure_bw = bw;
                 self.todo.pure_bw = bw;
+                self.control_center.pure_bw = bw;
                 self.dock.pure_bw = bw;
                 self.power_menu.pure_bw = bw;
                 self.settings.pure_bw = bw;
+                self.settings.color_theme_idx = idx;
+                self.island.accent_color = ac;
+                self.launcher.accent_color = ac;
+                self.clock.accent_color = ac;
+                self.todo.accent_color = ac;
+                self.control_center.accent_color = ac;
+                self.dock.accent_color = ac;
+                self.power_menu.accent_color = ac;
+                self.settings.accent_color = ac;
                 self.persist_config_patch(|v| {
+                    v["color_theme"] = serde_json::json!(name);
                     v["pure_bw"] = serde_json::json!(bw);
+                    v["accent_color"] = serde_json::json!(ac);
                 });
                 self.clock.overlay_dirty = true;
                 self.todo.overlay_dirty = true;
+                self.control_center.overlay_dirty = true;
                 self.dock.overlay_dirty = true;
                 self.island.overlay_dirty = true;
                 self.launcher.overlay_dirty = true;
                 self.settings.overlay_dirty = true;
                 self.clock.needs_redraw = true;
                 self.todo.needs_redraw = true;
+                self.control_center.needs_redraw = true;
                 self.dock.needs_redraw = true;
                 self.island.needs_redraw = true;
+                self.launcher.needs_redraw = true;
                 self.settings.needs_redraw = true;
             }
             SettingsAction::ToggleLauncherDetails => {
@@ -1373,7 +1408,9 @@ impl ShellApp {
                 self.power_menu.overlay_dirty = true;
                 self.launcher.overlay_dirty = true;
                 // color_theme: "bw" (default pure #000/#fff), "slate"/"glass", or named accent ("ocean", "purple", "emerald", "crimson", "amber")
+                let mut color_theme_applied = false;
                 if let Some(ct) = val.get("color_theme").and_then(|v| v.as_str()) {
+                    color_theme_applied = true;
                     let (bw, ac) = match ct.to_lowercase().as_str() {
                         "bw" | "black_white" | "monochrome" | "default" => (true, [0, 0, 0]),
                         "slate" | "glass" => (false, [18, 108, 224]),
@@ -1399,16 +1436,18 @@ impl ShellApp {
                     self.dock.accent_color = ac;
                     self.launcher.accent_color = ac;
                 }
-                // accent_color: accepts [r,g,b] array or "#rrggbb" hex string
-                if let Some(ac_val) = val.get("accent_color") {
-                    let ac = parse_color(ac_val).unwrap_or([18, 108, 224]);
-                    self.clock.accent_color = ac;
-                    self.island.accent_color = ac;
-                    self.todo.accent_color = ac;
-                    self.control_center.accent_color = ac;
-                    self.power_menu.accent_color = ac;
-                    self.dock.accent_color = ac;
-                    self.launcher.accent_color = ac;
+                // accent_color: only overrides when no named color_theme is present
+                if !color_theme_applied {
+                    if let Some(ac_val) = val.get("accent_color") {
+                        let ac = parse_color(ac_val).unwrap_or([18, 108, 224]);
+                        self.clock.accent_color = ac;
+                        self.island.accent_color = ac;
+                        self.todo.accent_color = ac;
+                        self.control_center.accent_color = ac;
+                        self.power_menu.accent_color = ac;
+                        self.dock.accent_color = ac;
+                        self.launcher.accent_color = ac;
+                    }
                 }
                 // pure_bw: exact #000/#fff for primary text ink
                 if let Some(bw) = val.get("pure_bw").and_then(|v| v.as_bool()) {
