@@ -606,15 +606,33 @@ impl RightControlState {
         // Subtle translucent glass capsule fill in Glass mode so buttons separate cleanly from busy backdrops
         let tile_bg = if use_glass_tiles {
             if is_light {
-                [255, 255, 255, 26]
+                [255, 255, 255, 38]
             } else {
-                [0, 0, 0, 22]
+                [0, 0, 0, 36]
             }
         } else if is_light {
             [0, 0, 0, 6]
         } else {
             [255, 255, 255, 4]
         };
+        if self.view == CcView::Main && use_glass_tiles {
+            let panel_scrim = if is_light {
+                [255, 255, 255, 34]
+            } else {
+                [0, 0, 0, 44]
+            };
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                content_w,
+                content_h,
+                content_w as f32 * 0.5,
+                content_h as f32 * 0.5,
+                content_w as f32 * 0.5 - 2.0,
+                content_h as f32 * 0.5 - 2.0,
+                26.0,
+                panel_scrim,
+            );
+        }
         // Luminous Apple macOS 26 porcelain white active pills on BOTH light & dark glass
         // (avoids heavy black charcoal slabs on airy light skies).
         let active_rgb = if accent == [0, 0, 0] {
@@ -2256,11 +2274,6 @@ impl ControlCenterWidget {
             let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
             let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(16);
 
-            let cc_blur = if eff_style >= 1.5 && !self.power_save {
-                self.blur_radius.max(7.5)
-            } else {
-                self.blur_radius
-            };
             if !is_frag || t <= 0.35 {
                 let outer_alpha = if is_frag {
                     ((0.35 - t) / 0.35).clamp(0.0, 1.0)
@@ -2278,15 +2291,15 @@ impl ControlCenterWidget {
                             self.current_h / self.height as f32,
                         )
                         .curvature(22.0)
-                        .bevel(26.0 + motion_speed * 6.0)
-                        .refraction(30.0 + motion_speed * 10.0)
-                        .dispersion(0.18 + motion_speed * 0.06)
-                        .blur(cc_blur)
+                        .bevel(24.0 + motion_speed * 6.0)
+                        .refraction(28.0 + motion_speed * 10.0)
+                        .dispersion(0.16 + motion_speed * 0.06)
+                        .blur(self.blur_radius)
                         .tint(0.0, 0.0, outer_alpha, is_light_f32)
                         .roughness(-1.0)
-                        .specular(1.75 + motion_speed * 0.65)
-                        .fresnel(0.90 + motion_speed * 0.10)
-                        .rim_boost(1.55 + motion_speed * 0.35)
+                        .specular(1.65 + motion_speed * 0.55)
+                        .fresnel(0.88 + motion_speed * 0.12)
+                        .rim_boost(1.45 + motion_speed * 0.35)
                         .style_mode(eff_style)
                         .element_type(27.0)
                         .deformation(0.0)
@@ -2294,15 +2307,21 @@ impl ControlCenterWidget {
                 );
             }
 
-            if (is_frag || is_sub_glass) && t > 0.35 {
-                let tile_a = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+            // During fast open/close spring on unified Glass, animate only the outer tray (1 quad)
+            // and bring in the 12 nested glass wells once settled (>0.88) to avoid 13-quad GPU stalls.
+            if (is_frag && t > 0.35) || (is_sub_glass && t > 0.88) {
+                let tile_a = if is_frag {
+                    ((t - 0.35) / 0.65).clamp(0.0, 1.0)
+                } else {
+                    ((t - 0.88) / 0.12).clamp(0.0, 1.0)
+                };
                 let slide_y = ((1.0 - t) * -16.0) as i32 as f32;
                 let left = card_left_exp;
                 let top = card_top + slide_y;
                 let gp = crate::appearance::GlassParams {
                     surf_w: self.width as f32,
                     surf_h: self.height as f32,
-                    blur_radius: cc_blur,
+                    blur_radius: self.blur_radius,
                     style_mode: eff_style,
                     is_light: is_light_f32,
                     alpha: tile_a,
