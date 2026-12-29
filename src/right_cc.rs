@@ -2045,7 +2045,11 @@ impl ControlCenterWidget {
     fn overlay_key(&self, t: f32) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        ((t * 36.0) as i32).hash(&mut h);
+        let expanded = t > 0.35;
+        expanded.hash(&mut h);
+        if !expanded {
+            ((t * 24.0) as i32).hash(&mut h);
+        }
         self.content_key().hash(&mut h);
         h.finish()
     }
@@ -2116,42 +2120,16 @@ impl ControlCenterWidget {
                     );
                     self.last_content_key = ckey;
                 }
-                let alpha = ((t - 0.1) / 0.9).clamp(0.0, 1.0);
-                let alpha_q = (alpha * 256.0).round() as u32;
-                let slide_y = ((1.0 - t) * -16.0) as i32;
                 let dst_x = self.card_left_expanded() as usize;
                 let stride_src = cw * 4;
                 let stride_dst = self.width as usize * 4;
-                let vis_rows = ((ch as f32 * t).ceil() as usize).clamp(1, ch);
-                for row in 0..vis_rows {
-                    let ty = (row as i32 + card_top as i32 + slide_y)
-                        .clamp(0, self.height as i32 - 1) as usize;
+                for row in 0..ch {
+                    let ty = (row as i32 + card_top as i32).clamp(0, self.height as i32 - 1) as usize;
                     let ss = row * stride_src;
                     let ds = ty * stride_dst + dst_x * 4;
-                    if ds + stride_src <= self.overlay_buffer.len() && alpha_q > 0 {
-                        if alpha_q >= 255 {
-                            self.overlay_buffer[ds..ds + stride_src]
-                                .copy_from_slice(&self.content_buffer[ss..ss + stride_src]);
-                        } else {
-                            for i in 0..cw {
-                                let si = ss + i * 4;
-                                let src_a = self.content_buffer[si + 3] as u32;
-                                if src_a == 0 {
-                                    continue;
-                                }
-                                let a = (src_a * alpha_q) >> 8;
-                                if a > 0 {
-                                    let di = ds + i * 4;
-                                    self.overlay_buffer[di] =
-                                        ((self.content_buffer[si] as u32 * alpha_q) >> 8) as u8;
-                                    self.overlay_buffer[di + 1] =
-                                        ((self.content_buffer[si + 1] as u32 * alpha_q) >> 8) as u8;
-                                    self.overlay_buffer[di + 2] =
-                                        ((self.content_buffer[si + 2] as u32 * alpha_q) >> 8) as u8;
-                                    self.overlay_buffer[di + 3] = a as u8;
-                                }
-                            }
-                        }
+                    if ds + stride_src <= self.overlay_buffer.len() {
+                        self.overlay_buffer[ds..ds + stride_src]
+                            .copy_from_slice(&self.content_buffer[ss..ss + stride_src]);
                     }
                 }
             }
@@ -2279,6 +2257,11 @@ impl ControlCenterWidget {
             let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
             let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(16);
 
+            let ov_fade = if t > 0.35 {
+                -((t - 0.35) / 0.65).clamp(0.001, 1.0)
+            } else {
+                0.0
+            };
             if !is_frag || t <= 0.35 {
                 let outer_alpha = if is_frag {
                     ((0.35 - t) / 0.35).clamp(0.0, 1.0)
@@ -2300,7 +2283,7 @@ impl ControlCenterWidget {
                         .refraction(28.0 + motion_speed * 10.0)
                         .dispersion(0.16 + motion_speed * 0.06)
                         .blur(self.blur_radius)
-                        .tint(0.0, 0.0, outer_alpha, is_light_f32)
+                        .tint(ov_fade, 0.0, outer_alpha, is_light_f32)
                         .roughness(-1.0)
                         .specular(1.65 + motion_speed * 0.55)
                         .fresnel(0.88 + motion_speed * 0.12)
