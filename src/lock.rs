@@ -289,16 +289,6 @@ fn zone_is_light(crop: Option<&[u8]>, w: u32, h: u32, cx: f32, cy: f32, hw: i32,
     }
 }
 
-fn pure_ink(is_light: bool, alpha: f32) -> [u8; 4] {
-    fade_col(
-        if is_light {
-            [0, 0, 0, 255]
-        } else {
-            [255, 255, 255, 255]
-        },
-        alpha,
-    )
-}
 
 fn blend_px(buf: &mut [u8], w: u32, h: u32, x: i32, y: i32, col: [u8; 4], cov: f32) {
     if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
@@ -672,6 +662,8 @@ struct LockConfig {
     theme_mode: u32,
     blur_radius: f32,
     accent: [u8; 3],
+    pure_bw: bool,
+    wallpaper_accent: bool,
 }
 
 impl LockConfig {
@@ -681,6 +673,8 @@ impl LockConfig {
             theme_mode: 0,
             blur_radius: 0.0,
             accent: [18, 108, 224],
+            pure_bw: true,
+            wallpaper_accent: false,
         };
         let home = std::env::var("HOME").unwrap_or_default();
         let path = format!("{home}/.config/atlantis/config.json");
@@ -702,6 +696,19 @@ impl LockConfig {
                             arr[1].as_u64().unwrap_or(108) as u8,
                             arr[2].as_u64().unwrap_or(224) as u8,
                         ];
+                    }
+                }
+                if let Some(bw) = val.get("pure_bw").and_then(|v| v.as_bool()) {
+                    cfg.pure_bw = bw;
+                }
+                if let Some(ct) = val.get("color_theme").and_then(|v| v.as_str()) {
+                    let low = ct.to_ascii_lowercase();
+                    if matches!(low.as_str(), "wallpaper" | "auto" | "dynamic") {
+                        cfg.wallpaper_accent = true;
+                        cfg.pure_bw = false;
+                    } else {
+                        cfg.pure_bw =
+                            matches!(low.as_str(), "bw" | "black_white" | "monochrome" | "default");
                     }
                 }
             }
@@ -871,6 +878,20 @@ impl LockApp {
             };
             let cx = w as f32 * 0.5;
             let cy = h as f32 * 0.5;
+            let active_accent = if self.cfg.wallpaper_accent {
+                st.wallpaper_crop
+                    .as_deref()
+                    .map(|crop| crate::theme::extract_wallpaper_accent(crop, w, h))
+                    .unwrap_or(self.cfg.accent)
+            } else {
+                self.cfg.accent
+            };
+            let pure_ink = |is_light: bool, alpha: f32| {
+                fade_col(
+                    crate::theme::sloped_ink(is_light, self.cfg.pure_bw, active_accent),
+                    alpha,
+                )
+            };
             let shadow = [0, 0, 0, 0];
 
             let date_y = cy - 208.0 + clock_dy;

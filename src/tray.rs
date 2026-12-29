@@ -147,6 +147,8 @@ pub struct TrayWidget {
     last_key: u64,
     pub needs_redraw: bool,
     pub needs_input_region_update: bool,
+    pub accent_color: [u8; 3],
+    pub pure_bw: bool,
     font: QuicksandFont,
 }
 
@@ -214,6 +216,8 @@ impl TrayWidget {
             last_key: 0,
             needs_redraw: false,
             needs_input_region_update: true,
+            accent_color: [18, 108, 224],
+            pure_bw: true,
             font: QuicksandFont::new(),
         }
     }
@@ -487,11 +491,7 @@ impl TrayWidget {
             } else {
                 self.overlay_buffer.fill(0);
             }
-            let ink = if is_light {
-                [0, 0, 0, 255]
-            } else {
-                [255, 255, 255, 255]
-            };
+            let ink = crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
             let hover_bg = if is_light {
                 [0, 0, 0, 12]
             } else {

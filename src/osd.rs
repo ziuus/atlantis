@@ -89,6 +89,8 @@ pub struct OsdWidget {
     pub theme_mode: u32,
     pub blur_radius: f32,
     pub power_save: bool,
+    pub accent_color: [u8; 3],
+    pub pure_bw: bool,
     font: QuicksandFont,
 }
 
@@ -172,6 +174,8 @@ impl OsdWidget {
             theme_mode: 0,
             blur_radius: 6.0,
             power_save: false,
+            accent_color: [18, 108, 224],
+            pure_bw: true,
             font: QuicksandFont::new(),
         }
     }
@@ -316,20 +320,12 @@ impl OsdWidget {
                 self.overlay_buffer.fill(0);
             }
             let is_light = self.effective_is_light();
-            let ink = if is_light {
-                [0, 0, 0, 255]
-            } else {
-                [255, 255, 255, 255]
-            };
-            let inv_ink = if is_light {
-                [255, 255, 255, 255]
-            } else {
-                [0, 0, 0, 255]
-            };
+            let ink = crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
+            let inv_ink = crate::theme::sloped_ink(!is_light, self.pure_bw, self.accent_color);
             let shadow = if is_light {
                 [0, 0, 0, 0]
             } else {
-                [0, 0, 0, 100]
+                crate::theme::sloped_shadow(self.pure_bw, self.accent_color, 100)
             };
             let cx = self.width as f32 * 0.5;
             let cy = self.height as f32 * 0.5;
