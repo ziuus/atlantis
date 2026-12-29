@@ -49,6 +49,7 @@ mod live_backdrop;
 mod lock;
 mod osd;
 mod pacing;
+mod packs;
 mod power_menu;
 mod right_cc;
 mod ripple;
@@ -2280,6 +2281,96 @@ fn handle_cli_if_present() -> Option<i32> {
                 }
             }
             Some(0)
+        }
+        "pack" | "packs" => {
+            let sub = args.get(1).map(|s| s.as_str()).unwrap_or("list");
+            match sub {
+                "list" | "ls" => {
+                    let found = packs::list_available_packs();
+                    if found.is_empty() {
+                        println!("No packs found (checked ~/.local/share/atlantis/packs)");
+                    } else {
+                        for (p, dir) in found {
+                            println!(
+                                "{:<18} {:<18} [{}]  {}",
+                                p.id,
+                                p.name,
+                                dir.display(),
+                                p.tagline
+                            );
+                        }
+                    }
+                    Some(0)
+                }
+                "apply" => {
+                    let Some(target) = args.get(2) else {
+                        eprintln!("usage: atlantis pack apply <id-or-path>");
+                        return Some(2);
+                    };
+                    match packs::resolve_pack(target) {
+                        Ok((pack, wp_opt)) => {
+                            let settings = pack.settings.clone();
+                            update_config_json(|obj| {
+                                for (k, v) in &settings {
+                                    obj.insert(k.clone(), v.clone());
+                                }
+                            });
+                            if let Some(wp) = wp_opt {
+                                let wp_str = wp.to_string_lossy().to_string();
+                                let _ = std::process::Command::new("awww")
+                                    .args(["img", &wp_str, "--transition-type", "grow"])
+                                    .status()
+                                    .or_else(|_| {
+                                        std::process::Command::new("swww")
+                                            .args(["img", &wp_str])
+                                            .status()
+                                    });
+                            }
+                            let live = send_fifo_cmd("reload");
+                            println!(
+                                "applied pack '{}' ({}){}",
+                                pack.name,
+                                pack.id,
+                                if live {
+                                    " — live reloaded"
+                                } else {
+                                    " — saved"
+                                }
+                            );
+                            Some(0)
+                        }
+                        Err(e) => {
+                            eprintln!("pack apply failed: {e}");
+                            Some(1)
+                        }
+                    }
+                }
+                "export" => {
+                    let Some(id) = args.get(2) else {
+                        eprintln!("usage: atlantis pack export <id> [name] [tagline]");
+                        return Some(2);
+                    };
+                    let name = args.get(3).map(|s| s.as_str()).unwrap_or(id.as_str());
+                    let tagline = args
+                        .get(4)
+                        .map(|s| s.as_str())
+                        .unwrap_or("Custom Atlantis Living Desktop Pack");
+                    match packs::export_current_pack(id, name, tagline) {
+                        Ok(path) => {
+                            println!("exported pack manifest: {}", path.display());
+                            Some(0)
+                        }
+                        Err(e) => {
+                            eprintln!("pack export failed: {e}");
+                            Some(1)
+                        }
+                    }
+                }
+                _ => {
+                    eprintln!("usage: atlantis pack <list | apply <id-or-path> | export <id> [name] [tagline]>");
+                    Some(2)
+                }
+            }
         }
         "update" => {
             let home = std::env::var("HOME").unwrap_or_default();

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "fuji-dawn",
+  "name": "Fuji Dawn",
+  "tagline": "Rose-indigo crystal refraction with calm dusk shadows and clean borders.",
+  "author": "Atlantis Studio",
+  "price_tier": "paid",
+  "wallpaper": "wallpaper.jpg",
+  "settings": {
+    "style_mode": 2.0,
+    "theme_mode": 0,
+    "color_theme": "wallpaper",
+    "pure_bw": false,
+    "blur_radius": 0.0,
+    "app_backdrop_solid": true,
+    "hover_effects": true,
+    "center_hero": {
+      "enabled": true,
+      "clock_theme": "liquid_glass"
+    }
+  }
+}
