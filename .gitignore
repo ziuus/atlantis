@@ -5,3 +5,4 @@ target/
 *.swo
 __pycache__/
 *.pyc
+dist/
