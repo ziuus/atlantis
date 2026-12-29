@@ -838,6 +838,7 @@ pub struct IslandWidget {
     pub panel_layout: crate::appearance::PanelLayout,
     pub sub_glass: crate::appearance::SubGlassMode,
     pub bar_style: crate::appearance::BarStyle,
+    pub show_clock: bool,
     pub radius_preset: crate::appearance::RadiusPreset,
     pub radius_px: Option<f32>,
     pub app_backdrop_solid: bool,
@@ -1494,6 +1495,7 @@ impl IslandWidget {
             panel_layout: crate::appearance::PanelLayout::Unified,
             sub_glass: crate::appearance::SubGlassMode::Flat,
             bar_style: crate::appearance::BarStyle::Pill,
+            show_clock: false,
             radius_preset: crate::appearance::RadiusPreset::Pill,
             radius_px: None,
             app_backdrop_solid: true,
@@ -1549,11 +1551,7 @@ impl IslandWidget {
             if self.bar_style == crate::appearance::BarStyle::Topbar {
                 (self.width as f32 * 0.5, 36.0, 0.0)
             } else {
-                (
-                    Tokens::ISLAND_COMPACT_W * 0.5,
-                    Tokens::ISLAND_COMPACT_H,
-                    self.target_y,
-                )
+                (self.target_w * 0.5, Tokens::ISLAND_COMPACT_H, self.target_y)
             }
         } else {
             (self.target_w * 0.5, self.target_h, self.current_y)
@@ -2080,6 +2078,8 @@ impl IslandWidget {
             (self.width as f32).max(640.0)
         } else if self.music.is_playing {
             236.0
+        } else if self.show_clock {
+            286.0
         } else {
             COMPACT_PILL_W
         }
@@ -4139,6 +4139,113 @@ impl IslandWidget {
                             wave,
                             1.0,
                             col_ink,
+                        );
+                    }
+                } else if self.show_clock {
+                    // ── All-In-One Single-Island Pill (286px: Live Clock • Workspace Dots • Battery • Bell) ──
+                    let pill_left = island_cx - island_w * 0.5;
+                    let pill_right = island_cx + island_w * 0.5;
+                    let time_s = chrono::Local::now().format("%H:%M").to_string();
+                    self.font.draw_text_centered_y(
+                        buf,
+                        self.width,
+                        self.height,
+                        &time_s,
+                        pill_left + 18.0,
+                        island_cy,
+                        12.4,
+                        col_ink,
+                        col_shadow,
+                        FontWeight::SemiBold,
+                    );
+
+                    let ws_id = Self::query_active_workspace().clamp(1, 5) as usize;
+                    let total_dots = 5usize;
+                    let step = 11.0f32;
+                    let start_x = island_cx - ((total_dots - 1) as f32 * step) * 0.5 - 6.0;
+                    let active_dot_col = if self.pure_bw {
+                        col_ink
+                    } else {
+                        [
+                            self.accent_color[0],
+                            self.accent_color[1],
+                            self.accent_color[2],
+                            245,
+                        ]
+                    };
+                    for i in 1..=total_dots {
+                        let dx = start_x + ((i - 1) as f32) * step;
+                        if i == ws_id {
+                            UIFont::draw_rounded_rect_fill(
+                                buf,
+                                self.width,
+                                self.height,
+                                dx,
+                                island_cy,
+                                5.5,
+                                2.3,
+                                2.3,
+                                active_dot_col,
+                            );
+                        } else {
+                            let dot_c = if is_light {
+                                [8, 12, 20, 58]
+                            } else {
+                                [245, 247, 250, 48]
+                            };
+                            UIFont::draw_rounded_rect_fill(
+                                buf,
+                                self.width,
+                                self.height,
+                                dx,
+                                island_cy,
+                                1.8,
+                                1.8,
+                                1.8,
+                                dot_c,
+                            );
+                        }
+                    }
+
+                    let bat_s = format!("{}%", self.sys_stats.bat_pct);
+                    let bw = self.font.measure_text(&bat_s, 11.4, FontWeight::Medium);
+                    let bell_x = pill_right - 19.0;
+                    self.font.draw_text_centered_y(
+                        buf,
+                        self.width,
+                        self.height,
+                        &bat_s,
+                        bell_x - 14.0 - bw,
+                        island_cy,
+                        11.4,
+                        [col_ink[0], col_ink[1], col_ink[2], 195],
+                        col_shadow,
+                        FontWeight::Medium,
+                    );
+                    UIFont::draw_bell_icon(
+                        buf,
+                        self.width,
+                        self.height,
+                        bell_x,
+                        island_cy,
+                        6.2,
+                        if self.notif_history.is_empty() {
+                            [col_ink[0], col_ink[1], col_ink[2], 185]
+                        } else {
+                            col_ink
+                        },
+                    );
+                    if !self.notif_history.is_empty() {
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            bell_x + 5.0,
+                            island_cy - 5.0,
+                            2.0,
+                            2.0,
+                            2.0,
+                            [255, 69, 58, 240],
                         );
                     }
                 } else {
@@ -6485,9 +6592,10 @@ impl IslandWidget {
         self.accent_color.hash(&mut h);
         (self.dock_mode as u32).hash(&mut h);
         self.bar_style.hash(&mut h);
+        self.show_clock.hash(&mut h);
         self.radius_preset.hash(&mut h);
         self.radius_px.map(f32::to_bits).hash(&mut h);
-        if self.bar_style == crate::appearance::BarStyle::Topbar
+        if (self.bar_style == crate::appearance::BarStyle::Topbar || self.show_clock)
             && self.mode == IslandMode::CompactPill
         {
             chrono::Local::now().format("%H%M").to_string().hash(&mut h);

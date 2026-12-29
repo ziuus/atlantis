@@ -1753,6 +1753,15 @@ impl ShellApp {
                         self.island
                             .set_bar_style(crate::appearance::BarStyle::from_str(bs));
                     }
+                    if let Some(sc) = isl.get("show_clock").and_then(|v| v.as_bool()) {
+                        self.island.show_clock = sc;
+                        if self.island.mode == island::IslandMode::CompactPill {
+                            self.island.target_w = if sc { 286.0 } else { island::COMPACT_PILL_W };
+                        }
+                        self.island.overlay_dirty = true;
+                        self.island.needs_input_region_update = true;
+                        self.island.needs_redraw = true;
+                    }
                 }
 
                 if let Some(dk) = val.get("dock") {

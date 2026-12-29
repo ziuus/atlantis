@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "slate-bar",
+  "name": "Slate Bar",
+  "tagline": "Flush full-width Waybar-style top strip, sharp 6px geometry, and compact controls.",
+  "author": "Atlantis Studio",
+  "price_tier": "paid",
+  "min_atlantis_version": "0.1.0",
+  "platforms": ["linux", "windows"],
+  "supported_compositors": ["hyprland", "sway", "niri", "wlroots"],
+  "features": ["topbar_shell", "sharp_geometry", "compact_cc", "editorial_clock", "auto_hide_dock"],
+  "settings": {
+    "style_mode": 1.0,
+    "theme_mode": 0,
+    "color_theme": "wallpaper",
+    "pure_bw": false,
+    "blur_radius": 0.0,
+    "app_backdrop_solid": true,
+    "hover_effects": true,
+    "panel_layout": "unified",
+    "sub_glass": "flat",
+    "radius_preset": "sharp",
+    "radius_px": 6,
+    "tray_strip": true,
+    "font_scale": 1.0,
+    "clock": { "enabled": true, "boxes": ["greeting", "telemetry", "quick_apps"] },
+    "todo": { "enabled": true },
+    "dock": { "enabled": true, "mode": "auto_hide", "icon_style": "mono" },
+    "island": {
+      "bar_style": "topbar",
+      "show_clock": false,
+      "auto_hide": false,
+      "hover_to_expand": false,
+      "anim_speed": 1.1
+    },
+    "control_center": {
+      "enabled": true,
+      "layout": "compact",
+      "rows": ["connectivity", "toggles", "sliders"]
+    },
+    "center_hero": {
+      "enabled": true,
+      "clock_theme": "white",
+      "layout": "editorial",
+      "show_glass_card": false,
+      "vertical_offset": 0
+    }
+  }
+}

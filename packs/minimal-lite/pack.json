@@ -39,6 +39,7 @@
     },
     "island": {
       "bar_style": "pill",
+      "show_clock": true,
       "auto_hide": false,
       "hover_to_expand": true,
       "anim_speed": 1.15

@@ -382,8 +382,14 @@ mod tests {
             assert_eq!(BarStyle::from_str(bs.as_str()), bs);
             assert_eq!(ClockLayout::from_str(cl.as_str()), cl);
             assert_eq!(CcLayout::from_str(cc.as_str()), cc);
+            let show_clock = pack
+                .settings
+                .get("island")
+                .and_then(|i| i.get("show_clock"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let sig = format!(
-                "{}|{}|{}|{}|{}",
+                "{}|{}|{}|{}|{}|{}",
                 rp.as_str(),
                 bs.as_str(),
                 cl.as_str(),
@@ -391,14 +397,15 @@ mod tests {
                 pack.settings
                     .get("panel_layout")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("")
+                    .unwrap_or(""),
+                show_clock
             );
             assert!(
                 signatures.insert(sig.clone()),
                 "duplicate pack architecture signature: {sig}"
             );
         }
-        assert_eq!(signatures.len(), 4);
+        assert_eq!(signatures.len(), 6);
     }
 
     #[test]
