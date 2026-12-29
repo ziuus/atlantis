@@ -422,10 +422,13 @@ impl SettingsWidget {
             }));
         }
         if self.tab == SettingsTab::Packs && (26.0..=514.0).contains(&lx) {
-            let count = self.cached_packs.len().min(5);
+            let count = self.cached_packs.len().min(6);
             for i in 0..count {
-                let y0 = 94.0 + i as f32 * 76.0;
-                if (y0..=y0 + 66.0).contains(&ly) {
+                let col = i % 2;
+                let row = i / 2;
+                let x0 = 26.0 + col as f32 * 250.0;
+                let y0 = 86.0 + row as f32 * 126.0;
+                if (x0..=x0 + 238.0).contains(&lx) && (y0..=y0 + 114.0).contains(&ly) {
                     return Some(Hit::Pack(i));
                 }
             }
@@ -1392,46 +1395,38 @@ impl SettingsWidget {
                         FontWeight::Medium,
                     );
                 } else {
-                    for (i, (pack, _dir)) in self.cached_packs.iter().take(5).enumerate() {
-                        let card_cy = top + 127.0 + i as f32 * 76.0;
+                    for (i, (pack, _dir)) in self.cached_packs.iter().take(6).enumerate() {
+                        let col = i % 2;
+                        let row = i / 2;
+                        let card_x0 = left + 26.0 + col as f32 * 250.0;
+                        let card_cx = card_x0 + 119.0;
+                        let card_cy = top + 143.0 + row as f32 * 126.0;
                         let ht = self.hover_ramp.get(Self::hit_key(Hit::Pack(i)));
                         let card_bg = crate::appearance::HoverRamp::lerp_rgba(tile, tile_hi, ht);
                         UIFont::draw_rounded_rect_fill(
                             buf,
                             self.width,
                             self.height,
-                            left + CARD_W * 0.5,
+                            card_cx,
                             card_cy,
-                            244.0,
-                            32.0,
+                            119.0,
+                            57.0,
                             14.0,
                             card_bg,
                         );
-                        let (ni, ns) = text_ink(left + 120.0, card_cy - 9.0, 90, 10);
+                        let (ni, ns) = text_ink(card_x0 + 70.0, card_cy - 30.0, 90, 10);
+                        let name_s: String = pack.name.chars().take(16).collect();
                         self.font.draw_text_centered_y(
                             buf,
                             self.width,
                             self.height,
-                            &pack.name,
-                            left + 44.0,
-                            card_cy - 9.0,
+                            &name_s,
+                            card_x0 + 14.0,
+                            card_cy - 30.0,
                             14.0,
                             ni,
                             ns,
                             FontWeight::SemiBold,
-                        );
-                        let (ti, ts) = text_ink(left + 200.0, card_cy + 11.0, 160, 8);
-                        self.font.draw_text_centered_y(
-                            buf,
-                            self.width,
-                            self.height,
-                            &pack.tagline,
-                            left + 44.0,
-                            card_cy + 11.0,
-                            11.5,
-                            [ti[0], ti[1], ti[2], 210],
-                            ts,
-                            FontWeight::Medium,
                         );
                         let badge = match pack.price_tier.as_str() {
                             "free" => "FREE",
@@ -1448,15 +1443,16 @@ impl SettingsWidget {
                         } else {
                             ni
                         };
+                        let badge_cx = card_x0 + 198.0;
                         UIFont::draw_rounded_rect_fill(
                             buf,
                             self.width,
                             self.height,
-                            left + 462.0,
-                            card_cy - 8.0,
-                            30.0,
-                            11.0,
-                            6.0,
+                            badge_cx,
+                            card_cy - 30.0,
+                            24.0,
+                            10.0,
+                            5.5,
                             badge_bg,
                         );
                         self.font.draw_text_centered(
@@ -1464,12 +1460,57 @@ impl SettingsWidget {
                             self.width,
                             self.height,
                             badge,
-                            left + 462.0,
-                            card_cy - 8.0,
-                            10.0,
+                            badge_cx,
+                            card_cy - 30.0,
+                            9.6,
                             badge_fg,
                             [0, 0, 0, 0],
                             FontWeight::SemiBold,
+                        );
+
+                        let (ti, ts) = text_ink(card_cx, card_cy + 14.0, 160, 8);
+                        let arch = format!(
+                            "{} · {}",
+                            pack.settings
+                                .get("panel_layout")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("unified"),
+                            pack.settings
+                                .get("radius_preset")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("pill")
+                        );
+                        self.font.draw_text_centered_y(
+                            buf,
+                            self.width,
+                            self.height,
+                            &arch,
+                            card_x0 + 14.0,
+                            card_cy - 2.0,
+                            11.0,
+                            [ti[0], ti[1], ti[2], 195],
+                            ts,
+                            FontWeight::Medium,
+                        );
+
+                        let tag: String = if pack.tagline.chars().count() > 29 {
+                            let mut s: String = pack.tagline.chars().take(28).collect();
+                            s.push('…');
+                            s
+                        } else {
+                            pack.tagline.clone()
+                        };
+                        self.font.draw_text_centered_y(
+                            buf,
+                            self.width,
+                            self.height,
+                            &tag,
+                            card_x0 + 14.0,
+                            card_cy + 24.0,
+                            11.2,
+                            [ti[0], ti[1], ti[2], 220],
+                            ts,
+                            FontWeight::Medium,
                         );
                     }
                 }
