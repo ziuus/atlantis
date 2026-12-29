@@ -305,6 +305,10 @@ impl OsdWidget {
     pub fn draw(&mut self) -> bool {
         let a = self.alpha_spring.value.clamp(0.0, 1.0);
         if a <= 0.005 && !self.visible {
+            if !self.overlay_buffer.is_empty() {
+                self.overlay_buffer = Vec::new();
+                self.overlay_dirty = true;
+            }
             if let Some(renderer) = &mut self.renderer {
                 let _ = renderer.render(&[]);
             }

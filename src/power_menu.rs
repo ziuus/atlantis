@@ -542,9 +542,12 @@ impl PowerMenuWidget {
         let t = self.open_spring.value.clamp(0.0, 1.0);
         if t <= 0.005 && !self.is_open {
             if let Some(renderer) = &mut self.renderer {
-                if !self.overlay_buffer.is_empty() && self.overlay_buffer.iter().any(|&b| b != 0) {
-                    self.overlay_buffer.fill(0);
-                    renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                if !self.overlay_buffer.is_empty() {
+                    if self.overlay_buffer.iter().any(|&b| b != 0) {
+                        self.overlay_buffer.fill(0);
+                        renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                    }
+                    self.overlay_buffer = Vec::new();
                 }
                 let _ = renderer.render(&[]);
             }

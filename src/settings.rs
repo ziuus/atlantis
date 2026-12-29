@@ -1389,8 +1389,11 @@ impl SettingsWidget {
         let t = self.open_spring.value.clamp(0.0, 1.0);
         if !self.is_open && t <= 0.005 {
             if let Some(r) = &mut self.renderer {
-                self.overlay_buffer.fill(0);
-                r.update_overlay(self.width, self.height, &self.overlay_buffer);
+                if !self.overlay_buffer.is_empty() {
+                    self.overlay_buffer.fill(0);
+                    r.update_overlay(self.width, self.height, &self.overlay_buffer);
+                    self.overlay_buffer = Vec::new();
+                }
                 self.overlay_dirty = true;
                 self.last_overlay_key = 0;
                 let _ = r.render(&[]);

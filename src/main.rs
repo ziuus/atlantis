@@ -30,6 +30,7 @@ mod center_clock;
 mod clock;
 mod compositor;
 mod config_store;
+mod dbus_notify;
 mod desktop_index;
 mod dock;
 mod dock_activation;

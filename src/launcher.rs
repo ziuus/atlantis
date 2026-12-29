@@ -2956,8 +2956,11 @@ impl LauncherWidget {
         if !self.is_open && fade <= 0.005 {
             self.overlay_dirty = false;
             if let Some(r) = &mut self.renderer {
-                self.overlay_buffer.fill(0);
-                r.update_overlay(self.width, self.height, &self.overlay_buffer);
+                if !self.overlay_buffer.is_empty() {
+                    self.overlay_buffer.fill(0);
+                    r.update_overlay(self.width, self.height, &self.overlay_buffer);
+                    self.overlay_buffer = Vec::new();
+                }
                 let _ = r.render(&[]);
             }
             return false;

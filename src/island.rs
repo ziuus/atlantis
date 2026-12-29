@@ -14,7 +14,6 @@ use smithay_client_toolkit::shell::wlr_layer::{
 use smithay_client_toolkit::shell::WaylandSurface;
 use std::fs::OpenOptions;
 use std::process::Command;
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,7 +30,6 @@ struct WindowCache {
 }
 
 static WINDOW_CACHE: Mutex<Option<WindowCache>> = Mutex::new(None);
-static DBUS_CHILD_PID: AtomicI32 = AtomicI32::new(0);
 
 pub fn safe_truncate(s: &str, max_chars: usize) -> String {
     if s.chars().count() <= max_chars {
@@ -1353,8 +1351,8 @@ impl IslandWidget {
         });
 
         let (ipc_tx, ipc_rx) = channel();
+        crate::dbus_notify::start(ipc_tx.clone(), wakeup_fd.unwrap_or(-1));
         start_fifo_listener(ipc_tx, wakeup_fd);
-        start_dbus_monitor();
         start_async_telemetry_poller();
 
         let font = UIFont::new();
@@ -7455,143 +7453,4 @@ fn start_fifo_listener(tx: Sender<IslandIpcEvent>, wakeup_fd: Option<i32>) {
                 std::thread::sleep(Duration::from_millis(1000));
             }
         });
-}
-
-fn start_dbus_monitor() {
-    let _ = std::thread::Builder::new().name("island-dbus".into()).spawn(|| {
-        let script = r#"
-import dbus
-import dbus.service
-from dbus.mainloop.glib import DBusGMainLoop
-from gi.repository import GLib
-import json
-import os
-import time
-import queue
-import threading
-
-FIFO_PATH = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid()), "atlantis.fifo")
-
-for _ in range(50):
-    if os.path.exists(FIFO_PATH):
-        break
-    time.sleep(0.1)
-
-q = queue.Queue()
-def writer():
-    while True:
-        line = q.get()
-        try:
-            with open(FIFO_PATH, "a") as f:
-                f.write(line + "\n")
-                f.flush()
-        except Exception:
-            pass
-
-threading.Thread(target=writer, daemon=True).start()
-
-DBusGMainLoop(set_as_default=True)
-bus = dbus.SessionBus()
-
-class NotificationServer(dbus.service.Object):
-    def __init__(self, bus):
-        bus_name = dbus.service.BusName('org.freedesktop.Notifications', bus, do_not_queue=True)
-        super().__init__(bus_name, '/org/freedesktop/Notifications')
-        self._next_id = 1
-
-    @dbus.service.signal('org.freedesktop.Notifications', signature='uu')
-    def NotificationClosed(self, id, reason):
-        pass
-
-    @dbus.service.method('org.freedesktop.Notifications', in_signature='susssasa{sv}i', out_signature='u')
-    def Notify(self, app_name, replaces_id, app_icon, summary, body, actions, hints, timeout):
-        nid = int(replaces_id) if int(replaces_id) > 0 else self._next_id
-        if int(replaces_id) == 0:
-            self._next_id += 1
-        raw_app = str(app_name).strip()
-        if not raw_app:
-            raw_app = "System"
-        payload = json.dumps({"type": "notification", "app": raw_app, "summary": str(summary), "body": str(body)})
-        q.put(payload)
-        expire_ms = int(timeout) if int(timeout) > 0 else 5000
-        expire_ms = max(1500, min(expire_ms, 15000))
-        def _expire():
-            try:
-                self.NotificationClosed(nid, 1)
-            except Exception:
-                pass
-            return False
-        GLib.timeout_add(expire_ms, _expire)
-        return nid
-
-    @dbus.service.method('org.freedesktop.Notifications', in_signature='', out_signature='ssss')
-    def GetServerInformation(self):
-        return ("LiquidIsland", "LiquidGlass", "1.0", "1.2")
-
-    @dbus.service.method('org.freedesktop.Notifications', in_signature='', out_signature='as')
-    def GetCapabilities(self):
-        return ["body"]
-
-    @dbus.service.method('org.freedesktop.Notifications', in_signature='u', out_signature='')
-    def CloseNotification(self, id):
-        try:
-            self.NotificationClosed(int(id), 3)
-        except Exception:
-            pass
-
-try:
-    server = NotificationServer(bus)
-except Exception:
-    # Fallback to monitor mode if another service has the name
-    try:
-        bus_obj = bus.get_object('org.freedesktop.DBus', '/org/freedesktop/DBus')
-        bus_iface = dbus.Interface(bus_obj, 'org.freedesktop.DBus.Monitoring')
-        bus_iface.BecomeMonitor(["interface='org.freedesktop.Notifications'"], 0)
-
-        def msg_handler(bus, msg):
-            if msg.get_member() == 'Notify':
-                args = msg.get_args_list()
-                raw_app = str(args[0]).strip() if len(args) > 0 and str(args[0]).strip() else 'System'
-                summary = str(args[3]) if len(args) > 3 else ''
-                body = str(args[4]) if len(args) > 4 else ''
-                payload = json.dumps({"type": "notification", "app": raw_app, "summary": summary, "body": body})
-                q.put(payload)
-
-        bus.add_message_filter(msg_handler)
-    except Exception:
-        pass
-
-GLib.MainLoop().run()
-"#;
-        use std::os::unix::process::CommandExt;
-        let parent_pid = unsafe { libc::getpid() };
-        let mut cmd = Command::new("python3");
-        cmd.arg("-c").arg(script);
-        unsafe {
-            cmd.pre_exec(move || {
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-                if libc::getppid() != parent_pid {
-                    libc::_exit(0);
-                }
-                Ok(())
-            });
-        }
-        let child = cmd.spawn();
-        if let Ok(mut c) = child {
-            DBUS_CHILD_PID.store(c.id() as i32, Ordering::SeqCst);
-            let _ = c.wait();
-            DBUS_CHILD_PID.store(0, Ordering::SeqCst);
-        }
-    });
-}
-
-impl Drop for IslandWidget {
-    fn drop(&mut self) {
-        let pid = DBUS_CHILD_PID.swap(0, Ordering::SeqCst);
-        if pid > 0 {
-            unsafe {
-                libc::kill(pid, libc::SIGKILL);
-            }
-        }
-    }
 }

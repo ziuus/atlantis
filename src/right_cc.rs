@@ -2072,6 +2072,11 @@ impl ControlCenterWidget {
         let card_top = self.card_top();
         let card_right = self.card_right();
 
+        if t <= 0.01 && !self.content_buffer.is_empty() {
+            self.content_buffer = Vec::new();
+            self.last_content_key = 0;
+        }
+
         if needs_upload {
             let req = (self.width * self.height * 4) as usize;
             if self.overlay_buffer.len() != req {
