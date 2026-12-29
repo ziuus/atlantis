@@ -741,11 +741,10 @@ impl SettingsWidget {
             } else {
                 is_light
             };
-            if dark_text {
-                ([0, 0, 0, 255], [0, 0, 0, 0])
-            } else {
-                ([255, 255, 255, 255], [0, 0, 0, 0])
-            }
+            (
+                crate::theme::sloped_ink(dark_text, self.pure_bw, self.accent_color),
+                [0, 0, 0, 0],
+            )
         };
         let use_glass_tiles = self.panel_layout == crate::appearance::PanelLayout::Fragmented
             || self.sub_glass == crate::appearance::SubGlassMode::Glass;
