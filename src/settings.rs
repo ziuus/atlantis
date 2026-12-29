@@ -59,12 +59,14 @@ pub enum SettingsAction {
     OpenKeys,
     ReloadConfig,
     OpenSession,
+    ApplyPack(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
     Look,
     Layout,
+    Packs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +93,7 @@ enum Hit {
     ClockMode(u8),
     FontMinus,
     FontPlus,
+    Pack(usize),
     Wallpaper,
     Windows,
     Keys,
@@ -166,6 +169,7 @@ pub struct SettingsWidget {
     pub font_scale: f32,
     pub panel_layout: crate::appearance::PanelLayout,
     pub sub_glass: crate::appearance::SubGlassMode,
+    pub cached_packs: Vec<(crate::packs::LivingPack, std::path::PathBuf)>,
 
     pub wallpaper_crop: Option<Vec<u8>>,
     pub is_wallpaper_light: bool,
@@ -260,6 +264,7 @@ impl SettingsWidget {
             font_scale: 1.08,
             panel_layout: crate::appearance::PanelLayout::Unified,
             sub_glass: crate::appearance::SubGlassMode::Flat,
+            cached_packs: Vec::new(),
             wallpaper_crop: None,
             is_wallpaper_light: false,
             overlay_buffer: Vec::new(),
@@ -343,6 +348,7 @@ impl SettingsWidget {
             self.open_spring.snap_to_target();
         }
         self.overlay_dirty = true;
+        self.cached_packs = crate::packs::list_available_packs();
         self.needs_input_region_update = true;
         self.needs_redraw = true;
     }
@@ -406,13 +412,23 @@ impl SettingsWidget {
         if lx >= CARD_W - 56.0 && ly <= 58.0 {
             return Some(Hit::Close);
         }
-        // Header segmented tabs: Look | Layout (x = 300..476, y = 16..52)
-        if (16.0..=52.0).contains(&ly) && (300.0..=476.0).contains(&lx) {
-            return Some(if lx < 388.0 {
-                Hit::Tab(SettingsTab::Look)
-            } else {
-                Hit::Tab(SettingsTab::Layout)
-            });
+        // Header segmented tabs: Look | Layout | Packs (x = 266..482, y = 16..52)
+        if (16.0..=52.0).contains(&ly) && (266.0..=482.0).contains(&lx) {
+            let idx = ((lx - 266.0) / 72.0).floor().clamp(0.0, 2.0) as u8;
+            return Some(Hit::Tab(match idx {
+                0 => SettingsTab::Look,
+                1 => SettingsTab::Layout,
+                _ => SettingsTab::Packs,
+            }));
+        }
+        if self.tab == SettingsTab::Packs && (26.0..=514.0).contains(&lx) {
+            let count = self.cached_packs.len().min(5);
+            for i in 0..count {
+                let y0 = 94.0 + i as f32 * 76.0;
+                if (y0..=y0 + 66.0).contains(&ly) {
+                    return Some(Hit::Pack(i));
+                }
+            }
         }
         // Segmented helper rows (7 roomy rows per tab: cy = 112, 168, 224, 280, 336, 392, 448)
         if (166.0..=514.0).contains(&lx) {
@@ -491,6 +507,7 @@ impl SettingsWidget {
                         return Some(Hit::ClockMode(seg5));
                     }
                 }
+                SettingsTab::Packs => {}
             }
         }
         // Footer buttons (5 pills)
@@ -540,7 +557,13 @@ impl SettingsWidget {
                 };
                 match hit {
                     Hit::Close => self.close(),
-                    Hit::Tab(tab) => self.tab = tab,
+                    Hit::Tab(tab) => {
+                        self.tab = tab;
+                        if tab == SettingsTab::Packs {
+                            self.cached_packs = crate::packs::list_available_packs();
+                        }
+                    }
+                    Hit::Pack(idx) => self.pending_action = SettingsAction::ApplyPack(idx),
                     Hit::Theme(t) => self.pending_action = SettingsAction::SetTheme(t),
                     Hit::Style(s) => self.pending_action = SettingsAction::SetStyle(s),
                     Hit::Blur(idx) => {
@@ -655,6 +678,7 @@ impl SettingsWidget {
             | Hit::SubGlass(v)
             | Hit::ClockMode(v)
             | Hit::ColorTheme(v) => v.hash(&mut h),
+            Hit::Pack(i) => i.hash(&mut h),
             _ => {}
         }
         h.finish()
@@ -809,23 +833,27 @@ impl SettingsWidget {
             sub_sh,
             FontWeight::Medium,
         );
-        // Header 2-tab switcher: Look | Layout (x = 300..476, cy = 34)
+        // Header 3-tab switcher: Look | Layout | Packs (x = 266..482, cy = 34)
         UIFont::draw_rounded_rect_fill(
             buf,
             self.width,
             self.height,
-            left + 388.0,
+            left + 374.0,
             top + 34.0,
-            88.0,
+            108.0,
             16.5,
             10.0,
             tile,
         );
-        for (i, (label, t)) in [("Look", SettingsTab::Look), ("Layout", SettingsTab::Layout)]
-            .iter()
-            .enumerate()
+        for (i, (label, t)) in [
+            ("Look", SettingsTab::Look),
+            ("Layout", SettingsTab::Layout),
+            ("Packs", SettingsTab::Packs),
+        ]
+        .iter()
+        .enumerate()
         {
-            let cx = left + 344.0 + i as f32 * 88.0;
+            let cx = left + 302.0 + i as f32 * 72.0;
             let active = self.tab == *t;
             if active {
                 UIFont::draw_rounded_rect_fill(
@@ -834,7 +862,7 @@ impl SettingsWidget {
                     self.height,
                     cx,
                     top + 34.0,
-                    41.0,
+                    34.0,
                     13.5,
                     8.0,
                     active_bg,
@@ -848,7 +876,7 @@ impl SettingsWidget {
                         self.height,
                         cx,
                         top + 34.0,
-                        41.0,
+                        34.0,
                         13.5,
                         8.0,
                         crate::appearance::HoverRamp::lerp_rgba([0, 0, 0, 0], tile_hi, ht),
@@ -1347,6 +1375,104 @@ impl SettingsWidget {
                         ("Off", !self.hero_clock_enabled, Hit::ClockMode(4)),
                     ],
                 );
+            }
+            SettingsTab::Packs => {
+                if self.cached_packs.is_empty() {
+                    let (ei, es) = text_ink(left + CARD_W * 0.5, top + 240.0, 120, 14);
+                    self.font.draw_text_centered(
+                        buf,
+                        self.width,
+                        self.height,
+                        "No packs found in ~/.local/share/atlantis/packs",
+                        left + CARD_W * 0.5,
+                        top + 240.0,
+                        13.0,
+                        ei,
+                        es,
+                        FontWeight::Medium,
+                    );
+                } else {
+                    for (i, (pack, _dir)) in self.cached_packs.iter().take(5).enumerate() {
+                        let card_cy = top + 127.0 + i as f32 * 76.0;
+                        let ht = self.hover_ramp.get(Self::hit_key(Hit::Pack(i)));
+                        let card_bg = crate::appearance::HoverRamp::lerp_rgba(tile, tile_hi, ht);
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            left + CARD_W * 0.5,
+                            card_cy,
+                            244.0,
+                            32.0,
+                            14.0,
+                            card_bg,
+                        );
+                        let (ni, ns) = text_ink(left + 120.0, card_cy - 9.0, 90, 10);
+                        self.font.draw_text_centered_y(
+                            buf,
+                            self.width,
+                            self.height,
+                            &pack.name,
+                            left + 44.0,
+                            card_cy - 9.0,
+                            14.0,
+                            ni,
+                            ns,
+                            FontWeight::SemiBold,
+                        );
+                        let (ti, ts) = text_ink(left + 200.0, card_cy + 11.0, 160, 8);
+                        self.font.draw_text_centered_y(
+                            buf,
+                            self.width,
+                            self.height,
+                            &pack.tagline,
+                            left + 44.0,
+                            card_cy + 11.0,
+                            11.5,
+                            [ti[0], ti[1], ti[2], 210],
+                            ts,
+                            FontWeight::Medium,
+                        );
+                        let badge = match pack.price_tier.as_str() {
+                            "free" => "FREE",
+                            "paid" => "PRO",
+                            _ => "CUSTOM",
+                        };
+                        let badge_bg = if pack.price_tier == "free" {
+                            active_bg
+                        } else {
+                            tile_hi
+                        };
+                        let badge_fg = if pack.price_tier == "free" {
+                            active_fg
+                        } else {
+                            ni
+                        };
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            left + 462.0,
+                            card_cy - 8.0,
+                            30.0,
+                            11.0,
+                            6.0,
+                            badge_bg,
+                        );
+                        self.font.draw_text_centered(
+                            buf,
+                            self.width,
+                            self.height,
+                            badge,
+                            left + 462.0,
+                            card_cy - 8.0,
+                            10.0,
+                            badge_fg,
+                            [0, 0, 0, 0],
+                            FontWeight::SemiBold,
+                        );
+                    }
+                }
             }
         }
         UIFont::draw_segment(

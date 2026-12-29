@@ -1319,6 +1319,41 @@ impl ShellApp {
                 self.sync_settings_panel();
             }
             SettingsAction::OpenSession => self.power_menu.open(),
+            SettingsAction::ApplyPack(idx) => {
+                if let Some((pack, dir)) = self.settings.cached_packs.get(idx).cloned() {
+                    let wp_opt = pack
+                        .wallpaper
+                        .as_deref()
+                        .and_then(|rel| packs::validate_relative_asset(rel).ok())
+                        .map(|r| dir.join(r))
+                        .filter(|p| p.exists());
+                    let settings_map = pack.settings.clone();
+                    self.persist_config_patch(|v| {
+                        if let Some(obj) = v.as_object_mut() {
+                            for (k, val) in &settings_map {
+                                obj.insert(k.clone(), val.clone());
+                            }
+                        }
+                    });
+                    if let Some(wp) = wp_opt {
+                        let wp_str = wp.to_string_lossy().to_string();
+                        let _ = std::process::Command::new("awww")
+                            .args(["img", &wp_str, "--transition-type", "grow"])
+                            .status()
+                            .or_else(|_| {
+                                std::process::Command::new("swww")
+                                    .args(["img", &wp_str])
+                                    .status()
+                            });
+                    }
+                    let home = std::env::var("HOME").unwrap_or_default();
+                    let conf_path = format!("{home}/.config/atlantis/config.json");
+                    self.reload_config(&conf_path);
+                    self.sync_settings_panel();
+                    self.settings.overlay_dirty = true;
+                    self.settings.needs_redraw = true;
+                }
+            }
         }
     }
 
