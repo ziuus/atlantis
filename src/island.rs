@@ -3882,6 +3882,45 @@ impl IslandWidget {
                 let right_x = island_cx + island_w * 0.5 - 22.0;
 
                 if self.bar_style == crate::appearance::BarStyle::Topbar {
+                    // Subtle full-width bar backing so text & workspaces read cleanly over busy foliage
+                    let bar_bg = if self.effective_style_mode() < 0.5 {
+                        if is_light {
+                            [244, 242, 238, 245]
+                        } else {
+                            [22, 24, 30, 245]
+                        }
+                    } else if is_light {
+                        [248, 246, 242, 168]
+                    } else {
+                        [12, 14, 20, 148]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        island_cx,
+                        island_cy,
+                        self.width as f32 * 0.5,
+                        island_h * 0.5,
+                        0.0,
+                        bar_bg,
+                    );
+                    let sep_col = if is_light {
+                        [0, 0, 0, 28]
+                    } else {
+                        [255, 255, 255, 34]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        island_cx,
+                        island_h - 0.5,
+                        self.width as f32 * 0.5,
+                        0.5,
+                        0.0,
+                        sep_col,
+                    );
                     // ── Full-Width Minimal Top Bar (inspired by clean Fedora/Hyprland bars) ──
                     let ws_id = Self::query_active_workspace().clamp(1, 5) as usize;
                     let accent_rgba = [
@@ -3958,8 +3997,8 @@ impl IslandWidget {
                         col_shadow,
                         FontWeight::SemiBold,
                     );
-                    // Right: Compact system status + bell (shifted clear of top-right Control Center pill)
-                    let cc_reserve = 108.0f32;
+                    // Right: Compact system status + bell (shifted clear of top-right Tray & Control Center pills)
+                    let cc_reserve = 164.0f32;
                     let bell_x = self.width as f32 - cc_reserve - 16.0;
                     let status = if self.sys_stats.vol_muted {
                         format!("Mute  ·  {}%", self.sys_stats.bat_pct)
@@ -6859,7 +6898,7 @@ impl IslandWidget {
                         Self::switch_workspace(ws);
                         self.overlay_dirty = true;
                         self.needs_redraw = true;
-                    } else if lx >= self.width as f32 - 144.0 && lx <= self.width as f32 - 104.0 {
+                    } else if lx >= self.width as f32 - 200.0 && lx <= self.width as f32 - 160.0 {
                         self.set_mode(IslandMode::Notifications);
                     } else if self.music.is_playing {
                         self.set_mode(IslandMode::MusicExpanded);
