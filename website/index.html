@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atlantis — Physical Optical Liquid Glass Desktop Shell</title>
+  <meta name="description" content="Real WGPU/WGSL optical refraction, wallpaper-sloped chromatic shadows, and 1-click Living Desktop Packs for Linux Wayland and Windows." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231b1916' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2L2 19h20L12 2z' fill='%23f6f3ed'/%3E%3Cpath d='M12 9l-5 10' opacity='0.55'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Continuous Background Layer: drifting optical caustic mesh + subtle film grain -->
+  <div class="ambient-layer" aria-hidden="true">
+    <div class="caustic caustic-a"></div>
+    <div class="caustic caustic-b"></div>
+    <div class="caustic caustic-c"></div>
+    <div class="grain-overlay"></div>
+  </div>
+
+  <!-- Reactive Cursor Ring (desktop pointers only) -->
+  <div class="cursor-ring" id="cursorRing" aria-hidden="true"></div>
+
+  <!-- Floating Morphing Glass Pill Navigation -->
+  <header class="nav-wrap" id="navWrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a href="#top" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 19h20L12 2z" />
+            <path d="M12 9l-5 10" opacity="0.55" />
+          </svg>
+        </span>
+        <span>Atlantis</span>
+      </a>
+      <div class="nav-links">
+        <a href="#packs">Packs</a>
+        <a href="#tiers">Lite vs Pro</a>
+        <a href="#proof">Craft</a>
+      </div>
+      <a href="#tiers" class="nav-cta magnetic" data-cursor="expand">
+        <span>Get Packs</span>
+        <i data-lucide="arrow-up-right"></i>
+      </a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- Section 1: Text-as-Art Hero + Spatial 3D Desktop Stage -->
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow reveal-up">
+          <span class="eyebrow-dot"></span>
+          <span>WGPU + WGSL &middot; Wayland &amp; Windows</span>
+        </div>
+        <h1 class="hero-title reveal-up">
+          Glass that actually<br />
+          <span class="hero-accent">bends light.</span>
+        </h1>
+        <p class="hero-sub reveal-up">
+          Not CSS blur stickers. Real Snell refraction, wallpaper-sloped chromatic shadows,
+          and 1-click Living Desktop Packs tuned to hold 60 fps on integrated graphics.
+        </p>
+        <div class="hero-actions reveal-up">
+          <a href="#packs" class="btn-primary magnetic" data-cursor="expand">
+            <i data-lucide="layers"></i>
+            <span>Explore Living Packs</span>
+          </a>
+          <a href="#tiers" class="btn-ghost magnetic" data-cursor="expand">
+            <i data-lucide="download"></i>
+            <span>Try Minimal Lite Free</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Spatial Portal Stage (Midground parallax + mouse-tracked 3D tilt) -->
+      <div class="portal-wrap" id="portalWrap">
+        <div class="float-chip chip-left" data-speed="-0.14">
+          <i data-lucide="gauge"></i>
+          <span class="mono">60 fps &middot; Intel UHD 620</span>
+        </div>
+        <div class="float-chip chip-right" data-speed="0.12">
+          <i data-lucide="cpu"></i>
+          <span class="mono">0.2 MB Rust D-Bus</span>
+        </div>
+        <figure class="portal-frame" id="portalFrame">
+          <img src="media/fuji-dawn.jpg" alt="Atlantis desktop running the Fuji Dawn Liquid Glass layout with clear crystal hero clock, expanded notification island, and sculpted Control Center." />
+          <div class="portal-sheen" id="portalSheen"></div>
+        </figure>
+        <div class="float-chip chip-bottom" data-speed="-0.08">
+          <i data-lucide="sparkles"></i>
+          <span class="mono">Real Snell refraction + chromatic contact shadows</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Interactive Pack Switcher (Full-Width Asymmetric Horizontal Stage) -->
+    <section class="packs-section" id="packs">
+      <div class="section-head-left reveal-up">
+        <span class="kicker mono">01 / LIVING DESKTOP PACKS</span>
+        <h2>One command reshapes<br />layout, glass, and rhythm.</h2>
+        <p>Every pack changes surface architecture, widget placement, dock behavior, hero clock height, and optical tuning — never just a color swap.</p>
+      </div>
+
+      <div class="pack-pills" role="tablist" aria-label="Living Desktop Packs">
+        <button class="pack-tab active" role="tab" aria-selected="true" data-pack="fuji-dawn" data-cursor="expand">
+          <span>Fuji Dawn</span>
+          <span class="badge-mini mono">PRO</span>
+        </button>
+        <button class="pack-tab" role="tab" aria-selected="false" data-pack="daybreak-glass" data-cursor="expand">
+          <span>Daybreak Glass</span>
+          <span class="badge-mini mono">PRO</span>
+        </button>
+        <button class="pack-tab" role="tab" aria-selected="false" data-pack="obsidian-ember" data-cursor="expand">
+          <span>Obsidian Ember</span>
+          <span class="badge-mini mono">PRO</span>
+        </button>
+        <button class="pack-tab" role="tab" aria-selected="false" data-pack="minimal-lite" data-cursor="expand">
+          <span>Minimal Lite</span>
+          <span class="badge-mini free mono">FREE</span>
+        </button>
+      </div>
+
+      <div class="pack-stage">
+        <div class="pack-preview-col">
+          <div class="pack-image-shell">
+            <img id="packImg" src="media/fuji-dawn.jpg" alt="Active Living Desktop Pack preview" />
+            <div class="lite-mock-overlay" id="liteOverlay" aria-hidden="true">
+              <div class="lite-top-pill">
+                <span class="lite-dot"></span>
+                <span class="mono">10:42</span>
+                <span class="lite-sep"></span>
+                <span>Quiet opaque mode &middot; zero refraction shader</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="pack-spec-col">
+          <div class="pack-meta-top">
+            <h3 id="packName">Fuji Dawn</h3>
+            <span class="pack-tier mono" id="packTier">PRO &middot; $5</span>
+          </div>
+          <p class="pack-tagline" id="packTagline">Unified sculpted dusk glass with bottom-edge utilities and elevated hero clock.</p>
+
+          <dl class="spec-list mono" id="packSpecs">
+            <div><dt>style_mode</dt><dd id="specStyle">2.0 (Liquid Glass)</dd></div>
+            <div><dt>panel_layout</dt><dd id="specLayout">unified</dd></div>
+            <div><dt>sub_glass</dt><dd id="specSub">glass</dd></div>
+            <div><dt>dock</dt><dd id="specDock">floating &middot; color</dd></div>
+            <div><dt>edge_position</dt><dd id="specEdge">bottom</dd></div>
+            <div><dt>center_hero</dt><dd id="specHero">liquid_glass (-24px)</dd></div>
+            <div><dt>platforms</dt><dd id="specPlatforms">linux &middot; windows</dd></div>
+          </dl>
+
+          <div class="cli-box">
+            <code class="mono" id="packCmd">atlantis pack apply fuji-dawn</code>
+            <button class="copy-btn" id="copyCmd" type="button" aria-label="Copy command" data-cursor="expand">
+              <i data-lucide="copy"></i>
+            </button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Section 3: Free vs Pro (Asymmetric Editorial Sheet + Elevated Ticket) -->
+    <section class="tiers-section" id="tiers">
+      <div class="tier-split">
+        <div class="tier-lite reveal-up">
+          <span class="kicker mono">02 / FREE FOREVER</span>
+          <h3>Atlantis Lite</h3>
+          <p class="tier-lead">Inspired by quiet, opaque Wayland shells that stay out of your way. Tiny footprint, zero optical shader overhead.</p>
+          <ul class="tier-list">
+            <li><i data-lucide="check"></i><span>Compact top pill with time, notifications &amp; quick controls</span></li>
+            <li><i data-lucide="check"></i><span>Opaque solid panels with wallpaper-derived Material accent</span></li>
+            <li><i data-lucide="check"></i><span>Auto-hiding mono dock &amp; keyboard launcher</span></li>
+            <li><i data-lucide="check"></i><span>Linux Wayland &amp; Windows compatible</span></li>
+          </ul>
+          <a href="https://github.com/ziuus/atlantis" target="_blank" rel="noreferrer" class="btn-ghost magnetic" data-cursor="expand">
+            <i data-lucide="github"></i>
+            <span>Download Open Core</span>
+          </a>
+        </div>
+
+        <div class="tier-pro-ticket reveal-up">
+          <div class="ticket-glow" aria-hidden="true"></div>
+          <div class="ticket-head">
+            <span class="mono ticket-label">FOUNDER EDITION &middot; ONE-TIME</span>
+            <span class="mono ticket-badge">FIRST 100 BUYERS</span>
+          </div>
+          <h3>Atlantis Pro + 3-Pack Bundle</h3>
+          <div class="price-row">
+            <span class="price mono">$12</span>
+            <span class="price-strike mono">$19</span>
+            <span class="price-note">one-time &middot; no subscription</span>
+          </div>
+          <ul class="tier-list pro">
+            <li><i data-lucide="check"></i><span>Full WGPU/WGSL optical refraction, dispersion &amp; curved bevels</span></li>
+            <li><i data-lucide="check"></i><span>Clear crystal center clock with adaptive dark/light meniscus</span></li>
+            <li><i data-lucide="check"></i><span>Wallpaper-sloped chromatic shadows &amp; icon ink everywhere</span></li>
+            <li><i data-lucide="check"></i><span>Hub, Tasks/Agenda, Lock Screen with live fingerprint spring</span></li>
+            <li><i data-lucide="check"></i><span>Includes Fuji Dawn, Daybreak Glass &amp; Obsidian Ember packs</span></li>
+          </ul>
+          <a href="#top" class="btn-primary btn-wide magnetic" id="buyBtn" data-cursor="expand">
+            <i data-lucide="shopping-bag"></i>
+            <span>Reserve Founder Bundle &mdash; $12</span>
+          </a>
+          <p class="ticket-foot mono">Individual packs $5 each &middot; Instant zip delivery &middot; Polar.sh checkout launching soon</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Hardware Proof (Staggered Diagonal Metrics Strip) -->
+    <section class="proof-section" id="proof">
+      <div class="proof-intro reveal-up">
+        <span class="kicker mono">03 / MEASURED, NOT MOCKED</span>
+        <h2>Engineered for real laptops,<br />not just recorded trailers.</h2>
+      </div>
+
+      <div class="proof-diagonal">
+        <div class="proof-node node-1 reveal-up">
+          <span class="proof-num mono">60 fps</span>
+          <span class="proof-label">Locked 14ms animation pacing on integrated Intel UHD 620</span>
+        </div>
+        <div class="proof-node node-2 reveal-up">
+          <span class="proof-num mono">0.2 MB</span>
+          <span class="proof-label">Native Rust D-Bus notification daemon replacing 30.5 MB Python</span>
+        </div>
+        <div class="proof-node node-3 reveal-up">
+          <span class="proof-num mono">59 / 59</span>
+          <span class="proof-label">Core unit tests + 73/73 E2E contrast, idle CPU &amp; config checks</span>
+        </div>
+        <div class="proof-node node-4 reveal-up">
+          <span class="proof-num mono">4</span>
+          <span class="proof-label">Built-in variable layout packs verified across Linux &amp; Windows</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-wordmark">Atlantis</div>
+      <div class="footer-links mono">
+        <a href="https://github.com/ziuus/atlantis" target="_blank" rel="noreferrer">Linux</a>
+        <a href="https://github.com/ziuus/atlantis-win" target="_blank" rel="noreferrer">Windows</a>
+        <a href="https://github.com/ziuus/liquid-glass" target="_blank" rel="noreferrer">liquid-glass</a>
+        <span>Built with WGPU &amp; Rust</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
