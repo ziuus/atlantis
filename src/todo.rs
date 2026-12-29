@@ -303,8 +303,8 @@ impl TodoWidget {
             size_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 185.0,
-                    damping: 20.0,
+                    stiffness: 340.0,
+                    damping: 29.0,
                     mass: 1.0,
                     initial_velocity: 0.0,
                     epsilon: 0.001,

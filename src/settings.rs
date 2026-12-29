@@ -230,8 +230,8 @@ impl SettingsWidget {
             open_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 250.0,
-                    damping: 25.0,
+                    stiffness: 360.0,
+                    damping: 31.0,
                     mass: 0.9,
                     initial_velocity: 0.0,
                     epsilon: 0.002,

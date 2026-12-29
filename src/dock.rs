@@ -310,8 +310,8 @@ impl DockWidget {
         });
 
         let spring_params = SpringParams {
-            stiffness: 195.0,
-            damping: 20.5,
+            stiffness: 360.0,
+            damping: 30.0,
             mass: 1.0,
             initial_velocity: 0.0,
             epsilon: 0.001,

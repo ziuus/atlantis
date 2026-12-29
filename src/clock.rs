@@ -270,15 +270,15 @@ impl ClockWidget {
         });
 
         let spring_params = SpringParams {
-            stiffness: 235.0,
-            damping: 22.5,
+            stiffness: 350.0,
+            damping: 30.0,
             mass: 0.9,
             initial_velocity: 0.0,
             epsilon: 0.0012,
         };
         let tab_params = SpringParams {
-            stiffness: 290.0,
-            damping: 25.0,
+            stiffness: 420.0,
+            damping: 33.0,
             mass: 0.85,
             initial_velocity: 0.0,
             epsilon: 0.0015,

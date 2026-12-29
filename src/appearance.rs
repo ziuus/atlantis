@@ -201,9 +201,9 @@ impl HoverRamp {
         if self.values.is_empty() {
             return false;
         }
-        let eff_dt = dt.clamp(0.001, 0.033);
-        let rise = 1.0 - (-12.0 * eff_dt).exp(); // ~220ms silky settle to 93%
-        let fall = 1.0 - (-9.0 * eff_dt).exp(); // ~300ms calm release to 93%
+        let eff_dt = dt.clamp(0.001, 0.05);
+        let rise = 1.0 - (-28.0 * eff_dt).exp(); // ~95ms crisp tactile rise
+        let fall = 1.0 - (-18.0 * eff_dt).exp(); // ~150ms smooth release
         let mut changed = false;
         let active = self.active_key;
         self.values.retain_mut(|(k, v)| {

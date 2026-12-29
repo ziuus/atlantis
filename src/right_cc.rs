@@ -327,7 +327,11 @@ impl RightControlState {
         }
         let x0 = 18.0f32;
         let full_w = 324.0f32;
-        let key = if (y_rel - 74.0).abs() <= 31.0 {
+        let key = if (y_rel - 24.0).abs() <= 14.0
+            && (x0 + full_w - 28.0..=x0 + full_w + 2.0).contains(&lx)
+        {
+            Some(1)
+        } else if (y_rel - 74.0).abs() <= 31.0 {
             if (x0..=x0 + 156.0).contains(&lx) {
                 Some(10)
             } else if (x0 + 168.0..=x0 + full_w).contains(&lx) {
@@ -339,6 +343,10 @@ impl RightControlState {
             let slot_w = (full_w - 30.0) / 4.0;
             let idx = ((lx - x0) / (slot_w + 10.0)).floor().clamp(0.0, 3.0) as u64;
             Some(20 + idx)
+        } else if (y_rel - 204.0).abs() <= 22.0 && (x0..=x0 + full_w).contains(&lx) {
+            Some(50)
+        } else if (y_rel - 260.0).abs() <= 22.0 && (x0..=x0 + full_w).contains(&lx) {
+            Some(51)
         } else if (y_rel - 318.0).abs() <= 21.0 {
             if (x0 + full_w - 48.0..=x0 + full_w).contains(&lx) {
                 Some(31)
@@ -857,9 +865,23 @@ impl RightControlState {
         );
         // 1-click Manage Atlantis customize button (top-right header: clean SF-style sliders glyph)
         let gear_cx = x0 + full_w - 14.0;
-        if !use_glass_tiles {
+        let ht_gear = self.hover_ramp.get(1);
+        if !use_glass_tiles || ht_gear > 0.01 {
+            let g_bg = crate::appearance::HoverRamp::lerp_rgba(
+                if use_glass_tiles {
+                    [0, 0, 0, 0]
+                } else {
+                    tile_bg
+                },
+                if is_light {
+                    [0, 0, 0, 34]
+                } else {
+                    [255, 255, 255, 44]
+                },
+                ht_gear,
+            );
             UIFont::draw_rounded_rect_fill(
-                buf, content_w, content_h, gear_cx, 24.0, 12.5, 12.5, 8.0, tile_bg,
+                buf, content_w, content_h, gear_cx, 24.0, 12.5, 12.5, 8.0, g_bg,
             );
         }
         UIFont::draw_rounded_rect_fill(
@@ -1320,6 +1342,26 @@ impl RightControlState {
                 if over_pct { [0, 0, 0, 0] } else { col_shadow },
                 FontWeight::SemiBold,
             );
+            let ht_sl = self.hover_ramp.get(if is_vol { 50 } else { 51 });
+            if ht_sl > 0.01 {
+                let ra = ((if is_light { 72.0 } else { 110.0 }) * ht_sl).round() as u8;
+                UIFont::draw_rounded_rect_stroke(
+                    buf,
+                    content_w,
+                    content_h,
+                    x0 + full_w * 0.5,
+                    sy,
+                    full_w * 0.5,
+                    cap_r,
+                    cap_r,
+                    1.15,
+                    if is_light {
+                        [0, 0, 0, ra]
+                    } else {
+                        [255, 255, 255, ra]
+                    },
+                );
+            }
         }
 
         // ── Row 5: Clean Theme Pill with icon (left) + True Circle Power Trigger (right) ──
@@ -1658,11 +1700,11 @@ impl ControlCenterWidget {
             size_spring: Spring::with_params(
                 0.0,
                 SpringParams {
-                    stiffness: 205.0,
-                    damping: 22.0,
+                    stiffness: 380.0,
+                    damping: 31.0,
                     mass: 1.0,
                     initial_velocity: 0.0,
-                    epsilon: 0.001,
+                    epsilon: 0.002,
                 },
             ),
             last_hover_time: Instant::now() - Duration::from_secs(60),
@@ -2027,15 +2069,15 @@ impl ControlCenterWidget {
             }
             return false;
         }
-        let eff_dt = dt.clamp(0.001, 0.033);
+        let eff_dt = dt.clamp(0.001, 0.05);
         let hover_anim = self.controls.hover_ramp.update(eff_dt);
         if hover_anim {
             self.needs_redraw = true;
         }
         let was_active = !self.size_spring.is_at_rest();
         self.size_spring.update(eff_dt);
-        if (self.size_spring.value - self.size_spring.target).abs() < 0.002
-            && self.size_spring.velocity.abs() < 0.01
+        if (self.size_spring.value - self.size_spring.target).abs() < 0.003
+            && self.size_spring.velocity.abs() < 0.02
         {
             self.size_spring.snap_to_target();
         }

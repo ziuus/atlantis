@@ -859,6 +859,7 @@ pub struct IslandWidget {
     pub hot_edge_dwell_start: Option<Instant>,
     pub needs_input_region_update: bool,
     pub hud: Option<IslandHud>,
+    pub hover_ramp: crate::appearance::HoverRamp,
 }
 
 impl IslandWidget {
@@ -1508,6 +1509,7 @@ impl IslandWidget {
             hot_edge_dwell_start: None,
             needs_input_region_update: true,
             hud: None,
+            hover_ramp: crate::appearance::HoverRamp::new(),
         };
         widget.check_window_overlap();
         if widget.mode == IslandMode::Hidden {
@@ -1643,6 +1645,10 @@ impl IslandWidget {
                 if self.is_inside_island(lx, ly) {
                     self.is_hovered = true;
                     self.last_interaction = Instant::now();
+                    if self.hover_effects {
+                        self.hover_ramp
+                            .set_active(self.hover_control_key_at(lx, ly));
+                    }
                     if let Some(ls) = &self.layer_surface {
                         ls.set_keyboard_interactivity(KeyboardInteractivity::None);
                     }
@@ -1655,6 +1661,7 @@ impl IslandWidget {
                     }
                 } else {
                     self.is_hovered = false;
+                    self.hover_ramp.set_active(None);
                     self.opened_via_shortcut = false;
                     self.hover_dwell_start = None;
                     if let Some(ls) = &self.layer_surface {
@@ -1666,6 +1673,7 @@ impl IslandWidget {
             }
             PointerEventKind::Leave { .. } => {
                 self.is_hovered = false;
+                self.hover_ramp.set_active(None);
                 self.opened_via_shortcut = false;
                 self.opened_via_shortcut = false;
                 self.is_pressed = false;
@@ -1697,6 +1705,12 @@ impl IslandWidget {
                 if inside {
                     self.is_hovered = true;
                     self.last_interaction = Instant::now();
+                    if self.hover_effects {
+                        self.hover_ramp
+                            .set_active(self.hover_control_key_at(lx, ly));
+                    } else {
+                        self.hover_ramp.set_active(None);
+                    }
                     if self.hover_to_expand
                         && self.mode == IslandMode::CompactPill
                         && self.hud.is_none()
@@ -1712,6 +1726,7 @@ impl IslandWidget {
                     }
                 } else {
                     self.is_hovered = false;
+                    self.hover_ramp.set_active(None);
                     self.opened_via_shortcut = false;
                     self.hover_dwell_start = None;
                 }
@@ -1769,7 +1784,7 @@ impl IslandWidget {
                         }
                     }
                 }
-                (self.hover_effects && self.is_hovered)
+                (self.hover_effects && (self.is_hovered || self.hover_ramp.is_animating()))
                     || !(self.mode == IslandMode::CompactPill
                         && !self.is_pressed
                         && prev_hover == self.is_hovered)
@@ -2785,13 +2800,14 @@ impl IslandWidget {
                 self.needs_input_region_update = true;
             }
             self.animating = self.power_held.is_some();
+            self.hover_ramp.clear();
             return self.power_held.is_some();
         }
         let effective_dt = (dt * self.anim_speed).clamp(0.0, 0.05);
 
-        // Apple Liquid Motion: soft settle with controlled overshoot (~0.80 damping ratio).
-        let spring_k = 195.0f32;
-        let damping = 22.4f32;
+        // Crisp Apple Liquid Motion: snappy settle with gentle overshoot (~0.79 damping ratio).
+        let spring_k = 360.0f32;
+        let damping = 30.0f32;
 
         let min_w = if self.mode == IslandMode::Hidden {
             self.target_w
@@ -2846,7 +2862,7 @@ impl IslandWidget {
 
         let mut slide_settling = true;
         if self.transition_from_mode.is_some() {
-            let force_slide = -380.0 * self.slide_offset - 32.0 * self.slide_vel;
+            let force_slide = -520.0 * self.slide_offset - 38.0 * self.slide_vel;
             self.slide_vel += force_slide * effective_dt;
             self.slide_offset += self.slide_vel * effective_dt;
 
@@ -2976,7 +2992,15 @@ impl IslandWidget {
             }
         }
 
+        let hover_anim = self.hover_ramp.update(dt);
+        if hover_anim {
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
+        }
+
         let is_active = !settling
+            || hover_anim
+            || self.hover_ramp.is_animating()
             || (!self.power_save
                 && self.music.is_playing
                 && matches!(
@@ -4369,6 +4393,35 @@ impl IslandWidget {
                     [col_dim[0], col_dim[1], col_dim[2], 200]
                 };
 
+                // Smooth HoverRamp circular halos behind transport controls (zero unhovered box clutter)
+                let draw_ctrl_hover = |buf: &mut [u8], hx: f32, r: f32, key: u64| {
+                    let ht = self.hover_ramp.get(key);
+                    if ht > 0.01 {
+                        let ha = ((if is_light { 24.0 } else { 32.0 }) * ht).round() as u8;
+                        let hc = if is_light {
+                            [0, 0, 0, ha]
+                        } else {
+                            [255, 255, 255, ha]
+                        };
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            hx,
+                            ctrl_y,
+                            r,
+                            r,
+                            r,
+                            hc,
+                        );
+                    }
+                };
+                draw_ctrl_hover(buf, replay_cx, 14.0, 100);
+                draw_ctrl_hover(buf, prev_cx, 15.0, 101);
+                draw_ctrl_hover(buf, play_cx, 17.5, 102);
+                draw_ctrl_hover(buf, next_cx, 15.0, 103);
+                draw_ctrl_hover(buf, output_cx, 14.0, 104);
+
                 // Replay / Loop (secondary action left)
                 UIFont::draw_replay_icon(
                     buf,
@@ -4532,13 +4585,10 @@ impl IslandWidget {
                     FontWeight::Medium,
                 );
 
-                let cur_lx = self.cursor_pos[0] * (self.width as f32);
-                let cur_ly = self.cursor_pos[1] * (self.height as f32);
-
                 // DND toggle pill (shifted left of page dots)
                 let dnd_x = cx + island_w * 0.5 - 186.0;
                 let dnd_y = island_top + 22.0;
-                let dnd_bg = if self.dnd_enabled {
+                let dnd_base = if self.dnd_enabled {
                     if is_light {
                         [0, 0, 0, 32]
                     } else {
@@ -4549,6 +4599,16 @@ impl IslandWidget {
                 } else {
                     [255, 255, 255, 16]
                 };
+                let dnd_hi = if is_light {
+                    [0, 0, 0, 46]
+                } else {
+                    [255, 255, 255, 62]
+                };
+                let dnd_bg = crate::appearance::HoverRamp::lerp_rgba(
+                    dnd_base,
+                    dnd_hi,
+                    self.hover_ramp.get(200),
+                );
                 UIFont::draw_rounded_rect_fill(
                     buf,
                     self.width,
@@ -4580,11 +4640,21 @@ impl IslandWidget {
                 if !self.notif_history.is_empty() {
                     let clr_x = cx + island_w * 0.5 - 124.0;
                     let clr_y = island_top + 22.0;
-                    let clr_bg = if is_light {
+                    let clr_base = if is_light {
                         [0, 0, 0, 16]
                     } else {
                         [255, 255, 255, 22]
                     };
+                    let clr_hi = if is_light {
+                        [0, 0, 0, 36]
+                    } else {
+                        [255, 255, 255, 48]
+                    };
+                    let clr_bg = crate::appearance::HoverRamp::lerp_rgba(
+                        clr_base,
+                        clr_hi,
+                        self.hover_ramp.get(201),
+                    );
                     UIFont::draw_rounded_rect_fill(
                         buf,
                         self.width,
@@ -4632,14 +4702,13 @@ impl IslandWidget {
                             .min(3);
                     for (idx, n) in self.notif_history.iter().take(3 + extra_rows).enumerate() {
                         let ry = island_top + 52.0 + (idx as f32) * 32.0;
-                        let row_hover = self.is_hovered
-                            && (cur_lx - cx).abs() <= row_w * 0.5
-                            && (cur_ly - ry).abs() <= 13.0;
-                        if row_hover {
+                        let ht = self.hover_ramp.get(210 + idx as u64);
+                        if ht > 0.01 {
+                            let row_a = ((if is_light { 20.0 } else { 26.0 }) * ht).round() as u8;
                             let row_bg = if is_light {
-                                [0, 0, 0, 20]
+                                [0, 0, 0, row_a]
                             } else {
-                                [255, 255, 255, 26]
+                                [255, 255, 255, row_a]
                             };
                             UIFont::draw_rounded_rect_fill(
                                 buf,
@@ -5998,6 +6067,56 @@ impl IslandWidget {
         }
     }
 
+    fn hover_control_key_at(&self, lx: f32, ly: f32) -> Option<u64> {
+        let cx = (self.width as f32) * 0.5;
+        let top = self.current_y;
+        match self.mode {
+            IslandMode::MusicExpanded => {
+                let ctrl_y = top + 122.0;
+                let bar_w = self.current_w - 56.0;
+                let targets = [
+                    (cx - bar_w * 0.5 + 16.0, 18.0f32, 100u64),
+                    (cx - 44.0, 18.0, 101),
+                    (cx, 20.0, 102),
+                    (cx + 44.0, 18.0, 103),
+                    (cx + bar_w * 0.5 - 16.0, 18.0, 104),
+                ];
+                for (tx, r, key) in targets {
+                    if ((lx - tx).powi(2) + (ly - ctrl_y).powi(2)).sqrt() <= r {
+                        return Some(key);
+                    }
+                }
+                None
+            }
+            IslandMode::Notifications => {
+                let hdr_y = top + 22.0;
+                let dnd_x = cx + self.current_w * 0.5 - 186.0;
+                if (lx - dnd_x).abs() <= 30.0 && (ly - hdr_y).abs() <= 12.0 {
+                    return Some(200);
+                }
+                if !self.notif_history.is_empty() {
+                    let clr_x = cx + self.current_w * 0.5 - 124.0;
+                    if (lx - clr_x).abs() <= 24.0 && (ly - hdr_y).abs() <= 12.0 {
+                        return Some(201);
+                    }
+                    let row_w = self.current_w - 56.0;
+                    let extra_rows =
+                        (((self.current_h - Tokens::ISLAND_EXPANDED_H).max(0.0) / 30.0).floor()
+                            as usize)
+                            .min(3);
+                    for idx in 0..self.notif_history.len().min(3 + extra_rows) {
+                        let ry = top + 52.0 + (idx as f32) * 32.0;
+                        if (lx - cx).abs() <= row_w * 0.5 && (ly - ry).abs() <= 13.0 {
+                            return Some(210 + idx as u64);
+                        }
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
     fn hovered_zone_key(&self) -> i32 {
         if !self.is_hovered {
             return -1;
@@ -6082,6 +6201,7 @@ impl IslandWidget {
         ((self.slide_offset * 12.0) as i32).hash(&mut h);
         self.is_pressed.hash(&mut h);
         self.hovered_zone_key().hash(&mut h);
+        self.hover_ramp.hash_into(&mut h);
         self.effective_is_light().hash(&mut h);
         (self.effective_style_mode() * 10.0)
             .round()
