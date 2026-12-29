@@ -10,7 +10,8 @@
 - Zero-dependency native Rust `org.freedesktop.Notifications` D-Bus daemon
 - Zero-dependency native Rust `org.kde.StatusNotifierWatcher` D-Bus tray daemon (zero Python child processes)
 - Smooth `HoverRamp` easing inside Dynamic Island tabs and controls (`MusicExpanded` transport halos & `Notifications` pills/rows)
+- Custom Widget Plugin API (`~/.config/atlantis/widgets/*.json` + `atlantis widget list|test|new`)
 
 ## v0.2 (Next)
-- Custom widget plugin API
 - Prebuilt Linux `x86_64` & Windows `.exe` GitHub Release binaries
+- Dodo Payments / Gumroad commercial checkout integration

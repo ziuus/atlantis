@@ -51,6 +51,7 @@ mod lock;
 mod osd;
 mod pacing;
 mod packs;
+mod plugins;
 mod power_menu;
 mod right_cc;
 mod ripple;
@@ -1654,6 +1655,7 @@ impl ShellApp {
                         .and_then(|v| v.as_array())
                         .and_then(|arr| crate::appearance::HubBox::parse_list(arr))
                         .unwrap_or_else(crate::appearance::HubBox::default_all);
+                    self.clock.plugins.reload();
                     self.clock.overlay_dirty = true;
                 }
 
@@ -2407,6 +2409,7 @@ fn handle_cli_if_present() -> Option<i32> {
             }
             Some(0)
         }
+        "widget" | "widgets" => Some(plugins::handle_widget_cli(&args[1..])),
         "pack" | "packs" => {
             let sub = args.get(1).map(|s| s.as_str()).unwrap_or("list");
             match sub {

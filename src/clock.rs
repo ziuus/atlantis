@@ -144,6 +144,37 @@ enum HitTarget {
     ToggleHover,
     FooterRipple,
     FooterSession,
+    PluginSlot(usize),
+}
+
+impl HitTarget {
+    fn hover_id(self) -> u64 {
+        match self {
+            Self::CompactPill => 1,
+            Self::TabOverview => 2,
+            Self::TabTools => 3,
+            Self::PowerBtn => 4,
+            Self::LaunchTerm => 5,
+            Self::LaunchBrowser => 6,
+            Self::LaunchFiles => 7,
+            Self::LaunchApps => 8,
+            Self::UtilScreenshot => 9,
+            Self::UtilRecord => 10,
+            Self::UtilClipboard => 11,
+            Self::UtilWallpaper => 12,
+            Self::ThemeAuto => 13,
+            Self::ThemeDark => 14,
+            Self::ThemeLight => 15,
+            Self::StyleLiquid => 16,
+            Self::StyleFrost => 17,
+            Self::StyleSolid => 18,
+            Self::ToggleEco => 19,
+            Self::ToggleHover => 20,
+            Self::FooterRipple => 21,
+            Self::FooterSession => 22,
+            Self::PluginSlot(i) => 90 + i as u64,
+        }
+    }
 }
 
 pub struct ClockWidget {
@@ -188,6 +219,7 @@ pub struct ClockWidget {
     pub dock_mode: crate::island::IslandDockMode,
     pub edge_position: EdgePosition,
     pub hub_boxes: Vec<crate::appearance::HubBox>,
+    pub plugins: crate::plugins::PluginHost,
     pub last_hover_time: Instant,
     pub needs_input_region_update: bool,
 
@@ -329,6 +361,7 @@ impl ClockWidget {
             dock_mode: crate::island::IslandDockMode::Floating,
             edge_position: EdgePosition::Middle,
             hub_boxes: crate::appearance::HubBox::default_all(),
+            plugins: crate::plugins::PluginHost::new(),
             last_hover_time: Instant::now() - Duration::from_secs(60),
             needs_input_region_update: true,
 
@@ -632,6 +665,17 @@ impl ClockWidget {
         }
 
         if self.current_tab == 0 {
+            if !self.plugins.plugins.is_empty() && (360.0..=388.0).contains(&ly) {
+                let count = self.plugins.plugins.len().min(3);
+                let gap = 8.0f32;
+                let pw = (CARD_W - 40.0 - gap * (count as f32 - 1.0)) / count as f32;
+                if (20.0..=(CARD_W - 20.0)).contains(&lx) {
+                    let idx = ((lx - 20.0) / (pw + gap)).floor() as usize;
+                    if idx < count {
+                        return Some(HitTarget::PluginSlot(idx));
+                    }
+                }
+            }
             // Overview quick launch row (y = 392..442)
             if self
                 .hub_boxes
@@ -725,7 +769,7 @@ impl ClockWidget {
                 }
                 self.hovered_target = self.hit_test(px, py);
                 self.hover_ramp
-                    .set_active(self.hovered_target.map(|t| t as u64));
+                    .set_active(self.hovered_target.map(HitTarget::hover_id));
                 self.overlay_dirty = true;
                 true
             }
@@ -737,7 +781,7 @@ impl ClockWidget {
                 let changed = hit != self.hovered_target;
                 self.hovered_target = hit;
                 if changed {
-                    self.hover_ramp.set_active(hit.map(|t| t as u64));
+                    self.hover_ramp.set_active(hit.map(HitTarget::hover_id));
                     self.needs_redraw = true;
                 }
                 changed || self.hover_effects || self.hover_ramp.is_animating()
@@ -788,6 +832,9 @@ impl ClockWidget {
                     Some(HitTarget::LaunchApps) => {
                         self.pending_action = HubAction::OpenLauncher;
                         self.collapse();
+                    }
+                    Some(HitTarget::PluginSlot(idx)) => {
+                        self.plugins.trigger_click(idx);
                     }
                     Some(HitTarget::UtilScreenshot) => {
                         self.collapse();
@@ -887,7 +934,7 @@ impl ClockWidget {
             self.size_spring.snap_to_target();
             self.tab_spring.snap_to_target();
             self.hover_ramp
-                .set_active(self.hovered_target.map(|t| t as u64));
+                .set_active(self.hovered_target.map(HitTarget::hover_id));
             self.hover_ramp.update(1.0);
             let (_, _, w, h) = self.card_rect();
             self.current_w = w;
@@ -933,6 +980,11 @@ impl ClockWidget {
         ((self.tab_spring.value * 30.0) as i32).hash(&mut h);
         self.current_tab.hash(&mut h);
         self.hub_boxes.hash(&mut h);
+        self.plugins.plugins.len().hash(&mut h);
+        for p in &self.plugins.plugins {
+            p.id.hash(&mut h);
+            self.plugins.value_for(&p.id).hash(&mut h);
+        }
         self.effective_is_light().hash(&mut h);
         self.theme_mode.hash(&mut h);
         (self.style_mode as i32).hash(&mut h);
@@ -1129,7 +1181,7 @@ impl ClockWidget {
         let pwr_bg = crate::appearance::HoverRamp::lerp_rgba(
             tile_bg,
             tile_hover,
-            self.hover_ramp.get(HitTarget::PowerBtn as u64),
+            self.hover_ramp.get(HitTarget::PowerBtn.hover_id()),
         );
         UIFont::draw_rounded_rect_fill(
             buf,
@@ -1490,6 +1542,45 @@ impl ClockWidget {
                 );
             }
         }
+        if !self.plugins.plugins.is_empty() {
+            let count = self.plugins.plugins.len().min(3);
+            let gap = 8.0f32;
+            let pw = (CARD_W - 40.0 - gap * (count as f32 - 1.0)) / count as f32;
+            let py = top + 374.0;
+            for idx in 0..count {
+                let p = &self.plugins.plugins[idx];
+                let cx = left + 20.0 + idx as f32 * (pw + gap) + pw * 0.5;
+                let bg = crate::appearance::HoverRamp::lerp_rgba(
+                    tile_bg,
+                    tile_hover,
+                    self.hover_ramp.get(90 + idx as u64),
+                );
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    cx,
+                    py,
+                    pw * 0.5,
+                    12.5,
+                    8.0,
+                    bg,
+                );
+                let txt = format!("{}: {}", p.title, self.plugins.value_for(&p.id));
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    &txt,
+                    cx,
+                    py,
+                    10.8,
+                    sub_ink,
+                    [0, 0, 0, 0],
+                    FontWeight::Medium,
+                );
+            }
+        }
         if show_quick_apps {
             // Quick Launch Row (4 borderless squircle pills)
             let quick = [
@@ -1505,7 +1596,7 @@ impl ClockWidget {
                 let bg = crate::appearance::HoverRamp::lerp_rgba(
                     tile_bg,
                     tile_hover,
-                    self.hover_ramp.get(*target as u64),
+                    self.hover_ramp.get(target.hover_id()),
                 );
                 UIFont::draw_rounded_rect_fill(
                     buf,
@@ -1627,7 +1718,7 @@ impl ClockWidget {
                 crate::appearance::HoverRamp::lerp_rgba(
                     tile_bg,
                     tile_hover,
-                    self.hover_ramp.get(target as u64),
+                    self.hover_ramp.get(target.hover_id()),
                 )
             };
             let t_ink = if is_rec_active {
@@ -1764,7 +1855,7 @@ impl ClockWidget {
                         }),
                     );
                 } else {
-                    let ht = self.hover_ramp.get(target as u64);
+                    let ht = self.hover_ramp.get(target.hover_id());
                     if ht > 0.01 {
                         UIFont::draw_rounded_rect_fill(
                             buf,
@@ -1849,7 +1940,7 @@ impl ClockWidget {
                 crate::appearance::HoverRamp::lerp_rgba(
                     tile_bg,
                     tile_hover,
-                    self.hover_ramp.get(target as u64),
+                    self.hover_ramp.get(target.hover_id()),
                 )
             };
             UIFont::draw_rounded_rect_fill(
@@ -1886,7 +1977,7 @@ impl ClockWidget {
             let bg = crate::appearance::HoverRamp::lerp_rgba(
                 tile_bg,
                 tile_hover,
-                self.hover_ramp.get(target as u64),
+                self.hover_ramp.get(target.hover_id()),
             );
             UIFont::draw_rounded_rect_fill(
                 buf,
@@ -1934,6 +2025,10 @@ impl ClockWidget {
                 let _ = r.render(&[]);
             }
             return false;
+        }
+        if !self.is_compact && self.current_tab == 0 && self.plugins.poll() {
+            self.overlay_dirty = true;
+            self.needs_redraw = true;
         }
         let key = self.overlay_state_key();
         let upload = self.overlay_dirty || key != self.last_overlay_key;
