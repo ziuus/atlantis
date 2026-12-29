@@ -627,9 +627,9 @@ impl RightControlState {
                 content_h,
                 content_w as f32 * 0.5,
                 content_h as f32 * 0.5,
-                content_w as f32 * 0.5 - 2.0,
-                content_h as f32 * 0.5 - 2.0,
-                26.0,
+                content_w as f32 * 0.5,
+                content_h as f32 * 0.5,
+                Tokens::RADIUS_OUTER,
                 panel_scrim,
             );
         }
@@ -1205,20 +1205,15 @@ impl RightControlState {
                 FontWeight::SemiBold,
             );
 
-            // Crisp recessed capsule trough + subtle border so slider track stays visible over bright skies
+            // Recessed capsule trough (skip extra CPU stroke when GPU nested glass tile frames the slider)
             let trough_bg = if use_glass_tiles {
                 if is_light {
-                    [0, 0, 0, 18]
+                    [0, 0, 0, 14]
                 } else {
-                    [255, 255, 255, 14]
+                    [255, 255, 255, 10]
                 }
             } else {
                 tile_bg
-            };
-            let trough_border = if is_light {
-                [0, 0, 0, 34]
-            } else {
-                [255, 255, 255, 26]
             };
             UIFont::draw_rounded_rect_fill(
                 buf,
@@ -1231,20 +1226,27 @@ impl RightControlState {
                 cap_r,
                 trough_bg,
             );
-            UIFont::draw_rounded_rect_stroke(
-                buf,
-                content_w,
-                content_h,
-                x0 + full_w * 0.5,
-                sy,
-                full_w * 0.5,
-                cap_r,
-                cap_r,
-                1.0,
-                trough_border,
-            );
+            if !use_glass_tiles {
+                let trough_border = if is_light {
+                    [0, 0, 0, 28]
+                } else {
+                    [255, 255, 255, 22]
+                };
+                UIFont::draw_rounded_rect_stroke(
+                    buf,
+                    content_w,
+                    content_h,
+                    x0 + full_w * 0.5,
+                    sy,
+                    full_w * 0.5,
+                    cap_r,
+                    cap_r,
+                    1.0,
+                    trough_border,
+                );
+            }
 
-            // Rounded full-capsule porcelain white active fill with subtle edge definition
+            // Rounded full-capsule porcelain white active fill
             UIFont::draw_rounded_rect_fill(
                 buf,
                 content_w,
@@ -1256,20 +1258,6 @@ impl RightControlState {
                 cap_r,
                 cap_fill,
             );
-            if is_light {
-                UIFont::draw_rounded_rect_stroke(
-                    buf,
-                    content_w,
-                    content_h,
-                    x0 + fill_w * 0.5,
-                    sy,
-                    fill_w * 0.5,
-                    cap_r,
-                    cap_r,
-                    1.0,
-                    [0, 0, 0, 26],
-                );
-            }
 
             // Icon always rests cleanly inside the left rounded end of the white capsule
             if is_vol {
