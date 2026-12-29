@@ -2,9 +2,13 @@
   "schema_version": 1,
   "id": "fuji-dawn",
   "name": "Fuji Dawn",
-  "tagline": "Rose-indigo crystal refraction with calm dusk shadows and clean borders.",
+  "tagline": "Unified sculpted dusk glass with bottom-edge utilities and elevated hero clock.",
   "author": "Atlantis Studio",
   "price_tier": "paid",
+  "min_atlantis_version": "0.1.0",
+  "platforms": ["linux", "windows"],
+  "supported_compositors": ["hyprland", "sway", "niri", "wlroots"],
+  "features": ["liquid_glass", "unified_layout", "nested_glass", "crystal_clock", "chromatic_shadows"],
   "wallpaper": "wallpaper.jpg",
   "settings": {
     "style_mode": 2.0,
@@ -14,9 +18,22 @@
     "blur_radius": 0.0,
     "app_backdrop_solid": true,
     "hover_effects": true,
+    "panel_layout": "unified",
+    "sub_glass": "glass",
+    "dock_mode": "floating",
+    "dock_icon_style": "color",
+    "edge_position": "bottom",
+    "font_scale": 1.06,
+    "island": {
+      "auto_hide": false,
+      "hover_to_expand": true,
+      "anim_speed": 0.96
+    },
     "center_hero": {
       "enabled": true,
-      "clock_theme": "liquid_glass"
+      "clock_theme": "liquid_glass",
+      "show_glass_card": false,
+      "vertical_offset": -24
     }
   }
 }

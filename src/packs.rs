@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Component, Path, PathBuf};
 
-/// Only these config keys may be patched by an imported pack.
+/// Only these config keys may be patched by an imported pack (covers optical design,
+/// layout geometry, and per-widget configuration without allowing arbitrary keys).
 const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "style_mode",
     "theme_mode",
@@ -21,10 +22,18 @@ const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "hover_effects",
     "app_backdrop_solid",
     "center_hero",
+    "dock",
     "dock_icon_style",
     "dock_mode",
     "edge_position",
     "font_scale",
+    "island",
+    "clock",
+    "todo",
+    "tray",
+    "launcher",
+    "control_center",
+    "power_save",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -39,6 +48,14 @@ pub struct LivingPack {
     pub author: String,
     #[serde(default)]
     pub price_tier: String,
+    #[serde(default = "default_min_version")]
+    pub min_atlantis_version: String,
+    #[serde(default = "default_platforms")]
+    pub platforms: Vec<String>,
+    #[serde(default)]
+    pub supported_compositors: Vec<String>,
+    #[serde(default)]
+    pub features: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wallpaper: Option<String>,
     #[serde(default)]
@@ -47,6 +64,35 @@ pub struct LivingPack {
 
 fn default_schema_version() -> u32 {
     1
+}
+
+fn default_min_version() -> String {
+    "0.1.0".into()
+}
+
+fn default_platforms() -> Vec<String> {
+    vec!["linux".into(), "windows".into()]
+}
+
+/// Deep-merges allowlisted pack settings into `target` so nested sections like
+/// `center_hero`, `island`, `dock`, and `clock` override only specified layout fields
+/// without wiping unrelated user keys (e.g. pinned apps or custom shortcuts).
+pub fn merge_settings_into(target: &mut Map<String, Value>, patch: &Map<String, Value>) {
+    for (k, v) in patch {
+        if !ALLOWED_SETTINGS_KEYS.contains(&k.as_str()) {
+            continue;
+        }
+        match (target.get_mut(k), v) {
+            (Some(Value::Object(dst)), Value::Object(src)) => {
+                for (sk, sv) in src {
+                    dst.insert(sk.clone(), sv.clone());
+                }
+            }
+            _ => {
+                target.insert(k.clone(), v.clone());
+            }
+        }
+    }
 }
 
 /// Validates a pack ID (`[a-z0-9_-]+`, max 48 chars).
@@ -196,6 +242,15 @@ pub fn export_current_pack(id: &str, name: &str, tagline: &str) -> Result<PathBu
         tagline: tagline.to_string(),
         author: std::env::var("USER").unwrap_or_else(|_| "Atlantis Creator".into()),
         price_tier: "custom".into(),
+        min_atlantis_version: default_min_version(),
+        platforms: default_platforms(),
+        supported_compositors: vec![
+            "hyprland".into(),
+            "sway".into(),
+            "niri".into(),
+            "wlroots".into(),
+        ],
+        features: Vec::new(),
         wallpaper: None,
         settings,
     };
@@ -257,5 +312,29 @@ mod tests {
             }
         }
         assert!(count >= 4, "expected >=4 bundled packs, found {count}");
+    }
+
+    #[test]
+    fn deep_merge_preserves_unrelated_nested_user_fields() {
+        let mut target: Map<String, Value> = serde_json::from_value(serde_json::json!({
+            "dock": { "apps": ["kitty", "brave"], "mode": "floating" },
+            "custom_user_key": 42
+        }))
+        .unwrap();
+        let patch: Map<String, Value> = serde_json::from_value(serde_json::json!({
+            "dock": { "mode": "edge" },
+            "panel_layout": "fragmented",
+            "exec_cmd": "blocked"
+        }))
+        .unwrap();
+        merge_settings_into(&mut target, &patch);
+        assert_eq!(
+            target["dock"]["apps"],
+            serde_json::json!(["kitty", "brave"])
+        );
+        assert_eq!(target["dock"]["mode"], serde_json::json!("edge"));
+        assert_eq!(target["panel_layout"], serde_json::json!("fragmented"));
+        assert_eq!(target["custom_user_key"], serde_json::json!(42));
+        assert!(!target.contains_key("exec_cmd"));
     }
 }

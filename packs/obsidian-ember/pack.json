@@ -2,9 +2,13 @@
   "schema_version": 1,
   "id": "obsidian-ember",
   "name": "Obsidian Ember",
-  "tagline": "Warm amber & crimson optical crystal tuned for high-contrast dark scenes.",
+  "tagline": "Fragmented dark crystal cards with warm amber-crimson optical depth.",
   "author": "Atlantis Studio",
   "price_tier": "paid",
+  "min_atlantis_version": "0.1.0",
+  "platforms": ["linux", "windows"],
+  "supported_compositors": ["hyprland", "sway", "niri", "wlroots"],
+  "features": ["liquid_glass", "fragmented_layout", "crystal_clock", "chromatic_shadows", "water_fx"],
   "wallpaper": "wallpaper.jpg",
   "settings": {
     "style_mode": 2.0,
@@ -14,9 +18,22 @@
     "blur_radius": 0.0,
     "app_backdrop_solid": true,
     "hover_effects": true,
+    "panel_layout": "fragmented",
+    "sub_glass": "glass",
+    "dock_mode": "floating",
+    "dock_icon_style": "color",
+    "edge_position": "middle",
+    "font_scale": 1.08,
+    "island": {
+      "auto_hide": false,
+      "hover_to_expand": true,
+      "anim_speed": 1.0
+    },
     "center_hero": {
       "enabled": true,
-      "clock_theme": "liquid_glass"
+      "clock_theme": "liquid_glass",
+      "show_glass_card": false,
+      "vertical_offset": 0
     }
   }
 }

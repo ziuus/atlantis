@@ -1330,9 +1330,7 @@ impl ShellApp {
                     let settings_map = pack.settings.clone();
                     self.persist_config_patch(|v| {
                         if let Some(obj) = v.as_object_mut() {
-                            for (k, val) in &settings_map {
-                                obj.insert(k.clone(), val.clone());
-                            }
+                            packs::merge_settings_into(obj, &settings_map);
                         }
                     });
                     if let Some(wp) = wp_opt {
@@ -2346,9 +2344,7 @@ fn handle_cli_if_present() -> Option<i32> {
                         Ok((pack, wp_opt)) => {
                             let settings = pack.settings.clone();
                             update_config_json(|obj| {
-                                for (k, v) in &settings {
-                                    obj.insert(k.clone(), v.clone());
-                                }
+                                packs::merge_settings_into(obj, &settings);
                             });
                             if let Some(wp) = wp_opt {
                                 let wp_str = wp.to_string_lossy().to_string();
