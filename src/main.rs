@@ -3520,6 +3520,7 @@ fn main() {
             || todo_active
             || cc_active
             || pm_active
+            || set_active
             || clock_active
             || osd_active
             || dock_active
@@ -3533,6 +3534,7 @@ fn main() {
         let other_motion = todo_active
             || cc_active
             || pm_active
+            || set_active
             || clock_active
             || osd_active
             || dock_active

@@ -201,9 +201,9 @@ impl HoverRamp {
         if self.values.is_empty() {
             return false;
         }
-        let eff_dt = dt.clamp(0.001, 0.05);
-        let rise = 1.0 - (-20.0 * eff_dt).exp(); // ~140ms settle to 95%
-        let fall = 1.0 - (-13.0 * eff_dt).exp(); // ~220ms settle to 95%
+        let eff_dt = dt.clamp(0.001, 0.033);
+        let rise = 1.0 - (-12.0 * eff_dt).exp(); // ~220ms silky settle to 93%
+        let fall = 1.0 - (-9.0 * eff_dt).exp(); // ~300ms calm release to 93%
         let mut changed = false;
         let active = self.active_key;
         self.values.retain_mut(|(k, v)| {
@@ -229,8 +229,8 @@ impl HoverRamp {
         let mut items: Vec<(u64, u8)> = self
             .values
             .iter()
-            .filter(|(_, v)| *v > 0.01)
-            .map(|(k, v)| (*k, (*v * 64.0).round() as u8))
+            .filter(|(_, v)| *v > 0.008)
+            .map(|(k, v)| (*k, (*v * 128.0).round() as u8))
             .collect();
         items.sort_unstable_by_key(|(k, _)| *k);
         items.len().hash(h);
