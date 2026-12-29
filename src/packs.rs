@@ -243,4 +243,19 @@ mod tests {
         assert!(pack.settings.contains_key("color_theme"));
         assert!(!pack.settings.contains_key("exec_cmd"));
     }
+
+    #[test]
+    fn bundled_repo_packs_parse_cleanly() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs");
+        let mut count = 0usize;
+        for entry in std::fs::read_dir(&root).expect("packs dir") {
+            let dir = entry.expect("entry").path();
+            if dir.join("pack.json").exists() {
+                let (pack, _) = load_pack_from_dir(&dir).expect("valid bundled pack");
+                assert!(is_valid_pack_id(&pack.id));
+                count += 1;
+            }
+        }
+        assert!(count >= 4, "expected >=4 bundled packs, found {count}");
+    }
 }
