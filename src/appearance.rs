@@ -114,6 +114,114 @@ impl RadiusPreset {
     }
 }
 
+/// Resolves outer corner radius from an optional explicit numeric `radius_px` override
+/// or the active `RadiusPreset`.
+#[inline]
+pub fn resolve_outer_radius(preset: RadiusPreset, override_px: Option<f32>) -> f32 {
+    override_px
+        .map(|px| px.clamp(0.0, 36.0))
+        .unwrap_or_else(|| preset.outer_radius())
+}
+
+/// Scales a control's corner radius proportionally to `radius_px` or `RadiusPreset`.
+#[inline]
+pub fn resolve_scaled_radius(preset: RadiusPreset, override_px: Option<f32>, base: f32) -> f32 {
+    match override_px {
+        Some(px) => {
+            let ratio = (px.clamp(0.0, 36.0) / 28.0).clamp(0.0, 1.35);
+            if px <= 0.5 {
+                0.0
+            } else {
+                (base * ratio).max(2.0)
+            }
+        }
+        None => preset.scale(base),
+    }
+}
+
+/// Data-driven Control Center section token parsed from `control_center.rows`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CcSection {
+    Connectivity,
+    Toggles,
+    Sliders,
+    Footer,
+}
+
+impl CcSection {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "connectivity" | "wifi" | "network" | "radios" => Some(Self::Connectivity),
+            "toggles" | "quick" | "quick_toggles" => Some(Self::Toggles),
+            "sliders" | "media" | "volume" | "display" => Some(Self::Sliders),
+            "footer" | "utilities" | "actions" | "theme" => Some(Self::Footer),
+            _ => None,
+        }
+    }
+
+    pub fn parse_list(items: &[serde_json::Value]) -> Option<Vec<Self>> {
+        let mut out = Vec::new();
+        for item in items {
+            if let Some(s) = item.as_str().and_then(Self::from_str) {
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+        }
+        if out.is_empty() {
+            None
+        } else {
+            Some(out)
+        }
+    }
+}
+
+/// Data-driven Hub Overview section token parsed from `clock.boxes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HubBox {
+    Greeting,
+    Telemetry,
+    Calendar,
+    QuickApps,
+}
+
+impl HubBox {
+    pub fn default_all() -> Vec<Self> {
+        vec![
+            Self::Greeting,
+            Self::Telemetry,
+            Self::Calendar,
+            Self::QuickApps,
+        ]
+    }
+
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "greeting" | "weather" | "header" => Some(Self::Greeting),
+            "telemetry" | "stats" | "system" | "cpu" => Some(Self::Telemetry),
+            "calendar" | "cal" | "date" => Some(Self::Calendar),
+            "quick_apps" | "apps" | "quick" | "launch" => Some(Self::QuickApps),
+            _ => None,
+        }
+    }
+
+    pub fn parse_list(items: &[serde_json::Value]) -> Option<Vec<Self>> {
+        let mut out = Vec::new();
+        for item in items {
+            if let Some(s) = item.as_str().and_then(Self::from_str) {
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+        }
+        if out.is_empty() {
+            None
+        } else {
+            Some(out)
+        }
+    }
+}
+
 /// Center hero clock typographic layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ClockLayout {

@@ -187,6 +187,7 @@ pub struct ClockWidget {
     pub size_spring: Spring,
     pub dock_mode: crate::island::IslandDockMode,
     pub edge_position: EdgePosition,
+    pub hub_boxes: Vec<crate::appearance::HubBox>,
     pub last_hover_time: Instant,
     pub needs_input_region_update: bool,
 
@@ -327,6 +328,7 @@ impl ClockWidget {
             size_spring: Spring::with_params(0.0, spring_params),
             dock_mode: crate::island::IslandDockMode::Floating,
             edge_position: EdgePosition::Middle,
+            hub_boxes: crate::appearance::HubBox::default_all(),
             last_hover_time: Instant::now() - Duration::from_secs(60),
             needs_input_region_update: true,
 
@@ -631,7 +633,11 @@ impl ClockWidget {
 
         if self.current_tab == 0 {
             // Overview quick launch row (y = 392..442)
-            if (388.0..=444.0).contains(&ly) {
+            if self
+                .hub_boxes
+                .contains(&crate::appearance::HubBox::QuickApps)
+                && (388.0..=444.0).contains(&ly)
+            {
                 let slot_w = (CARD_W - 40.0) / 4.0;
                 if (20.0..=(CARD_W - 20.0)).contains(&lx) {
                     let idx = ((lx - 20.0) / slot_w).floor() as i32;
@@ -926,6 +932,7 @@ impl ClockWidget {
         ((self.size_spring.value * 24.0) as i32).hash(&mut h);
         ((self.tab_spring.value * 30.0) as i32).hash(&mut h);
         self.current_tab.hash(&mut h);
+        self.hub_boxes.hash(&mut h);
         self.effective_is_light().hash(&mut h);
         self.theme_mode.hash(&mut h);
         (self.style_mode as i32).hash(&mut h);
@@ -1179,343 +1186,362 @@ impl ClockWidget {
     {
         let buf = &mut self.overlay_buffer;
         let now = Local::now();
-        let greeting = match now.hour() {
-            5..=11 => "Good morning",
-            12..=17 => "Good afternoon",
-            _ => "Good evening",
-        };
-        self.font.draw_text_centered_y(
-            buf,
-            self.width,
-            self.height,
-            greeting,
-            left + 22.0,
-            top + 76.0,
-            19.0,
-            ink,
-            [0, 0, 0, 0],
-            FontWeight::SemiBold,
-        );
-        if !self.weather_temp.is_empty() {
-            let wt = self.weather_temp.as_str();
-            let ww = self.font.measure_text(wt, 13.0, FontWeight::SemiBold) + 18.0;
-            let wcx = left + CARD_W - 22.0 - ww * 0.5;
-            UIFont::draw_rounded_rect_fill(
+        let show_greeting = self
+            .hub_boxes
+            .contains(&crate::appearance::HubBox::Greeting);
+        let show_telemetry = self
+            .hub_boxes
+            .contains(&crate::appearance::HubBox::Telemetry);
+        let show_calendar = self
+            .hub_boxes
+            .contains(&crate::appearance::HubBox::Calendar);
+        let show_quick_apps = self
+            .hub_boxes
+            .contains(&crate::appearance::HubBox::QuickApps);
+        if show_greeting {
+            let greeting = match now.hour() {
+                5..=11 => "Good morning",
+                12..=17 => "Good afternoon",
+                _ => "Good evening",
+            };
+            self.font.draw_text_centered_y(
                 buf,
                 self.width,
                 self.height,
-                wcx,
+                greeting,
+                left + 22.0,
                 top + 76.0,
-                ww * 0.5,
-                13.0,
-                9.0,
-                tile_bg,
-            );
-            self.font.draw_text_centered(
-                buf,
-                self.width,
-                self.height,
-                wt,
-                wcx,
-                top + 76.0,
-                12.5,
+                19.0,
                 ink,
                 [0, 0, 0, 0],
                 FontWeight::SemiBold,
             );
-        }
-        let subtitle = if !self.weather_cond.is_empty() {
-            format!(
-                "{} · {} · Up {}h {}m",
-                now.format("%a, %b %-d"),
-                self.weather_cond,
-                self.sys_stats.uptime_hrs,
-                self.sys_stats.uptime_mins
-            )
-        } else if self.sys_stats.cpu_temp_c > 0 {
-            format!(
-                "{} · Up {}h {}m · {}°C",
-                now.format("%a, %b %-d"),
-                self.sys_stats.uptime_hrs,
-                self.sys_stats.uptime_mins,
-                self.sys_stats.cpu_temp_c
-            )
-        } else {
-            format!(
-                "{} · Up {}h {}m",
-                now.format("%a, %b %-d"),
-                self.sys_stats.uptime_hrs,
-                self.sys_stats.uptime_mins
-            )
-        };
-        self.font.draw_text_centered_y(
-            buf,
-            self.width,
-            self.height,
-            &subtitle,
-            left + 22.0,
-            top + 98.0,
-            12.2,
-            muted,
-            [0, 0, 0, 0],
-            FontWeight::Medium,
-        );
-
-        let bar_track = apply_a(if ink[0] == 0 {
-            [0, 0, 0, 30]
-        } else {
-            [255, 255, 255, 36]
-        });
-        // 3 floating telemetry columns (zero heavy boxes — hairline dividers only)
-        let col_w = (CARD_W - 44.0) / 3.0;
-        let ram_pct = if self.sys_stats.ram_total_gb > 0.1 {
-            ((self.sys_stats.ram_used_gb / self.sys_stats.ram_total_gb) * 100.0).clamp(0.0, 100.0)
-        } else {
-            0.0
-        };
-        let metrics = [
-            (
-                "CPU",
-                format!("{}%", self.sys_stats.cpu_pct),
-                self.sys_stats.cpu_pct as f32 / 100.0,
-            ),
-            (
-                "RAM",
-                format!("{:.1}G", self.sys_stats.ram_used_gb),
-                ram_pct / 100.0,
-            ),
-            (
-                if self.sys_stats.bat_charging {
-                    "CHG"
-                } else {
-                    "BAT"
-                },
-                format!("{}%", self.sys_stats.bat_pct),
-                self.sys_stats.bat_pct as f32 / 100.0,
-            ),
-        ];
-        for (i, (label, val, frac)) in metrics.iter().enumerate() {
-            let cx = left + 22.0 + col_w * (i as f32 + 0.5);
-            if i > 0 {
-                let dx = left + 22.0 + col_w * i as f32;
-                UIFont::draw_segment(
+            if !self.weather_temp.is_empty() {
+                let wt = self.weather_temp.as_str();
+                let ww = self.font.measure_text(wt, 13.0, FontWeight::SemiBold) + 18.0;
+                let wcx = left + CARD_W - 22.0 - ww * 0.5;
+                UIFont::draw_rounded_rect_fill(
                     buf,
                     self.width,
                     self.height,
-                    (dx, top + 124.0),
-                    (dx, top + 170.0),
-                    1.0,
-                    div_col,
+                    wcx,
+                    top + 76.0,
+                    ww * 0.5,
+                    13.0,
+                    9.0,
+                    tile_bg,
+                );
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    wt,
+                    wcx,
+                    top + 76.0,
+                    12.5,
+                    ink,
+                    [0, 0, 0, 0],
+                    FontWeight::SemiBold,
                 );
             }
-            self.font.draw_text_centered(
-                buf,
-                self.width,
-                self.height,
-                label,
-                cx,
-                top + 129.0,
-                11.2,
-                muted,
-                [0, 0, 0, 0],
-                FontWeight::Medium,
-            );
-            self.font.draw_text_centered(
-                buf,
-                self.width,
-                self.height,
-                val,
-                cx,
-                top + 149.0,
-                16.5,
-                ink,
-                [0, 0, 0, 0],
-                FontWeight::SemiBold,
-            );
-            // Sleek macOS-grade telemetry rail bar (always visible even in glass-tile mode)
-            let bw = col_w - 28.0;
-            let bar_y = top + 168.0;
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                self.width,
-                self.height,
-                cx,
-                bar_y,
-                bw * 0.5,
-                2.5,
-                2.5,
-                bar_track,
-            );
-            let fw = (bw * frac.clamp(0.06, 1.0)).max(5.0);
-            let bar_col = if i == 2 && self.sys_stats.bat_charging {
-                apply_a([52, 211, 128, 255])
+            let subtitle = if !self.weather_cond.is_empty() {
+                format!(
+                    "{} · {} · Up {}h {}m",
+                    now.format("%a, %b %-d"),
+                    self.weather_cond,
+                    self.sys_stats.uptime_hrs,
+                    self.sys_stats.uptime_mins
+                )
+            } else if self.sys_stats.cpu_temp_c > 0 {
+                format!(
+                    "{} · Up {}h {}m · {}°C",
+                    now.format("%a, %b %-d"),
+                    self.sys_stats.uptime_hrs,
+                    self.sys_stats.uptime_mins,
+                    self.sys_stats.cpu_temp_c
+                )
             } else {
-                ink
+                format!(
+                    "{} · Up {}h {}m",
+                    now.format("%a, %b %-d"),
+                    self.sys_stats.uptime_hrs,
+                    self.sys_stats.uptime_mins
+                )
             };
-            UIFont::draw_rounded_rect_fill(
+            self.font.draw_text_centered_y(
                 buf,
                 self.width,
                 self.height,
-                cx - bw * 0.5 + fw * 0.5,
-                bar_y,
-                fw * 0.5,
-                2.5,
-                2.5,
-                bar_col,
-            );
-        }
-
-        // Hairline section rule
-        UIFont::draw_segment(
-            buf,
-            self.width,
-            self.height,
-            (left + 22.0, top + 188.0),
-            (left + CARD_W - 22.0, top + 188.0),
-            1.0,
-            div_col,
-        );
-
-        // Mini Month Calendar
-        let month_title = now.format("%B %Y").to_string();
-        self.font.draw_text_centered_y(
-            buf,
-            self.width,
-            self.height,
-            &month_title,
-            left + 24.0,
-            top + 208.0,
-            13.5,
-            ink,
-            [0, 0, 0, 0],
-            FontWeight::SemiBold,
-        );
-
-        let cal_left = left + 22.0;
-        let cal_cell_w = (CARD_W - 44.0) / 7.0;
-        let wk_days = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-        for (i, d) in wk_days.iter().enumerate() {
-            let dx = cal_left + cal_cell_w * (i as f32 + 0.5);
-            self.font.draw_text_centered(
-                buf,
-                self.width,
-                self.height,
-                d,
-                dx,
-                top + 232.0,
-                11.0,
+                &subtitle,
+                left + 22.0,
+                top + 98.0,
+                12.2,
                 muted,
                 [0, 0, 0, 0],
                 FontWeight::Medium,
             );
         }
-        let first_of_month =
-            NaiveDate::from_ymd_opt(now.year(), now.month(), 1).unwrap_or_else(|| now.date_naive());
-        let start_col = first_of_month.weekday().num_days_from_monday() as i32;
-        let days_in_month = {
-            let (ny, nm) = if now.month() == 12 {
-                (now.year() + 1, 1)
+
+        if show_telemetry {
+            let bar_track = apply_a(if ink[0] == 0 {
+                [0, 0, 0, 30]
             } else {
-                (now.year(), now.month() + 1)
+                [255, 255, 255, 36]
+            });
+            // 3 floating telemetry columns (zero heavy boxes — hairline dividers only)
+            let col_w = (CARD_W - 44.0) / 3.0;
+            let ram_pct = if self.sys_stats.ram_total_gb > 0.1 {
+                ((self.sys_stats.ram_used_gb / self.sys_stats.ram_total_gb) * 100.0)
+                    .clamp(0.0, 100.0)
+            } else {
+                0.0
             };
-            NaiveDate::from_ymd_opt(ny, nm, 1)
-                .and_then(|d| d.pred_opt())
-                .map(|d| d.day())
-                .unwrap_or(30)
-        };
-        let today = now.day();
-        for d in 1..=days_in_month {
-            let slot = start_col + (d as i32 - 1);
-            let row = slot / 7;
-            let col = slot % 7;
-            if row > 5 {
-                break;
-            }
-            let cx = cal_left + cal_cell_w * (col as f32 + 0.5);
-            let cy = top + 256.0 + row as f32 * 22.0;
-            let is_today = d == today;
-            if is_today {
+            let metrics = [
+                (
+                    "CPU",
+                    format!("{}%", self.sys_stats.cpu_pct),
+                    self.sys_stats.cpu_pct as f32 / 100.0,
+                ),
+                (
+                    "RAM",
+                    format!("{:.1}G", self.sys_stats.ram_used_gb),
+                    ram_pct / 100.0,
+                ),
+                (
+                    if self.sys_stats.bat_charging {
+                        "CHG"
+                    } else {
+                        "BAT"
+                    },
+                    format!("{}%", self.sys_stats.bat_pct),
+                    self.sys_stats.bat_pct as f32 / 100.0,
+                ),
+            ];
+            for (i, (label, val, frac)) in metrics.iter().enumerate() {
+                let cx = left + 22.0 + col_w * (i as f32 + 0.5);
+                if i > 0 {
+                    let dx = left + 22.0 + col_w * i as f32;
+                    UIFont::draw_segment(
+                        buf,
+                        self.width,
+                        self.height,
+                        (dx, top + 124.0),
+                        (dx, top + 170.0),
+                        1.0,
+                        div_col,
+                    );
+                }
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    label,
+                    cx,
+                    top + 129.0,
+                    11.2,
+                    muted,
+                    [0, 0, 0, 0],
+                    FontWeight::Medium,
+                );
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    val,
+                    cx,
+                    top + 149.0,
+                    16.5,
+                    ink,
+                    [0, 0, 0, 0],
+                    FontWeight::SemiBold,
+                );
+                // Sleek macOS-grade telemetry rail bar (always visible even in glass-tile mode)
+                let bw = col_w - 28.0;
+                let bar_y = top + 168.0;
                 UIFont::draw_rounded_rect_fill(
                     buf,
                     self.width,
                     self.height,
                     cx,
-                    cy,
-                    13.5,
-                    9.5,
-                    6.5,
-                    accent,
+                    bar_y,
+                    bw * 0.5,
+                    2.5,
+                    2.5,
+                    bar_track,
+                );
+                let fw = (bw * frac.clamp(0.06, 1.0)).max(5.0);
+                let bar_col = if i == 2 && self.sys_stats.bat_charging {
+                    apply_a([52, 211, 128, 255])
+                } else {
+                    ink
+                };
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    cx - bw * 0.5 + fw * 0.5,
+                    bar_y,
+                    fw * 0.5,
+                    2.5,
+                    2.5,
+                    bar_col,
                 );
             }
-            let ds = format!("{d}");
-            self.font.draw_text_centered(
+
+            // Hairline section rule
+            UIFont::draw_segment(
                 buf,
                 self.width,
                 self.height,
-                &ds,
-                cx,
-                cy,
-                11.8,
-                if is_today { accent_ink } else { sub_ink },
-                [0, 0, 0, 0],
-                if is_today {
-                    FontWeight::SemiBold
-                } else {
-                    FontWeight::Medium
-                },
+                (left + 22.0, top + 188.0),
+                (left + CARD_W - 22.0, top + 188.0),
+                1.0,
+                div_col,
             );
         }
-
-        // Quick Launch Row (4 borderless squircle pills)
-        let quick = [
-            (HitTarget::LaunchTerm, ICON_TERMINAL, "Term"),
-            (HitTarget::LaunchBrowser, ICON_BROWSER, "Web"),
-            (HitTarget::LaunchFiles, ICON_FOLDER, "Files"),
-            (HitTarget::LaunchApps, ICON_GRID, "Apps"),
-        ];
-        let slot_w = (CARD_W - 40.0) / 4.0;
-        let btn_cy = top + 416.0;
-        for (i, (target, icon, label)) in quick.iter().enumerate() {
-            let cx = left + 20.0 + slot_w * (i as f32 + 0.5);
-            let bg = crate::appearance::HoverRamp::lerp_rgba(
-                tile_bg,
-                tile_hover,
-                self.hover_ramp.get(*target as u64),
-            );
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                self.width,
-                self.height,
-                cx,
-                btn_cy,
-                slot_w * 0.44,
-                21.0,
-                11.0,
-                bg,
-            );
-            draw_vector_icon(
-                buf,
-                self.width,
-                self.height,
-                cx - 18.0,
-                btn_cy,
-                14.0,
-                1.5,
-                ink,
-                icon,
-            );
+        if show_calendar {
+            // Mini Month Calendar
+            let month_title = now.format("%B %Y").to_string();
             self.font.draw_text_centered_y(
                 buf,
                 self.width,
                 self.height,
-                label,
-                cx - 6.0,
-                btn_cy,
-                11.6,
+                &month_title,
+                left + 24.0,
+                top + 208.0,
+                13.5,
                 ink,
                 [0, 0, 0, 0],
-                FontWeight::Medium,
+                FontWeight::SemiBold,
             );
+
+            let cal_left = left + 22.0;
+            let cal_cell_w = (CARD_W - 44.0) / 7.0;
+            let wk_days = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+            for (i, d) in wk_days.iter().enumerate() {
+                let dx = cal_left + cal_cell_w * (i as f32 + 0.5);
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    d,
+                    dx,
+                    top + 232.0,
+                    11.0,
+                    muted,
+                    [0, 0, 0, 0],
+                    FontWeight::Medium,
+                );
+            }
+            let first_of_month = NaiveDate::from_ymd_opt(now.year(), now.month(), 1)
+                .unwrap_or_else(|| now.date_naive());
+            let start_col = first_of_month.weekday().num_days_from_monday() as i32;
+            let days_in_month = {
+                let (ny, nm) = if now.month() == 12 {
+                    (now.year() + 1, 1)
+                } else {
+                    (now.year(), now.month() + 1)
+                };
+                NaiveDate::from_ymd_opt(ny, nm, 1)
+                    .and_then(|d| d.pred_opt())
+                    .map(|d| d.day())
+                    .unwrap_or(30)
+            };
+            let today = now.day();
+            for d in 1..=days_in_month {
+                let slot = start_col + (d as i32 - 1);
+                let row = slot / 7;
+                let col = slot % 7;
+                if row > 5 {
+                    break;
+                }
+                let cx = cal_left + cal_cell_w * (col as f32 + 0.5);
+                let cy = top + 256.0 + row as f32 * 22.0;
+                let is_today = d == today;
+                if is_today {
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        cx,
+                        cy,
+                        13.5,
+                        9.5,
+                        6.5,
+                        accent,
+                    );
+                }
+                let ds = format!("{d}");
+                self.font.draw_text_centered(
+                    buf,
+                    self.width,
+                    self.height,
+                    &ds,
+                    cx,
+                    cy,
+                    11.8,
+                    if is_today { accent_ink } else { sub_ink },
+                    [0, 0, 0, 0],
+                    if is_today {
+                        FontWeight::SemiBold
+                    } else {
+                        FontWeight::Medium
+                    },
+                );
+            }
+        }
+        if show_quick_apps {
+            // Quick Launch Row (4 borderless squircle pills)
+            let quick = [
+                (HitTarget::LaunchTerm, ICON_TERMINAL, "Term"),
+                (HitTarget::LaunchBrowser, ICON_BROWSER, "Web"),
+                (HitTarget::LaunchFiles, ICON_FOLDER, "Files"),
+                (HitTarget::LaunchApps, ICON_GRID, "Apps"),
+            ];
+            let slot_w = (CARD_W - 40.0) / 4.0;
+            let btn_cy = top + 416.0;
+            for (i, (target, icon, label)) in quick.iter().enumerate() {
+                let cx = left + 20.0 + slot_w * (i as f32 + 0.5);
+                let bg = crate::appearance::HoverRamp::lerp_rgba(
+                    tile_bg,
+                    tile_hover,
+                    self.hover_ramp.get(*target as u64),
+                );
+                UIFont::draw_rounded_rect_fill(
+                    buf,
+                    self.width,
+                    self.height,
+                    cx,
+                    btn_cy,
+                    slot_w * 0.44,
+                    21.0,
+                    11.0,
+                    bg,
+                );
+                draw_vector_icon(
+                    buf,
+                    self.width,
+                    self.height,
+                    cx - 18.0,
+                    btn_cy,
+                    14.0,
+                    1.5,
+                    ink,
+                    icon,
+                );
+                self.font.draw_text_centered_y(
+                    buf,
+                    self.width,
+                    self.height,
+                    label,
+                    cx - 6.0,
+                    btn_cy,
+                    11.6,
+                    ink,
+                    [0, 0, 0, 0],
+                    FontWeight::Medium,
+                );
+            }
         }
     }
 

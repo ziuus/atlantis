@@ -115,6 +115,7 @@ pub struct CenterHeroClock {
     /// Typographic layout: classic | stacked | editorial
     pub clock_layout: crate::appearance::ClockLayout,
     pub radius_preset: crate::appearance::RadiusPreset,
+    pub radius_px: Option<f32>,
     pub accent_color: [u8; 3],
     pub pure_bw: bool,
 }
@@ -221,6 +222,7 @@ impl CenterHeroClock {
             clock_theme: ClockTheme::Auto,
             clock_layout: crate::appearance::ClockLayout::Classic,
             radius_preset: crate::appearance::RadiusPreset::Pill,
+            radius_px: None,
             accent_color: [18, 108, 224],
             pure_bw: true,
         };
@@ -309,6 +311,10 @@ impl CenterHeroClock {
                 if let Some(rp) = val.get("radius_preset").and_then(|v| v.as_str()) {
                     self.radius_preset = crate::appearance::RadiusPreset::from_str(rp);
                 }
+                self.radius_px = val
+                    .get("radius_px")
+                    .and_then(|v| v.as_f64())
+                    .map(|v| (v as f32).clamp(0.0, 36.0));
             }
         }
 
@@ -1014,7 +1020,10 @@ impl CenterHeroClock {
                     let hero_card = GlassSurface::new()
                         .material(Material::LiquidGlass)
                         .shape(Shape::RoundedRectangle {
-                            radius: self.radius_preset.outer_radius(),
+                            radius: crate::appearance::resolve_outer_radius(
+                                self.radius_preset,
+                                self.radius_px,
+                            ),
                         })
                         .bounds(x_norm, y_norm, w_norm, h_norm)
                         .curvature(18.0)

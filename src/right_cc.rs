@@ -70,11 +70,12 @@ type CcPollResult = (bool, bool, u32, bool, u32, bool);
 
 #[derive(Debug, Clone, Copy)]
 pub struct CcRows {
-    pub wifi_cy: f32,
-    pub toggles_cy: f32,
-    pub vol_cy: f32,
-    pub bri_cy: f32,
-    pub show_footer: bool,
+    pub wifi_cy: Option<f32>,
+    pub toggles_cy: Option<f32>,
+    pub vol_cy: Option<f32>,
+    pub bri_cy: Option<f32>,
+    pub theme_cy: Option<f32>,
+    pub util_cy: Option<f32>,
     pub card_h: f32,
 }
 
@@ -90,6 +91,7 @@ pub struct RightControlState {
     pub recording: bool,
     pub view: CcView,
     pub layout: crate::appearance::CcLayout,
+    pub row_order: Option<Vec<crate::appearance::CcSection>>,
     pub wifi_nets: Vec<WifiNet>,
     pub bt_devices: Vec<BtDevice>,
     pub hover_ramp: crate::appearance::HoverRamp,
@@ -117,6 +119,7 @@ impl RightControlState {
             recording: false,
             view: CcView::Main,
             layout: crate::appearance::CcLayout::Classic,
+            row_order: None,
             wifi_nets: Vec::new(),
             bt_devices: Vec::new(),
             hover_ramp: crate::appearance::HoverRamp::new(),
@@ -126,32 +129,61 @@ impl RightControlState {
     }
 
     pub fn rows(&self) -> CcRows {
-        match self.layout {
-            crate::appearance::CcLayout::Compact => CcRows {
-                wifi_cy: 74.0,
-                toggles_cy: 144.0,
-                vol_cy: 204.0,
-                bri_cy: 256.0,
-                show_footer: false,
-                card_h: 292.0,
-            },
-            crate::appearance::CcLayout::MediaFirst => CcRows {
-                vol_cy: 68.0,
-                bri_cy: 120.0,
-                wifi_cy: 186.0,
-                toggles_cy: 256.0,
-                show_footer: true,
-                card_h: CC_CARD_H,
-            },
-            crate::appearance::CcLayout::Classic => CcRows {
-                wifi_cy: 74.0,
-                toggles_cy: 144.0,
-                vol_cy: 204.0,
-                bri_cy: 260.0,
-                show_footer: true,
-                card_h: CC_CARD_H,
-            },
+        use crate::appearance::{CcLayout, CcSection};
+        let default_order: &[CcSection] = match self.layout {
+            CcLayout::Compact => &[
+                CcSection::Connectivity,
+                CcSection::Toggles,
+                CcSection::Sliders,
+            ],
+            CcLayout::MediaFirst => &[
+                CcSection::Sliders,
+                CcSection::Connectivity,
+                CcSection::Toggles,
+                CcSection::Footer,
+            ],
+            CcLayout::Classic => &[
+                CcSection::Connectivity,
+                CcSection::Toggles,
+                CcSection::Sliders,
+                CcSection::Footer,
+            ],
+        };
+        let order = self.row_order.as_deref().unwrap_or(default_order);
+        let mut r = CcRows {
+            wifi_cy: None,
+            toggles_cy: None,
+            vol_cy: None,
+            bri_cy: None,
+            theme_cy: None,
+            util_cy: None,
+            card_h: 58.0,
+        };
+        let mut y = 44.0f32;
+        for sec in order {
+            match sec {
+                CcSection::Connectivity => {
+                    r.wifi_cy = Some(y + 31.0);
+                    y += 62.0 + 11.0;
+                }
+                CcSection::Toggles => {
+                    r.toggles_cy = Some(y + 25.0);
+                    y += 50.0 + 11.0;
+                }
+                CcSection::Sliders => {
+                    r.vol_cy = Some(y + 20.0);
+                    r.bri_cy = Some(y + 72.0);
+                    y += 92.0 + 11.0;
+                }
+                CcSection::Footer => {
+                    r.theme_cy = Some(y + 19.0);
+                    r.util_cy = Some(y + 71.0);
+                    y += 89.0 + 11.0;
+                }
+            }
         }
+        r.card_h = (y + 8.0).clamp(110.0, CC_CARD_H + 16.0);
+        r
     }
 
     pub fn refresh_wifi(&mut self) {
@@ -373,7 +405,7 @@ impl RightControlState {
             && (x0 + full_w - 28.0..=x0 + full_w + 2.0).contains(&lx)
         {
             Some(1)
-        } else if (y_rel - rows.wifi_cy).abs() <= 31.0 {
+        } else if rows.wifi_cy.is_some_and(|cy| (y_rel - cy).abs() <= 31.0) {
             if (x0..=x0 + 156.0).contains(&lx) {
                 Some(10)
             } else if (x0 + 168.0..=x0 + full_w).contains(&lx) {
@@ -381,15 +413,21 @@ impl RightControlState {
             } else {
                 None
             }
-        } else if (y_rel - rows.toggles_cy).abs() <= 25.0 && (x0..=x0 + full_w).contains(&lx) {
+        } else if rows.toggles_cy.is_some_and(|cy| (y_rel - cy).abs() <= 25.0)
+            && (x0..=x0 + full_w).contains(&lx)
+        {
             let slot_w = (full_w - 30.0) / 4.0;
             let idx = ((lx - x0) / (slot_w + 10.0)).floor().clamp(0.0, 3.0) as u64;
             Some(20 + idx)
-        } else if (y_rel - rows.vol_cy).abs() <= 22.0 && (x0..=x0 + full_w).contains(&lx) {
+        } else if rows.vol_cy.is_some_and(|cy| (y_rel - cy).abs() <= 22.0)
+            && (x0..=x0 + full_w).contains(&lx)
+        {
             Some(50)
-        } else if (y_rel - rows.bri_cy).abs() <= 22.0 && (x0..=x0 + full_w).contains(&lx) {
+        } else if rows.bri_cy.is_some_and(|cy| (y_rel - cy).abs() <= 22.0)
+            && (x0..=x0 + full_w).contains(&lx)
+        {
             Some(51)
-        } else if rows.show_footer && (y_rel - 318.0).abs() <= 21.0 {
+        } else if rows.theme_cy.is_some_and(|cy| (y_rel - cy).abs() <= 21.0) {
             if (x0 + full_w - 48.0..=x0 + full_w).contains(&lx) {
                 Some(31)
             } else if (x0..=x0 + full_w - 58.0).contains(&lx) {
@@ -397,8 +435,7 @@ impl RightControlState {
             } else {
                 None
             }
-        } else if rows.show_footer
-            && (y_rel - 370.0).abs() <= 20.0
+        } else if rows.util_cy.is_some_and(|cy| (y_rel - cy).abs() <= 20.0)
             && (x0..=x0 + full_w).contains(&lx)
         {
             let seg_w = (full_w - 16.0) / 3.0;
@@ -499,8 +536,7 @@ impl RightControlState {
 
         let rows = self.rows();
         // Wi-Fi & Bluetooth capsules
-        // Right-click OR click right-side chevron (last 34px) to open inline picker.
-        if (y_rel - rows.wifi_cy).abs() <= 31.0 {
+        if rows.wifi_cy.is_some_and(|cy| (y_rel - cy).abs() <= 31.0) {
             if (x0..=x0 + 156.0).contains(&lx) {
                 if button == 273 || lx >= x0 + 122.0 {
                     self.view = CcView::Wifi;
@@ -528,7 +564,9 @@ impl RightControlState {
         }
 
         // Mute, DND, Eco, Style quick toggles
-        if (y_rel - rows.toggles_cy).abs() <= 25.0 && (x0..=x0 + full_w).contains(&lx) {
+        if rows.toggles_cy.is_some_and(|cy| (y_rel - cy).abs() <= 25.0)
+            && (x0..=x0 + full_w).contains(&lx)
+        {
             let slot_w = (full_w - 30.0) / 4.0;
             let idx = ((lx - x0) / (slot_w + 10.0)).floor() as i32;
             match idx.clamp(0, 3) {
@@ -549,45 +587,49 @@ impl RightControlState {
         }
 
         // Sound capsule slider
-        if (x0..=x0 + full_w).contains(&lx) && (y_rel - rows.vol_cy).abs() <= 22.0 {
+        if (x0..=x0 + full_w).contains(&lx)
+            && rows.vol_cy.is_some_and(|cy| (y_rel - cy).abs() <= 22.0)
+        {
             self.dragging = Some(0);
             self.apply_slider(0, lx);
             return (true, ControlAction::None);
         }
 
         // Display capsule slider
-        if (x0..=x0 + full_w).contains(&lx) && (y_rel - rows.bri_cy).abs() <= 22.0 {
+        if (x0..=x0 + full_w).contains(&lx)
+            && rows.bri_cy.is_some_and(|cy| (y_rel - cy).abs() <= 22.0)
+        {
             self.dragging = Some(1);
             self.apply_slider(1, lx);
             return (true, ControlAction::None);
         }
 
-        if rows.show_footer {
-            // Appearance pill (left) + circular Power menu trigger (right) (cy = 318, h = 38)
-            if (y_rel - 318.0).abs() <= 21.0 {
-                if (x0 + full_w - 48.0..=x0 + full_w).contains(&lx) {
-                    return (true, ControlAction::OpenPowerMenu);
-                }
-                if (x0..=x0 + full_w - 58.0).contains(&lx) {
-                    return (true, ControlAction::CycleTheme);
-                }
+        // Theme pill + circular Power menu trigger
+        if rows.theme_cy.is_some_and(|cy| (y_rel - cy).abs() <= 21.0) {
+            if (x0 + full_w - 48.0..=x0 + full_w).contains(&lx) {
+                return (true, ControlAction::OpenPowerMenu);
             }
+            if (x0..=x0 + full_w - 58.0).contains(&lx) {
+                return (true, ControlAction::CycleTheme);
+            }
+        }
 
-            // Utilities bar (Record, Shot, Clipboard) (cy = 370, h = 36)
-            if (y_rel - 370.0).abs() <= 20.0 && (x0..=x0 + full_w).contains(&lx) {
-                let seg_w = (full_w - 16.0) / 3.0;
-                let idx = ((lx - x0) / (seg_w + 8.0)).floor() as i32;
-                match idx.clamp(0, 2) {
-                    0 => {
-                        self.toggle_recording();
-                        return (true, ControlAction::None);
-                    }
-                    1 => {
-                        crate::compositor::take_screenshot();
-                        return (true, ControlAction::None);
-                    }
-                    _ => return (true, ControlAction::OpenClipboard),
+        // Utilities bar (Record, Shot, Clipboard)
+        if rows.util_cy.is_some_and(|cy| (y_rel - cy).abs() <= 20.0)
+            && (x0..=x0 + full_w).contains(&lx)
+        {
+            let seg_w = (full_w - 16.0) / 3.0;
+            let idx = ((lx - x0) / (seg_w + 8.0)).floor() as i32;
+            match idx.clamp(0, 2) {
+                0 => {
+                    self.toggle_recording();
+                    return (true, ControlAction::None);
                 }
+                1 => {
+                    crate::compositor::take_screenshot();
+                    return (true, ControlAction::None);
+                }
+                _ => return (true, ControlAction::OpenClipboard),
             }
         }
 
@@ -978,277 +1020,271 @@ impl RightControlState {
         );
 
         let rows = self.rows();
-        // Wi-Fi & Bluetooth Capsules
-        let row1_tiles = [
-            (
-                x0,
-                156.0f32,
-                "Wi-Fi",
-                if self.wifi_on { "On" } else { "Off" },
-                self.wifi_on,
-                glass_core::font::icons::ICON_WIFI,
-            ),
-            (
-                x0 + 168.0,
-                156.0f32,
-                "Bluetooth",
-                if self.bt_on { "On" } else { "Off" },
-                self.bt_on,
-                glass_core::font::icons::ICON_BLUETOOTH,
-            ),
-        ];
-        for (idx, (tx, tw, title, sub, is_on, icon)) in row1_tiles.iter().enumerate() {
-            let tx = *tx;
-            let tw = *tw;
-            let is_on = *is_on;
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                content_w,
-                content_h,
-                tx + tw * 0.5,
-                rows.wifi_cy,
-                tw * 0.5,
-                31.0,
-                22.0,
-                tile_bg,
-            );
-            let ht = self.hover_ramp.get(10 + idx as u64);
-            if ht > 0.01 {
-                let ra = ((if is_light { 72.0 } else { 100.0 }) * ht).round() as u8;
-                UIFont::draw_rounded_rect_stroke(
+        if let Some(wifi_cy) = rows.wifi_cy {
+            // Wi-Fi & Bluetooth Capsules
+            let row1_tiles = [
+                (
+                    x0,
+                    156.0f32,
+                    "Wi-Fi",
+                    if self.wifi_on { "On" } else { "Off" },
+                    self.wifi_on,
+                    glass_core::font::icons::ICON_WIFI,
+                ),
+                (
+                    x0 + 168.0,
+                    156.0f32,
+                    "Bluetooth",
+                    if self.bt_on { "On" } else { "Off" },
+                    self.bt_on,
+                    glass_core::font::icons::ICON_BLUETOOTH,
+                ),
+            ];
+            for (idx, (tx, tw, title, sub, is_on, icon)) in row1_tiles.iter().enumerate() {
+                let tx = *tx;
+                let tw = *tw;
+                let is_on = *is_on;
+                UIFont::draw_rounded_rect_fill(
                     buf,
                     content_w,
                     content_h,
                     tx + tw * 0.5,
-                    rows.wifi_cy,
+                    wifi_cy,
                     tw * 0.5,
                     31.0,
                     22.0,
-                    1.1,
-                    if is_light {
-                        [0, 0, 0, ra]
-                    } else {
-                        [255, 255, 255, ra]
-                    },
+                    tile_bg,
                 );
-            }
-            let badge_cx = tx + 28.0;
-            let badge_bg = if is_on {
-                accent_rgba
-            } else if is_light {
-                [0, 0, 0, 10]
-            } else {
-                [255, 255, 255, 10]
-            };
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                content_w,
-                content_h,
-                badge_cx,
-                rows.wifi_cy,
-                18.0,
-                18.0,
-                18.0,
-                badge_bg,
-            );
-            if !is_on {
-                UIFont::draw_rounded_rect_stroke(
+                let ht = self.hover_ramp.get(10 + idx as u64);
+                if ht > 0.01 {
+                    let ra = ((if is_light { 72.0 } else { 100.0 }) * ht).round() as u8;
+                    UIFont::draw_rounded_rect_stroke(
+                        buf,
+                        content_w,
+                        content_h,
+                        tx + tw * 0.5,
+                        wifi_cy,
+                        tw * 0.5,
+                        31.0,
+                        22.0,
+                        1.1,
+                        if is_light {
+                            [0, 0, 0, ra]
+                        } else {
+                            [255, 255, 255, ra]
+                        },
+                    );
+                }
+                let badge_cx = tx + 28.0;
+                let badge_bg = if is_on {
+                    accent_rgba
+                } else if is_light {
+                    [0, 0, 0, 10]
+                } else {
+                    [255, 255, 255, 10]
+                };
+                UIFont::draw_rounded_rect_fill(
+                    buf, content_w, content_h, badge_cx, wifi_cy, 18.0, 18.0, 18.0, badge_bg,
+                );
+                if !is_on {
+                    UIFont::draw_rounded_rect_stroke(
+                        buf,
+                        content_w,
+                        content_h,
+                        badge_cx,
+                        wifi_cy,
+                        18.0,
+                        18.0,
+                        18.0,
+                        1.0,
+                        if is_light {
+                            [0, 0, 0, 48]
+                        } else {
+                            [255, 255, 255, 64]
+                        },
+                    );
+                }
+                glass_core::font::icons::draw_vector_icon(
                     buf,
                     content_w,
                     content_h,
                     badge_cx,
-                    rows.wifi_cy,
-                    18.0,
-                    18.0,
-                    18.0,
-                    1.0,
-                    if is_light {
-                        [0, 0, 0, 48]
-                    } else {
-                        [255, 255, 255, 64]
-                    },
+                    wifi_cy,
+                    15.5,
+                    1.7,
+                    if is_on { accent_ink } else { col_ink },
+                    icon,
+                );
+                font.draw_text_centered_y(
+                    buf,
+                    content_w,
+                    content_h,
+                    title,
+                    tx + 54.0,
+                    wifi_cy - 8.0,
+                    13.5,
+                    col_ink,
+                    col_shadow,
+                    FontWeight::SemiBold,
+                );
+                font.draw_text_centered_y(
+                    buf,
+                    content_w,
+                    content_h,
+                    sub,
+                    tx + 54.0,
+                    wifi_cy + 9.0,
+                    11.8,
+                    col_sub,
+                    col_shadow,
+                    FontWeight::Medium,
+                );
+                font.draw_text_centered(
+                    buf,
+                    content_w,
+                    content_h,
+                    ">",
+                    tx + tw - 16.0,
+                    wifi_cy,
+                    13.5,
+                    col_sub,
+                    col_shadow,
+                    FontWeight::SemiBold,
                 );
             }
-            glass_core::font::icons::draw_vector_icon(
-                buf,
-                content_w,
-                content_h,
-                badge_cx,
-                rows.wifi_cy,
-                15.5,
-                1.7,
-                if is_on { accent_ink } else { col_ink },
-                icon,
-            );
-            font.draw_text_centered_y(
-                buf,
-                content_w,
-                content_h,
-                title,
-                tx + 54.0,
-                rows.wifi_cy - 8.0,
-                13.5,
-                col_ink,
-                col_shadow,
-                FontWeight::SemiBold,
-            );
-            font.draw_text_centered_y(
-                buf,
-                content_w,
-                content_h,
-                sub,
-                tx + 54.0,
-                rows.wifi_cy + 9.0,
-                11.8,
-                col_sub,
-                col_shadow,
-                FontWeight::Medium,
-            );
-            // Subtle right chevron hinting inline picker
-            font.draw_text_centered(
-                buf,
-                content_w,
-                content_h,
-                ">",
-                tx + tw - 16.0,
-                rows.wifi_cy,
-                13.5,
-                col_sub,
-                col_shadow,
-                FontWeight::SemiBold,
-            );
         }
 
-        // ── Row 2: Mute, DND, Eco, Style (cy = 144, h = 50) ──
-        let style_lbl = if style_mode >= 1.5 {
-            "Liquid"
-        } else if style_mode >= 0.5 {
-            "Frost"
-        } else {
-            "Solid"
-        };
-        let slot_w = (full_w - 30.0) / 4.0;
-        let quick = [
-            (
-                if self.vol_muted { "Muted" } else { "Mute" },
-                self.vol_muted,
-                self.vol_muted,
-                if self.vol_muted {
-                    glass_core::font::icons::ICON_VOLUME_OFF
-                } else {
-                    glass_core::font::icons::ICON_VOLUME
-                },
-            ),
-            (
-                "DND",
-                self.dnd_on,
-                false,
-                glass_core::font::icons::ICON_MOON,
-            ),
-            (
-                if power_save { "Eco" } else { "Perf" },
-                power_save,
-                false,
-                glass_core::font::icons::ICON_CPU,
-            ),
-            (
-                style_lbl,
-                style_mode >= 1.5,
-                false,
-                glass_core::font::icons::ICON_SUN,
-            ),
-        ];
-        for (i, (lbl, active, alert, icon)) in quick.iter().enumerate() {
-            let cx = x0 + slot_w * 0.5 + i as f32 * (slot_w + 10.0);
-            let bg = if *alert {
-                [255, 69, 58, 235]
-            } else if *active {
-                if is_light {
-                    [0, 0, 0, 224]
-                } else {
-                    [255, 255, 255, 234]
-                }
+        if let Some(toggles_cy) = rows.toggles_cy {
+            // Mute, DND, Eco, Style
+            let style_lbl = if style_mode >= 1.5 {
+                "Liquid"
+            } else if style_mode >= 0.5 {
+                "Frost"
             } else {
-                tile_bg
+                "Solid"
             };
-            UIFont::draw_rounded_rect_fill(
-                buf,
-                content_w,
-                content_h,
-                cx,
-                rows.toggles_cy,
-                slot_w * 0.5,
-                25.0,
-                18.0,
-                bg,
-            );
-            let ht = self.hover_ramp.get(20 + i as u64);
-            if ht > 0.01 && !*active && !*alert {
-                let ra = ((if is_light { 72.0 } else { 100.0 }) * ht).round() as u8;
-                UIFont::draw_rounded_rect_stroke(
+            let slot_w = (full_w - 30.0) / 4.0;
+            let quick = [
+                (
+                    if self.vol_muted { "Muted" } else { "Mute" },
+                    self.vol_muted,
+                    self.vol_muted,
+                    if self.vol_muted {
+                        glass_core::font::icons::ICON_VOLUME_OFF
+                    } else {
+                        glass_core::font::icons::ICON_VOLUME
+                    },
+                ),
+                (
+                    "DND",
+                    self.dnd_on,
+                    false,
+                    glass_core::font::icons::ICON_MOON,
+                ),
+                (
+                    if power_save { "Eco" } else { "Perf" },
+                    power_save,
+                    false,
+                    glass_core::font::icons::ICON_CPU,
+                ),
+                (
+                    style_lbl,
+                    style_mode >= 1.5,
+                    false,
+                    glass_core::font::icons::ICON_SUN,
+                ),
+            ];
+            for (i, (lbl, active, alert, icon)) in quick.iter().enumerate() {
+                let cx = x0 + slot_w * 0.5 + i as f32 * (slot_w + 10.0);
+                let bg = if *alert {
+                    [255, 69, 58, 235]
+                } else if *active {
+                    if is_light {
+                        [0, 0, 0, 224]
+                    } else {
+                        [255, 255, 255, 234]
+                    }
+                } else {
+                    tile_bg
+                };
+                UIFont::draw_rounded_rect_fill(
                     buf,
                     content_w,
                     content_h,
                     cx,
-                    rows.toggles_cy,
+                    toggles_cy,
                     slot_w * 0.5,
                     25.0,
                     18.0,
-                    1.1,
+                    bg,
+                );
+                let ht = self.hover_ramp.get(20 + i as u64);
+                if ht > 0.01 && !*active && !*alert {
+                    let ra = ((if is_light { 72.0 } else { 100.0 }) * ht).round() as u8;
+                    UIFont::draw_rounded_rect_stroke(
+                        buf,
+                        content_w,
+                        content_h,
+                        cx,
+                        toggles_cy,
+                        slot_w * 0.5,
+                        25.0,
+                        18.0,
+                        1.1,
+                        if is_light {
+                            [0, 0, 0, ra]
+                        } else {
+                            [255, 255, 255, ra]
+                        },
+                    );
+                }
+                let fg = if *alert {
+                    [255, 255, 255, 255]
+                } else if *active {
                     if is_light {
-                        [0, 0, 0, ra]
+                        [255, 255, 255, 255]
                     } else {
-                        [255, 255, 255, ra]
-                    },
+                        [0, 0, 0, 240]
+                    }
+                } else {
+                    col_ink
+                };
+                let t_sh = if *active || *alert {
+                    [0, 0, 0, 0]
+                } else {
+                    col_shadow
+                };
+                glass_core::font::icons::draw_vector_icon(
+                    buf,
+                    content_w,
+                    content_h,
+                    cx,
+                    toggles_cy - 9.0,
+                    14.5,
+                    1.6,
+                    fg,
+                    icon,
+                );
+                font.draw_text_centered(
+                    buf,
+                    content_w,
+                    content_h,
+                    lbl,
+                    cx,
+                    toggles_cy + 11.0,
+                    12.2,
+                    fg,
+                    t_sh,
+                    FontWeight::SemiBold,
                 );
             }
-            let fg = if *alert {
-                [255, 255, 255, 255]
-            } else if *active {
-                if is_light {
-                    [255, 255, 255, 255]
-                } else {
-                    [0, 0, 0, 240]
-                }
-            } else {
-                col_ink
-            };
-            let t_sh = if *active || *alert {
-                [0, 0, 0, 0]
-            } else {
-                col_shadow
-            };
-            glass_core::font::icons::draw_vector_icon(
-                buf,
-                content_w,
-                content_h,
-                cx,
-                rows.toggles_cy - 9.0,
-                14.5,
-                1.6,
-                fg,
-                icon,
-            );
-            font.draw_text_centered(
-                buf,
-                content_w,
-                content_h,
-                lbl,
-                cx,
-                rows.toggles_cy + 11.0,
-                12.2,
-                fg,
-                t_sh,
-                FontWeight::SemiBold,
-            );
         }
 
-        // ── Rows 3 & 4: Full-size Inline OSD-style Capsule Sliders (h=40, r=20) ──
-        // Matches the bottom OSD volume popup: generous pill height, SDF-clipped ceramic fill,
-        // inline icon + label on left and percentage on right with automatic contrast flip.
-        let sliders = [
-            (
-                rows.vol_cy,
+        // Full-size Inline OSD-style Capsule Sliders (h=40, r=20)
+        let mut sliders = Vec::with_capacity(2);
+        if let Some(vol_cy) = rows.vol_cy {
+            sliders.push((
+                vol_cy,
                 "Sound",
                 if self.vol_muted {
                     0.0
@@ -1261,15 +1297,17 @@ impl RightControlState {
                     format!("{}%", self.vol_pct)
                 },
                 true,
-            ),
-            (
-                rows.bri_cy,
+            ));
+        }
+        if let Some(bri_cy) = rows.bri_cy {
+            sliders.push((
+                bri_cy,
                 "Display",
                 self.bright_pct as f32 / 100.0,
                 format!("{}%", self.bright_pct),
                 false,
-            ),
-        ];
+            ));
+        }
         for (sy, label, ratio, pct_s, is_vol) in sliders {
             let cap_h = 40.0f32;
             let cap_r = cap_h * 0.5;
@@ -1429,10 +1467,10 @@ impl RightControlState {
             }
         }
 
-        if !rows.show_footer {
+        let (Some(theme_cy), Some(util_cy)) = (rows.theme_cy, rows.util_cy) else {
             return;
-        }
-        // ── Row 5: Clean Theme Pill with icon (left) + True Circle Power Trigger (right) ──
+        };
+        // Theme Pill with icon (left) + True Circle Power Trigger (right)
         let (mode_lbl, mode_icon) = match theme_mode {
             1 => ("Dark", glass_core::font::icons::ICON_MOON),
             2 => ("Light", glass_core::font::icons::ICON_SUN),
@@ -1445,7 +1483,7 @@ impl RightControlState {
             content_w,
             content_h,
             x0 + app_w * 0.5,
-            318.0,
+            theme_cy,
             app_w * 0.5,
             19.0,
             19.0,
@@ -1459,7 +1497,7 @@ impl RightControlState {
                 content_w,
                 content_h,
                 x0 + app_w * 0.5,
-                318.0,
+                theme_cy,
                 app_w * 0.5,
                 19.0,
                 19.0,
@@ -1479,7 +1517,7 @@ impl RightControlState {
             content_w,
             content_h,
             m_start + 7.0,
-            318.0,
+            theme_cy,
             13.5,
             1.6,
             col_ink,
@@ -1491,7 +1529,7 @@ impl RightControlState {
             content_h,
             mode_lbl,
             m_start + 20.0,
-            318.0,
+            theme_cy,
             13.0,
             col_ink,
             col_shadow,
@@ -1503,7 +1541,7 @@ impl RightControlState {
             content_w,
             content_h,
             pwr_cx,
-            318.0,
+            theme_cy,
             pwr_d * 0.5,
             pwr_d * 0.5,
             pwr_d * 0.5,
@@ -1517,7 +1555,7 @@ impl RightControlState {
                 content_w,
                 content_h,
                 pwr_cx,
-                318.0,
+                theme_cy,
                 pwr_d * 0.5,
                 pwr_d * 0.5,
                 pwr_d * 0.5,
@@ -1529,9 +1567,9 @@ impl RightControlState {
                 },
             );
         }
-        UIFont::draw_power_icon(buf, content_w, content_h, pwr_cx, 318.0, col_ink);
+        UIFont::draw_power_icon(buf, content_w, content_h, pwr_cx, theme_cy, col_ink);
 
-        // ── Row 6: Utilities (Record, Shot, Clipboard) (cy = 370, h = 36) ──
+        // Utilities (Record, Shot, Clipboard)
         let seg_w = (full_w - 16.0) / 3.0;
         let util_items = [
             (
@@ -1559,7 +1597,7 @@ impl RightControlState {
                 content_w,
                 content_h,
                 cx,
-                370.0,
+                util_cy,
                 seg_w * 0.5,
                 18.0,
                 14.0,
@@ -1573,7 +1611,7 @@ impl RightControlState {
                     content_w,
                     content_h,
                     cx,
-                    370.0,
+                    util_cy,
                     seg_w * 0.5,
                     18.0,
                     14.0,
@@ -1591,35 +1629,75 @@ impl RightControlState {
             let text_x = icon_x + 7.0 + 5.0;
             match kind {
                 0 => {
-                    // Record circle dot
                     let dot_col = if *active_rec {
                         [255, 255, 255, 255]
                     } else {
                         [255, 69, 58, 240]
                     };
                     UIFont::draw_rounded_rect_fill(
-                        buf, content_w, content_h, icon_x, 370.0, 4.5, 4.5, 4.5, dot_col,
+                        buf, content_w, content_h, icon_x, util_cy, 4.5, 4.5, 4.5, dot_col,
                     );
                 }
                 1 => {
-                    // Crisp SF-style camera icon (rounded body + shutter bump + lens ring)
                     UIFont::draw_rounded_rect_stroke(
-                        buf, content_w, content_h, icon_x, 370.8, 6.2, 4.4, 2.0, 1.35, fg,
+                        buf,
+                        content_w,
+                        content_h,
+                        icon_x,
+                        util_cy + 0.8,
+                        6.2,
+                        4.4,
+                        2.0,
+                        1.35,
+                        fg,
                     );
                     UIFont::draw_rounded_rect_fill(
-                        buf, content_w, content_h, icon_x, 365.6, 2.4, 1.2, 0.8, fg,
+                        buf,
+                        content_w,
+                        content_h,
+                        icon_x,
+                        util_cy - 4.4,
+                        2.4,
+                        1.2,
+                        0.8,
+                        fg,
                     );
                     UIFont::draw_rounded_rect_stroke(
-                        buf, content_w, content_h, icon_x, 371.0, 2.2, 2.2, 2.2, 1.2, fg,
+                        buf,
+                        content_w,
+                        content_h,
+                        icon_x,
+                        util_cy + 1.0,
+                        2.2,
+                        2.2,
+                        2.2,
+                        1.2,
+                        fg,
                     );
                 }
                 _ => {
-                    // Crisp SF-style clipboard icon (rounded board + top clip notch)
                     UIFont::draw_rounded_rect_stroke(
-                        buf, content_w, content_h, icon_x, 370.8, 4.8, 5.8, 1.8, 1.35, fg,
+                        buf,
+                        content_w,
+                        content_h,
+                        icon_x,
+                        util_cy + 0.8,
+                        4.8,
+                        5.8,
+                        1.8,
+                        1.35,
+                        fg,
                     );
                     UIFont::draw_rounded_rect_fill(
-                        buf, content_w, content_h, icon_x, 365.0, 2.6, 1.4, 0.9, fg,
+                        buf,
+                        content_w,
+                        content_h,
+                        icon_x,
+                        util_cy - 5.0,
+                        2.6,
+                        1.4,
+                        0.9,
+                        fg,
                     );
                 }
             }
@@ -1629,7 +1707,7 @@ impl RightControlState {
                 content_h,
                 lbl,
                 text_x,
-                370.0,
+                util_cy,
                 12.6,
                 fg,
                 col_shadow,
@@ -1710,6 +1788,7 @@ pub struct ControlCenterWidget {
     pub panel_layout: crate::appearance::PanelLayout,
     pub sub_glass: crate::appearance::SubGlassMode,
     pub radius_preset: crate::appearance::RadiusPreset,
+    pub radius_px: Option<f32>,
     font: QuicksandFont,
 }
 
@@ -1800,6 +1879,7 @@ impl ControlCenterWidget {
             panel_layout: crate::appearance::PanelLayout::Unified,
             sub_glass: crate::appearance::SubGlassMode::Flat,
             radius_preset: crate::appearance::RadiusPreset::Pill,
+            radius_px: None,
             font: QuicksandFont::new(),
         }
     }
@@ -2180,7 +2260,9 @@ impl ControlCenterWidget {
         self.panel_layout.hash(&mut h);
         self.sub_glass.hash(&mut h);
         self.controls.layout.hash(&mut h);
+        self.controls.row_order.hash(&mut h);
         self.radius_preset.hash(&mut h);
+        self.radius_px.map(f32::to_bits).hash(&mut h);
         h.finish()
     }
 
@@ -2391,8 +2473,10 @@ impl ControlCenterWidget {
             let card_left = card_right - self.current_w;
             let cap = self.current_h * 0.5;
             let smooth_t = t * t * (3.0 - 2.0 * t);
+            let outer_r =
+                crate::appearance::resolve_outer_radius(self.radius_preset, self.radius_px);
             let shape = Shape::RoundedRectangle {
-                radius: cap + (self.radius_preset.outer_radius().min(cap) - cap) * smooth_t,
+                radius: cap + (outer_r.min(cap) - cap) * smooth_t,
             };
             let motion_speed = (self.size_spring.velocity.abs() / 4.5).clamp(0.0, 1.0);
             let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
@@ -2516,6 +2600,13 @@ impl ControlCenterWidget {
                     }
                 } else {
                     let rows = self.controls.rows();
+                    let sr = |base: f32| {
+                        crate::appearance::resolve_scaled_radius(
+                            self.radius_preset,
+                            self.radius_px,
+                            base,
+                        )
+                    };
                     // Header Settings gear button
                     push_tile(
                         &mut surfaces,
@@ -2523,92 +2614,81 @@ impl ControlCenterWidget {
                         11.5,
                         25.0,
                         25.0,
-                        self.radius_preset.scale(8.0),
+                        sr(8.0),
                         false,
                     );
-                    // Wi-Fi & Bluetooth capsules
-                    let r_wifi = self.radius_preset.scale(22.0);
-                    push_tile(
-                        &mut surfaces,
-                        x0,
-                        rows.wifi_cy - 31.0,
-                        156.0,
-                        62.0,
-                        r_wifi,
-                        false,
-                    );
-                    push_tile(
-                        &mut surfaces,
-                        x0 + 168.0,
-                        rows.wifi_cy - 31.0,
-                        156.0,
-                        62.0,
-                        r_wifi,
-                        false,
-                    );
-                    // 4 quick toggles
-                    let slot_w = (full_w - 30.0) / 4.0;
-                    let r_tog = self.radius_preset.scale(18.0);
-                    for i in 0..4 {
-                        let tx = x0 + i as f32 * (slot_w + 10.0);
+                    if let Some(wifi_cy) = rows.wifi_cy {
+                        let r_wifi = sr(22.0);
                         push_tile(
                             &mut surfaces,
-                            tx,
-                            rows.toggles_cy - 25.0,
-                            slot_w,
-                            50.0,
-                            r_tog,
+                            x0,
+                            wifi_cy - 31.0,
+                            156.0,
+                            62.0,
+                            r_wifi,
+                            false,
+                        );
+                        push_tile(
+                            &mut surfaces,
+                            x0 + 168.0,
+                            wifi_cy - 31.0,
+                            156.0,
+                            62.0,
+                            r_wifi,
                             false,
                         );
                     }
-                    // Full-size inline OSD-style capsule sliders
-                    let r_sl = self.radius_preset.scale(20.0);
-                    push_tile(
-                        &mut surfaces,
-                        x0,
-                        rows.vol_cy - 20.0,
-                        full_w,
-                        40.0,
-                        r_sl,
-                        false,
-                    );
-                    push_tile(
-                        &mut surfaces,
-                        x0,
-                        rows.bri_cy - 20.0,
-                        full_w,
-                        40.0,
-                        r_sl,
-                        false,
-                    );
-                    if rows.show_footer {
-                        // Row 5: Theme pill + True Circle Power button
+                    if let Some(toggles_cy) = rows.toggles_cy {
+                        let slot_w = (full_w - 30.0) / 4.0;
+                        let r_tog = sr(18.0);
+                        for i in 0..4 {
+                            let tx = x0 + i as f32 * (slot_w + 10.0);
+                            push_tile(
+                                &mut surfaces,
+                                tx,
+                                toggles_cy - 25.0,
+                                slot_w,
+                                50.0,
+                                r_tog,
+                                false,
+                            );
+                        }
+                    }
+                    let r_sl = sr(20.0);
+                    if let Some(vol_cy) = rows.vol_cy {
+                        push_tile(&mut surfaces, x0, vol_cy - 20.0, full_w, 40.0, r_sl, false);
+                    }
+                    if let Some(bri_cy) = rows.bri_cy {
+                        push_tile(&mut surfaces, x0, bri_cy - 20.0, full_w, 40.0, r_sl, false);
+                    }
+                    if let Some(theme_cy) = rows.theme_cy {
                         let pwr_d = 38.0f32;
                         let app_w = full_w - pwr_d - 10.0;
                         push_tile(
                             &mut surfaces,
                             x0,
-                            299.0,
+                            theme_cy - 19.0,
                             app_w,
                             38.0,
-                            self.radius_preset.scale(19.0),
+                            sr(19.0),
                             false,
                         );
                         push_tile(
                             &mut surfaces,
                             x0 + full_w - pwr_d,
-                            299.0,
+                            theme_cy - pwr_d * 0.5,
                             pwr_d,
                             pwr_d,
                             pwr_d * 0.5,
                             false,
                         );
-                        // Row 6: Record / Shot / Clip
+                    }
+                    if let Some(util_cy) = rows.util_cy {
                         let seg_w = (full_w - 16.0) / 3.0;
-                        let r_seg = self.radius_preset.scale(14.0);
+                        let r_seg = sr(14.0);
                         for i in 0..3 {
                             let tx = x0 + i as f32 * (seg_w + 8.0);
-                            push_tile(&mut surfaces, tx, 352.0, seg_w, 36.0, r_seg, false);
+                            push_tile(&mut surfaces, tx, util_cy - 18.0, seg_w, 36.0, r_seg, false);
                         }
                     }
                 }

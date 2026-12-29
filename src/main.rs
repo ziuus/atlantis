@@ -1566,6 +1566,13 @@ impl ShellApp {
                     self.island.overlay_dirty = true;
                     self.center_hero.needs_redraw = true;
                 }
+                let r_px = val
+                    .get("radius_px")
+                    .and_then(|v| v.as_f64())
+                    .map(|v| (v as f32).clamp(0.0, 36.0));
+                self.control_center.radius_px = r_px;
+                self.island.radius_px = r_px;
+                self.center_hero.radius_px = r_px;
                 if let Some(wp) = val.get("wallpaper") {
                     if let Some(me) = wp.get("music_enabled").and_then(|v| v.as_bool()) {
                         self.island.wp_music_enabled = me;
@@ -1641,6 +1648,12 @@ impl ShellApp {
                         self.clock
                             .set_edge_position(crate::clock::EdgePosition::from_str(pos));
                     }
+                    self.clock.hub_boxes = clk
+                        .get("boxes")
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| crate::appearance::HubBox::parse_list(arr))
+                        .unwrap_or_else(crate::appearance::HubBox::default_all);
+                    self.clock.overlay_dirty = true;
                 }
 
                 if let Some(c) = val.get("center_hero").or_else(|| val.get("center_clock")) {
@@ -1745,6 +1758,12 @@ impl ShellApp {
                         self.control_center.overlay_dirty = true;
                         self.control_center.needs_redraw = true;
                     }
+                    self.control_center.controls.row_order = cc
+                        .get("rows")
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| crate::appearance::CcSection::parse_list(arr));
+                    self.control_center.overlay_dirty = true;
+                    self.control_center.needs_redraw = true;
                 }
 
                 self.clock.draw();

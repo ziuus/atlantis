@@ -20,6 +20,7 @@ const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "panel_layout",
     "sub_glass",
     "radius_preset",
+    "radius_px",
     "hover_effects",
     "app_backdrop_solid",
     "center_hero",
@@ -398,5 +399,39 @@ mod tests {
             );
         }
         assert_eq!(signatures.len(), 4);
+    }
+
+    #[test]
+    fn dynamic_sections_and_numeric_radius_resolve_cleanly() {
+        use crate::appearance::{
+            resolve_outer_radius, resolve_scaled_radius, CcSection, HubBox, RadiusPreset,
+        };
+        let rows = serde_json::json!(["sliders", "unknown", "wifi", "sliders", "footer"]);
+        let parsed = CcSection::parse_list(rows.as_array().unwrap()).expect("valid rows");
+        assert_eq!(
+            parsed,
+            vec![
+                CcSection::Sliders,
+                CcSection::Connectivity,
+                CcSection::Footer
+            ]
+        );
+        assert!(CcSection::parse_list(&[serde_json::json!("bogus")]).is_none());
+
+        let boxes = serde_json::json!(["greeting", "calendar", "invalid", "apps"]);
+        let parsed_b = HubBox::parse_list(boxes.as_array().unwrap()).expect("valid boxes");
+        assert_eq!(
+            parsed_b,
+            vec![HubBox::Greeting, HubBox::Calendar, HubBox::QuickApps]
+        );
+
+        assert_eq!(resolve_outer_radius(RadiusPreset::Soft, None), 20.0);
+        assert_eq!(resolve_outer_radius(RadiusPreset::Soft, Some(14.0)), 14.0);
+        assert_eq!(resolve_outer_radius(RadiusPreset::Pill, Some(99.0)), 36.0);
+        assert_eq!(
+            resolve_scaled_radius(RadiusPreset::Pill, Some(0.0), 18.0),
+            0.0
+        );
+        assert!(resolve_scaled_radius(RadiusPreset::Pill, Some(14.0), 20.0) < 12.0);
     }
 }

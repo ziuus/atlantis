@@ -839,6 +839,7 @@ pub struct IslandWidget {
     pub sub_glass: crate::appearance::SubGlassMode,
     pub bar_style: crate::appearance::BarStyle,
     pub radius_preset: crate::appearance::RadiusPreset,
+    pub radius_px: Option<f32>,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
     pub hover_effects: bool,
@@ -1493,6 +1494,7 @@ impl IslandWidget {
             sub_glass: crate::appearance::SubGlassMode::Flat,
             bar_style: crate::appearance::BarStyle::Pill,
             radius_preset: crate::appearance::RadiusPreset::Pill,
+            radius_px: None,
             app_backdrop_solid: true,
             power_save: false,
             hover_effects: true,
@@ -6407,6 +6409,7 @@ impl IslandWidget {
         (self.dock_mode as u32).hash(&mut h);
         self.bar_style.hash(&mut h);
         self.radius_preset.hash(&mut h);
+        self.radius_px.map(f32::to_bits).hash(&mut h);
         if self.bar_style == crate::appearance::BarStyle::Topbar
             && self.mode == IslandMode::CompactPill
         {
@@ -6510,8 +6513,14 @@ impl IslandWidget {
                 {
                     0.0
                 } else {
-                    let exp_r = self.radius_preset.outer_radius().min(cap);
-                    let base_cap = self.radius_preset.scale(cap);
+                    let exp_r =
+                        crate::appearance::resolve_outer_radius(self.radius_preset, self.radius_px)
+                            .min(cap);
+                    let base_cap = crate::appearance::resolve_scaled_radius(
+                        self.radius_preset,
+                        self.radius_px,
+                        cap,
+                    );
                     base_cap + (exp_r - base_cap) * smooth_t
                 },
             };
