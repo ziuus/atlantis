@@ -9,10 +9,12 @@
 
 use std::path::{Path, PathBuf};
 
-#[path = "../src/theme.rs"]
-mod theme;
+#[path = "../src/appearance.rs"]
+mod appearance;
 #[path = "../src/center_clock.rs"]
 mod center_clock;
+#[path = "../src/theme.rs"]
+mod theme;
 use center_clock::{
     compute_clock_text_styling, compute_zone_text_styling, COL_AMPM_BASE_DARK, COL_AMPM_BASE_LIGHT,
     COL_DATE_BASE_DARK, COL_DATE_BASE_LIGHT, COL_DAY_BASE_DARK, COL_DAY_BASE_LIGHT,

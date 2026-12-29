@@ -19,6 +19,7 @@ const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "blur_radius",
     "panel_layout",
     "sub_glass",
+    "radius_preset",
     "hover_effects",
     "app_backdrop_solid",
     "center_hero",
@@ -336,5 +337,66 @@ mod tests {
         assert_eq!(target["panel_layout"], serde_json::json!("fragmented"));
         assert_eq!(target["custom_user_key"], serde_json::json!(42));
         assert!(!target.contains_key("exec_cmd"));
+    }
+
+    #[test]
+    fn bundled_packs_have_distinct_architecture_keys() {
+        use crate::appearance::{BarStyle, CcLayout, ClockLayout, RadiusPreset};
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs");
+        let mut signatures = std::collections::HashSet::new();
+        for entry in std::fs::read_dir(&root).expect("packs dir") {
+            let dir = entry.expect("entry").path();
+            if !dir.join("pack.json").exists() {
+                continue;
+            }
+            let (pack, _) = load_pack_from_dir(&dir).expect("valid pack");
+            let rp = RadiusPreset::from_str(
+                pack.settings
+                    .get("radius_preset")
+                    .and_then(|v| v.as_str())
+                    .expect("radius_preset"),
+            );
+            let bs = BarStyle::from_str(
+                pack.settings
+                    .get("island")
+                    .and_then(|i| i.get("bar_style"))
+                    .and_then(|v| v.as_str())
+                    .expect("island.bar_style"),
+            );
+            let cl = ClockLayout::from_str(
+                pack.settings
+                    .get("center_hero")
+                    .and_then(|c| c.get("layout"))
+                    .and_then(|v| v.as_str())
+                    .expect("center_hero.layout"),
+            );
+            let cc = CcLayout::from_str(
+                pack.settings
+                    .get("control_center")
+                    .and_then(|c| c.get("layout"))
+                    .and_then(|v| v.as_str())
+                    .expect("control_center.layout"),
+            );
+            assert_eq!(RadiusPreset::from_str(rp.as_str()), rp);
+            assert_eq!(BarStyle::from_str(bs.as_str()), bs);
+            assert_eq!(ClockLayout::from_str(cl.as_str()), cl);
+            assert_eq!(CcLayout::from_str(cc.as_str()), cc);
+            let sig = format!(
+                "{}|{}|{}|{}|{}",
+                rp.as_str(),
+                bs.as_str(),
+                cl.as_str(),
+                cc.as_str(),
+                pack.settings
+                    .get("panel_layout")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+            );
+            assert!(
+                signatures.insert(sig.clone()),
+                "duplicate pack architecture signature: {sig}"
+            );
+        }
+        assert_eq!(signatures.len(), 4);
     }
 }

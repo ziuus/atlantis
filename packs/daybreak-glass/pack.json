@@ -2,13 +2,13 @@
   "schema_version": 1,
   "id": "daybreak-glass",
   "name": "Daybreak Glass",
-  "tagline": "Airy horizon layout with top-anchored utilities and quiet flat inner controls.",
+  "tagline": "Editorial left-aligned poster clock, pill glass silhouette, and media-first controls.",
   "author": "Atlantis Studio",
   "price_tier": "paid",
   "min_atlantis_version": "0.1.0",
   "platforms": ["linux", "windows"],
   "supported_compositors": ["hyprland", "sway", "niri", "wlroots"],
-  "features": ["liquid_glass", "unified_layout", "crystal_clock", "adaptive_ink", "water_fx"],
+  "features": ["liquid_glass", "editorial_clock", "media_first_cc", "pill_geometry", "adaptive_ink"],
   "wallpaper": "wallpaper.jpg",
   "settings": {
     "style_mode": 2.0,
@@ -20,18 +20,24 @@
     "hover_effects": true,
     "panel_layout": "unified",
     "sub_glass": "flat",
+    "radius_preset": "pill",
     "dock_mode": "floating",
     "dock_icon_style": "color",
     "edge_position": "top",
     "font_scale": 1.04,
     "island": {
+      "bar_style": "pill",
       "auto_hide": false,
       "hover_to_expand": true,
       "anim_speed": 1.05
     },
+    "control_center": {
+      "layout": "media_first"
+    },
     "center_hero": {
       "enabled": true,
       "clock_theme": "liquid_glass",
+      "layout": "editorial",
       "show_glass_card": false,
       "vertical_offset": 12
     }

@@ -1557,6 +1557,15 @@ impl ShellApp {
                     self.island.sub_glass = sg;
                     self.settings.sub_glass = sg;
                 }
+                if let Some(rp_s) = val.get("radius_preset").and_then(|v| v.as_str()) {
+                    let rp = crate::appearance::RadiusPreset::from_str(rp_s);
+                    self.control_center.radius_preset = rp;
+                    self.island.radius_preset = rp;
+                    self.center_hero.radius_preset = rp;
+                    self.control_center.overlay_dirty = true;
+                    self.island.overlay_dirty = true;
+                    self.center_hero.needs_redraw = true;
+                }
                 if let Some(wp) = val.get("wallpaper") {
                     if let Some(me) = wp.get("music_enabled").and_then(|v| v.as_bool()) {
                         self.island.wp_music_enabled = me;
@@ -1651,6 +1660,11 @@ impl ShellApp {
                     if let Some(b) = c.get("blur_radius").and_then(|v| v.as_f64()) {
                         self.center_hero.blur_radius = b as f32;
                     }
+                    if let Some(ly) = c.get("layout").and_then(|v| v.as_str()) {
+                        self.center_hero.clock_layout =
+                            crate::appearance::ClockLayout::from_str(ly);
+                        self.center_hero.needs_redraw = true;
+                    }
                 }
 
                 if let Some(td) = val.get("todo") {
@@ -1717,6 +1731,19 @@ impl ShellApp {
                     }
                     if let Some(h) = isl.get("hover_to_expand").and_then(|v| v.as_bool()) {
                         self.island.hover_to_expand = h;
+                    }
+                    if let Some(bs) = isl.get("bar_style").and_then(|v| v.as_str()) {
+                        self.island
+                            .set_bar_style(crate::appearance::BarStyle::from_str(bs));
+                    }
+                }
+
+                if let Some(cc) = val.get("control_center") {
+                    if let Some(ly) = cc.get("layout").and_then(|v| v.as_str()) {
+                        self.control_center.controls.layout =
+                            crate::appearance::CcLayout::from_str(ly);
+                        self.control_center.overlay_dirty = true;
+                        self.control_center.needs_redraw = true;
                     }
                 }
 

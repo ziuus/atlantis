@@ -837,6 +837,8 @@ pub struct IslandWidget {
     pub style_mode: f32,
     pub panel_layout: crate::appearance::PanelLayout,
     pub sub_glass: crate::appearance::SubGlassMode,
+    pub bar_style: crate::appearance::BarStyle,
+    pub radius_preset: crate::appearance::RadiusPreset,
     pub app_backdrop_solid: bool,
     pub power_save: bool,
     pub hover_effects: bool,
@@ -1489,6 +1491,8 @@ impl IslandWidget {
             style_mode,
             panel_layout: crate::appearance::PanelLayout::Unified,
             sub_glass: crate::appearance::SubGlassMode::Flat,
+            bar_style: crate::appearance::BarStyle::Pill,
+            radius_preset: crate::appearance::RadiusPreset::Pill,
             app_backdrop_solid: true,
             power_save: false,
             hover_effects: true,
@@ -1538,11 +1542,15 @@ impl IslandWidget {
         let (half_w, h, top) = if self.hud.is_some() {
             (160.0, 44.0, self.target_y)
         } else if self.mode == IslandMode::CompactPill {
-            (
-                Tokens::ISLAND_COMPACT_W * 0.5,
-                Tokens::ISLAND_COMPACT_H,
-                self.target_y,
-            )
+            if self.bar_style == crate::appearance::BarStyle::Topbar {
+                (self.width as f32 * 0.5, 36.0, 0.0)
+            } else {
+                (
+                    Tokens::ISLAND_COMPACT_W * 0.5,
+                    Tokens::ISLAND_COMPACT_H,
+                    self.target_y,
+                )
+            }
         } else {
             (self.target_w * 0.5, self.target_h, self.current_y)
         };
@@ -1566,10 +1574,14 @@ impl IslandWidget {
             } else {
                 match self.mode {
                     IslandMode::CompactPill => {
-                        let pill_w = self.target_w as i32;
-                        let pill_h = (self.target_y + Tokens::ISLAND_COMPACT_H) as i32;
-                        let pill_x = (self.width as i32 - pill_w) / 2;
-                        region.add(pill_x, 0, pill_w, pill_h);
+                        if self.bar_style == crate::appearance::BarStyle::Topbar {
+                            region.add(0, 0, self.width as i32, 36);
+                        } else {
+                            let pill_w = self.target_w as i32;
+                            let pill_h = (self.target_y + Tokens::ISLAND_COMPACT_H) as i32;
+                            let pill_x = (self.width as i32 - pill_w) / 2;
+                            region.add(pill_x, 0, pill_w, pill_h);
+                        }
                     }
                     _ => {
                         let card_w = self.target_w as i32;
@@ -1607,6 +1619,18 @@ impl IslandWidget {
         }
         if configure.new_size.1 != 0 {
             self.height = configure.new_size.1;
+        }
+        if self.bar_style == crate::appearance::BarStyle::Topbar
+            && self.mode == IslandMode::CompactPill
+        {
+            self.target_w = self.compact_target_w();
+            self.current_w = self.target_w;
+            self.target_h = self.compact_target_h();
+            self.current_h = self.target_h;
+            self.target_y = 0.0;
+            self.current_y = 0.0;
+            self.overlay_dirty = true;
+            self.needs_input_region_update = true;
         }
         if let Some(renderer) = &mut self.renderer {
             renderer.resize(self.width, self.height);
@@ -1981,6 +2005,63 @@ impl IslandWidget {
         }
     }
 
+    pub fn set_bar_style(&mut self, style: crate::appearance::BarStyle) {
+        if self.bar_style == style {
+            return;
+        }
+        self.bar_style = style;
+        if let Some(ls) = &self.layer_surface {
+            match style {
+                crate::appearance::BarStyle::Topbar => {
+                    ls.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
+                    ls.set_size(0, 280);
+                    ls.set_exclusive_zone(34);
+                }
+                crate::appearance::BarStyle::Pill => {
+                    ls.set_anchor(Anchor::TOP);
+                    ls.set_size(640, 280);
+                    ls.set_exclusive_zone(0);
+                }
+            }
+            ls.commit();
+        }
+        if self.mode == IslandMode::CompactPill {
+            self.target_w = self.compact_target_w();
+            self.target_h = self.compact_target_h();
+            self.target_y = self.compact_target_y();
+        }
+        self.overlay_dirty = true;
+        self.needs_input_region_update = true;
+        self.needs_redraw = true;
+        self.animating = true;
+    }
+
+    fn compact_target_w(&self) -> f32 {
+        if self.bar_style == crate::appearance::BarStyle::Topbar {
+            (self.width as f32).max(640.0)
+        } else if self.music.is_playing {
+            236.0
+        } else {
+            COMPACT_PILL_W
+        }
+    }
+
+    fn compact_target_h(&self) -> f32 {
+        if self.bar_style == crate::appearance::BarStyle::Topbar {
+            34.0
+        } else {
+            Tokens::ISLAND_COMPACT_H
+        }
+    }
+
+    fn compact_target_y(&self) -> f32 {
+        if self.bar_style == crate::appearance::BarStyle::Topbar {
+            0.0
+        } else {
+            self.dock_mode.dock_y()
+        }
+    }
+
     fn set_mode(&mut self, new_mode: IslandMode) {
         if self.mode == new_mode {
             return;
@@ -2027,13 +2108,9 @@ impl IslandWidget {
                 self.target_alpha = 0.0;
             }
             IslandMode::CompactPill => {
-                self.target_w = if self.music.is_playing {
-                    236.0
-                } else {
-                    COMPACT_PILL_W
-                };
-                self.target_h = Tokens::ISLAND_COMPACT_H;
-                self.target_y = dock_y;
+                self.target_w = self.compact_target_w();
+                self.target_h = self.compact_target_h();
+                self.target_y = self.compact_target_y();
                 self.target_alpha = 1.0;
             }
             IslandMode::Notification => {
@@ -3123,11 +3200,7 @@ impl IslandWidget {
         let was_playing = self.music.is_playing;
         self.music.is_playing = res.is_playing;
         if self.mode == IslandMode::CompactPill && self.hud.is_none() {
-            let desired_w = if self.music.is_playing {
-                236.0
-            } else {
-                COMPACT_PILL_W
-            };
+            let desired_w = self.compact_target_w();
             if (self.target_w - desired_w).abs() > 0.5 {
                 self.target_w = desired_w;
                 self.animating = true;
@@ -3769,7 +3842,129 @@ impl IslandWidget {
                 let disc_cx = island_cx - island_w * 0.5 + 22.0;
                 let right_x = island_cx + island_w * 0.5 - 22.0;
 
-                if self.music.is_playing {
+                if self.bar_style == crate::appearance::BarStyle::Topbar {
+                    // ── Full-Width Minimal Top Bar (inspired by clean Fedora/Hyprland bars) ──
+                    let ws_id = Self::query_active_workspace().clamp(1, 5) as usize;
+                    let accent_rgba = [
+                        self.accent_color[0],
+                        self.accent_color[1],
+                        self.accent_color[2],
+                        235,
+                    ];
+                    let accent_ink = crate::theme::contrast_ink(self.accent_color);
+                    let mut wx = 20.0f32;
+                    for i in 1..=5usize {
+                        let lbl = i.to_string();
+                        if i == ws_id {
+                            UIFont::draw_rounded_rect_fill(
+                                buf,
+                                self.width,
+                                self.height,
+                                wx + 12.0,
+                                island_cy,
+                                12.0,
+                                10.0,
+                                self.radius_preset.scale(10.0),
+                                accent_rgba,
+                            );
+                            self.font.draw_text_centered(
+                                buf,
+                                self.width,
+                                self.height,
+                                &lbl,
+                                wx + 12.0,
+                                island_cy,
+                                11.8,
+                                accent_ink,
+                                [0, 0, 0, 0],
+                                FontWeight::SemiBold,
+                            );
+                        } else {
+                            self.font.draw_text_centered(
+                                buf,
+                                self.width,
+                                self.height,
+                                &lbl,
+                                wx + 12.0,
+                                island_cy,
+                                11.8,
+                                [col_ink[0], col_ink[1], col_ink[2], 150],
+                                col_shadow,
+                                FontWeight::Medium,
+                            );
+                        }
+                        wx += 26.0;
+                    }
+                    // Center: Live clock or active track
+                    let center_txt = if self.music.is_playing && !self.music.title.is_empty() {
+                        format!(
+                            "{}  ·  {}",
+                            safe_truncate(&self.music.title, 28),
+                            chrono::Local::now().format("%H:%M")
+                        )
+                    } else {
+                        chrono::Local::now()
+                            .format("%a %b %-d  ·  %H:%M")
+                            .to_string()
+                    };
+                    self.font.draw_text_centered(
+                        buf,
+                        self.width,
+                        self.height,
+                        &center_txt,
+                        island_cx,
+                        island_cy,
+                        12.4,
+                        col_ink,
+                        col_shadow,
+                        FontWeight::SemiBold,
+                    );
+                    // Right: Compact system status + bell
+                    let status = if self.sys_stats.vol_muted {
+                        format!("Mute  ·  {}%", self.sys_stats.bat_pct)
+                    } else {
+                        format!(
+                            "Vol {}%  ·  {}%",
+                            self.sys_stats.vol_pct, self.sys_stats.bat_pct
+                        )
+                    };
+                    let sw = self.font.measure_text(&status, 11.8, FontWeight::Medium);
+                    self.font.draw_text_centered_y(
+                        buf,
+                        self.width,
+                        self.height,
+                        &status,
+                        self.width as f32 - 44.0 - sw,
+                        island_cy,
+                        11.8,
+                        [col_ink[0], col_ink[1], col_ink[2], 200],
+                        col_shadow,
+                        FontWeight::Medium,
+                    );
+                    let bell_x = self.width as f32 - 22.0;
+                    UIFont::draw_bell_icon(
+                        buf,
+                        self.width,
+                        self.height,
+                        bell_x,
+                        island_cy,
+                        6.2,
+                        col_ink,
+                    );
+                    if !self.notif_history.is_empty() {
+                        UIFont::draw_rounded_rect_fill(
+                            buf,
+                            self.width,
+                            self.height,
+                            bell_x + 5.0,
+                            island_cy - 5.0,
+                            2.0,
+                            2.0,
+                            2.0,
+                            [255, 69, 58, 240],
+                        );
+                    }
+                } else if self.music.is_playing {
                     // ── Active Music Playing Mode ──
                     // Left: Album Art Thumbnail (22x22) or Spinning Vinyl fallback
                     if let Some(small) = &self.music.art_thumb_small {
@@ -6210,6 +6405,14 @@ impl IslandWidget {
         self.pure_bw.hash(&mut h);
         self.accent_color.hash(&mut h);
         (self.dock_mode as u32).hash(&mut h);
+        self.bar_style.hash(&mut h);
+        self.radius_preset.hash(&mut h);
+        if self.bar_style == crate::appearance::BarStyle::Topbar
+            && self.mode == IslandMode::CompactPill
+        {
+            chrono::Local::now().format("%H%M").to_string().hash(&mut h);
+            Self::query_active_workspace().hash(&mut h);
+        }
         self.dnd_enabled.hash(&mut h);
         self.app_backdrop_solid.hash(&mut h);
         self.power_save.hash(&mut h);
@@ -6302,7 +6505,15 @@ impl IslandWidget {
                 .clamp(0.0, 1.0);
             let smooth_t = expand_t * expand_t * (3.0 - 2.0 * expand_t);
             let island_shape = Shape::RoundedRectangle {
-                radius: cap + (Tokens::RADIUS_OUTER.min(cap) - cap) * smooth_t,
+                radius: if self.bar_style == crate::appearance::BarStyle::Topbar
+                    && self.mode == IslandMode::CompactPill
+                {
+                    0.0
+                } else {
+                    let exp_r = self.radius_preset.outer_radius().min(cap);
+                    let base_cap = self.radius_preset.scale(cap);
+                    base_cap + (exp_r - base_cap) * smooth_t
+                },
             };
 
             let motion_speed =
@@ -6595,6 +6806,21 @@ impl IslandWidget {
 
         match self.mode {
             IslandMode::CompactPill => {
+                if self.bar_style == crate::appearance::BarStyle::Topbar {
+                    if (20.0..=152.0).contains(&lx) {
+                        let ws = (((lx - 20.0) / 26.0).floor() as i32 + 1).clamp(1, 5) as usize;
+                        Self::switch_workspace(ws);
+                        self.overlay_dirty = true;
+                        self.needs_redraw = true;
+                    } else if lx >= self.width as f32 - 42.0 {
+                        self.set_mode(IslandMode::Notifications);
+                    } else if self.music.is_playing {
+                        self.set_mode(IslandMode::MusicExpanded);
+                    } else {
+                        self.set_mode(IslandMode::ControlCenter);
+                    }
+                    return;
+                }
                 // On CompactPill, single click on the disc/icon toggles playback if playing; clicking anywhere else expands
                 let disc_cx = island_cx - island_w * 0.5 + 20.0;
                 let island_cy = island_top + island_h * 0.5;

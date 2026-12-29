@@ -2,13 +2,13 @@
   "schema_version": 1,
   "id": "fuji-dawn",
   "name": "Fuji Dawn",
-  "tagline": "Unified sculpted dusk glass with bottom-edge utilities and elevated hero clock.",
+  "tagline": "Soft-cornered sculpted dusk glass with nested inner lenses and classic crystal clock.",
   "author": "Atlantis Studio",
   "price_tier": "paid",
   "min_atlantis_version": "0.1.0",
   "platforms": ["linux", "windows"],
   "supported_compositors": ["hyprland", "sway", "niri", "wlroots"],
-  "features": ["liquid_glass", "unified_layout", "nested_glass", "crystal_clock", "chromatic_shadows"],
+  "features": ["liquid_glass", "unified_layout", "nested_glass", "soft_geometry", "crystal_clock"],
   "wallpaper": "wallpaper.jpg",
   "settings": {
     "style_mode": 2.0,
@@ -20,18 +20,24 @@
     "hover_effects": true,
     "panel_layout": "unified",
     "sub_glass": "glass",
+    "radius_preset": "soft",
     "dock_mode": "floating",
     "dock_icon_style": "color",
     "edge_position": "bottom",
     "font_scale": 1.06,
     "island": {
+      "bar_style": "pill",
       "auto_hide": false,
       "hover_to_expand": true,
       "anim_speed": 0.96
     },
+    "control_center": {
+      "layout": "classic"
+    },
     "center_hero": {
       "enabled": true,
       "clock_theme": "liquid_glass",
+      "layout": "classic",
       "show_glass_card": false,
       "vertical_offset": -24
     }

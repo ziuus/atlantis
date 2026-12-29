@@ -70,6 +70,131 @@ impl SubGlassMode {
     }
 }
 
+/// Global corner radius silhouette driven by Living Desktop Packs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum RadiusPreset {
+    Sharp,
+    Soft,
+    #[default]
+    Pill,
+}
+
+impl RadiusPreset {
+    #[allow(dead_code)]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sharp => "sharp",
+            Self::Soft => "soft",
+            Self::Pill => "pill",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "sharp" | "square" | "crisp" | "brutalist" => Self::Sharp,
+            "soft" | "rounded" | "medium" => Self::Soft,
+            _ => Self::Pill,
+        }
+    }
+
+    pub fn outer_radius(self) -> f32 {
+        match self {
+            Self::Sharp => 10.0,
+            Self::Soft => 20.0,
+            Self::Pill => 28.0,
+        }
+    }
+
+    pub fn scale(self, default_r: f32) -> f32 {
+        match self {
+            Self::Sharp => (default_r * 0.36).max(4.0),
+            Self::Soft => (default_r * 0.72).max(6.0),
+            Self::Pill => default_r,
+        }
+    }
+}
+
+/// Center hero clock typographic layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ClockLayout {
+    #[default]
+    Classic,
+    Stacked,
+    Editorial,
+}
+
+impl ClockLayout {
+    #[allow(dead_code)]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Stacked => "stacked",
+            Self::Editorial => "editorial",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "stacked" | "vertical" | "tower" => Self::Stacked,
+            "editorial" | "left" | "poster" | "split" => Self::Editorial,
+            _ => Self::Classic,
+        }
+    }
+}
+
+/// Top shell bar silhouette: floating Dynamic Island pill vs full-width minimal top bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BarStyle {
+    #[default]
+    Pill,
+    Topbar,
+}
+
+impl BarStyle {
+    #[allow(dead_code)]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pill => "pill",
+            Self::Topbar => "topbar",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "topbar" | "bar" | "strip" | "full" | "panel" => Self::Topbar,
+            _ => Self::Pill,
+        }
+    }
+}
+
+/// Control Center internal arrangement preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum CcLayout {
+    #[default]
+    Classic,
+    Compact,
+    MediaFirst,
+}
+
+impl CcLayout {
+    #[allow(dead_code)]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Compact => "compact",
+            Self::MediaFirst => "media_first",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "compact" | "minimal" | "lite" => Self::Compact,
+            "media_first" | "media" | "sliders_first" | "sliders" => Self::MediaFirst,
+            _ => Self::Classic,
+        }
+    }
+}
+
 /// Parameters shared by helper builders for sub-surfaces and floating tiles.
 #[derive(Clone, Copy)]
 pub struct GlassParams {

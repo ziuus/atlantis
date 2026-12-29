@@ -2,13 +2,13 @@
   "schema_version": 1,
   "id": "obsidian-ember",
   "name": "Obsidian Ember",
-  "tagline": "Fragmented dark crystal cards with warm amber-crimson optical depth.",
+  "tagline": "Fragmented sharp-edged crystal cards, stacked HH/MM tower clock, and media-first controls.",
   "author": "Atlantis Studio",
   "price_tier": "paid",
   "min_atlantis_version": "0.1.0",
   "platforms": ["linux", "windows"],
   "supported_compositors": ["hyprland", "sway", "niri", "wlroots"],
-  "features": ["liquid_glass", "fragmented_layout", "crystal_clock", "chromatic_shadows", "water_fx"],
+  "features": ["liquid_glass", "fragmented_layout", "sharp_geometry", "stacked_clock", "media_first_cc"],
   "wallpaper": "wallpaper.jpg",
   "settings": {
     "style_mode": 2.0,
@@ -20,18 +20,24 @@
     "hover_effects": true,
     "panel_layout": "fragmented",
     "sub_glass": "glass",
+    "radius_preset": "sharp",
     "dock_mode": "floating",
     "dock_icon_style": "color",
     "edge_position": "middle",
     "font_scale": 1.08,
     "island": {
+      "bar_style": "pill",
       "auto_hide": false,
       "hover_to_expand": true,
       "anim_speed": 1.0
     },
+    "control_center": {
+      "layout": "media_first"
+    },
     "center_hero": {
       "enabled": true,
       "clock_theme": "liquid_glass",
+      "layout": "stacked",
       "show_glass_card": false,
       "vertical_offset": 0
     }

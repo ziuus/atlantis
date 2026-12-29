@@ -112,6 +112,9 @@ pub struct CenterHeroClock {
     pub hidden_by_launcher: bool,
     /// Numeral color theme: auto | white | black | liquid_glass
     pub clock_theme: ClockTheme,
+    /// Typographic layout: classic | stacked | editorial
+    pub clock_layout: crate::appearance::ClockLayout,
+    pub radius_preset: crate::appearance::RadiusPreset,
     pub accent_color: [u8; 3],
     pub pure_bw: bool,
 }
@@ -216,6 +219,8 @@ impl CenterHeroClock {
             needs_redraw: true,
             hidden_by_launcher: false,
             clock_theme: ClockTheme::Auto,
+            clock_layout: crate::appearance::ClockLayout::Classic,
+            radius_preset: crate::appearance::RadiusPreset::Pill,
             accent_color: [18, 108, 224],
             pure_bw: true,
         };
@@ -297,6 +302,12 @@ impl CenterHeroClock {
                     if let Some(ct) = c.get("clock_theme").and_then(|v| v.as_str()) {
                         self.clock_theme = ClockTheme::parse_str(ct);
                     }
+                    if let Some(ly) = c.get("layout").and_then(|v| v.as_str()) {
+                        self.clock_layout = crate::appearance::ClockLayout::from_str(ly);
+                    }
+                }
+                if let Some(rp) = val.get("radius_preset").and_then(|v| v.as_str()) {
+                    self.radius_preset = crate::appearance::RadiusPreset::from_str(rp);
                 }
             }
         }
@@ -618,6 +629,7 @@ impl CenterHeroClock {
             COL_AMPM_BASE_LIGHT,
             COL_AMPM_BASE_DARK,
         );
+        let is_light_now = self.effective_is_light();
         let buf = &mut self.overlay_buffer;
 
         let draw_glyph = |buf: &mut [u8],
@@ -723,45 +735,164 @@ impl CenterHeroClock {
                 }
             }
         } else {
-            let date = now.format("%a, %b %-d").to_string();
-            let size = 30.0;
-            let width = self.font.measure_text(&date, size, FontWeight::SemiBold);
-            draw_glyph(
-                buf,
-                &self.font,
-                self.width,
-                self.height,
-                &date,
-                cx - width * 0.5,
-                cy - 66.0,
-                size,
-                col_date,
-                col_date_shadow,
-                col_date_halo,
-                FontWeight::SemiBold,
-            );
-            let clock = format!("{}:{:02}", hour_12, now.minute());
-            let clock_right = self.font.draw_lens_text(
-                buf,
-                [self.width, self.height],
-                [cx, cy + 30.0],
-                &clock,
-                128.0,
-            );
-            draw_glyph(
-                buf,
-                &self.font,
-                self.width,
-                self.height,
-                ampm,
-                clock_right + 16.0,
-                cy + 74.0,
-                18.0,
-                period,
-                period_shadow,
-                period_halo,
-                FontWeight::SemiBold,
-            );
+            match self.clock_layout {
+                crate::appearance::ClockLayout::Stacked => {
+                    // Vertical two-line editorial tower: bold hour above minute, tracked date below
+                    let hr = format!("{:02}", hour_12);
+                    let min = format!("{:02}", now.minute());
+                    let _ = self.font.draw_lens_text(
+                        buf,
+                        [self.width, self.height],
+                        [cx, cy - 68.0],
+                        &hr,
+                        132.0,
+                    );
+                    let _ = self.font.draw_lens_text(
+                        buf,
+                        [self.width, self.height],
+                        [cx, cy + 54.0],
+                        &min,
+                        132.0,
+                    );
+                    let date_line = format!(
+                        "{}  {}",
+                        now.format("%a %b %-d").to_string().to_uppercase(),
+                        ampm
+                    );
+                    let dw = self
+                        .font
+                        .measure_text(&date_line, 18.0, FontWeight::SemiBold);
+                    draw_glyph(
+                        buf,
+                        &self.font,
+                        self.width,
+                        self.height,
+                        &date_line,
+                        cx - dw * 0.5,
+                        cy + 148.0,
+                        18.0,
+                        col_date,
+                        col_date_shadow,
+                        col_date_halo,
+                        FontWeight::SemiBold,
+                    );
+                }
+                crate::appearance::ClockLayout::Editorial => {
+                    // Asymmetric poster layout: large clock left, hairline accent divider + stacked date/period right
+                    let clock = format!("{}:{:02}", hour_12, now.minute());
+                    let clock_right = self.font.draw_lens_text(
+                        buf,
+                        [self.width, self.height],
+                        [cx - 110.0, cy + 6.0],
+                        &clock,
+                        126.0,
+                    );
+                    let rule_x = clock_right + 28.0;
+                    let accent_a = if is_light_now { 215 } else { 230 };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        rule_x,
+                        cy + 6.0,
+                        1.6,
+                        50.0,
+                        1.6,
+                        [
+                            self.accent_color[0],
+                            self.accent_color[1],
+                            self.accent_color[2],
+                            accent_a,
+                        ],
+                    );
+                    let meta_x = rule_x + 22.0;
+                    let day_s = now.format("%A").to_string().to_uppercase();
+                    let date_s = now.format("%B %-d").to_string();
+                    draw_glyph(
+                        buf,
+                        &self.font,
+                        self.width,
+                        self.height,
+                        &day_s,
+                        meta_x,
+                        cy - 26.0,
+                        19.0,
+                        col_date,
+                        col_date_shadow,
+                        col_date_halo,
+                        FontWeight::SemiBold,
+                    );
+                    draw_glyph(
+                        buf,
+                        &self.font,
+                        self.width,
+                        self.height,
+                        &date_s,
+                        meta_x,
+                        cy + 6.0,
+                        28.0,
+                        period,
+                        period_shadow,
+                        period_halo,
+                        FontWeight::SemiBold,
+                    );
+                    draw_glyph(
+                        buf,
+                        &self.font,
+                        self.width,
+                        self.height,
+                        ampm,
+                        meta_x,
+                        cy + 36.0,
+                        16.0,
+                        col_date,
+                        col_date_shadow,
+                        col_date_halo,
+                        FontWeight::SemiBold,
+                    );
+                }
+                crate::appearance::ClockLayout::Classic => {
+                    let date = now.format("%a, %b %-d").to_string();
+                    let size = 30.0;
+                    let width = self.font.measure_text(&date, size, FontWeight::SemiBold);
+                    draw_glyph(
+                        buf,
+                        &self.font,
+                        self.width,
+                        self.height,
+                        &date,
+                        cx - width * 0.5,
+                        cy - 66.0,
+                        size,
+                        col_date,
+                        col_date_shadow,
+                        col_date_halo,
+                        FontWeight::SemiBold,
+                    );
+                    let clock = format!("{}:{:02}", hour_12, now.minute());
+                    let clock_right = self.font.draw_lens_text(
+                        buf,
+                        [self.width, self.height],
+                        [cx, cy + 30.0],
+                        &clock,
+                        128.0,
+                    );
+                    draw_glyph(
+                        buf,
+                        &self.font,
+                        self.width,
+                        self.height,
+                        ampm,
+                        clock_right + 16.0,
+                        cy + 74.0,
+                        18.0,
+                        period,
+                        period_shadow,
+                        period_halo,
+                        FontWeight::SemiBold,
+                    );
+                }
+            }
         }
     }
 
@@ -883,7 +1014,7 @@ impl CenterHeroClock {
                     let hero_card = GlassSurface::new()
                         .material(Material::LiquidGlass)
                         .shape(Shape::RoundedRectangle {
-                            radius: Tokens::RADIUS_OUTER,
+                            radius: self.radius_preset.outer_radius(),
                         })
                         .bounds(x_norm, y_norm, w_norm, h_norm)
                         .curvature(18.0)

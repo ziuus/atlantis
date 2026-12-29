@@ -94,6 +94,9 @@ pub struct CenterHeroConfig {
     /// Numeral color theme: auto | white | black | liquid_glass
     #[serde(default)]
     pub clock_theme: ClockTheme,
+    /// Typographic arrangement: classic | stacked | editorial
+    #[serde(default = "default_clock_layout")]
+    pub layout: String,
 }
 
 fn default_true() -> bool {
@@ -128,6 +131,10 @@ fn default_date_format() -> String {
     "%A, %B %d, %Y".to_string()
 }
 
+fn default_clock_layout() -> String {
+    "classic".to_string()
+}
+
 impl Default for CenterHeroConfig {
     fn default() -> Self {
         Self {
@@ -146,6 +153,7 @@ impl Default for CenterHeroConfig {
             use_24h_format: false,
             date_format: default_date_format(),
             clock_theme: ClockTheme::Auto,
+            layout: default_clock_layout(),
         }
     }
 }

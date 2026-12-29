@@ -68,6 +68,16 @@ pub struct BtDevice {
 
 type CcPollResult = (bool, bool, u32, bool, u32, bool);
 
+#[derive(Debug, Clone, Copy)]
+pub struct CcRows {
+    pub wifi_cy: f32,
+    pub toggles_cy: f32,
+    pub vol_cy: f32,
+    pub bri_cy: f32,
+    pub show_footer: bool,
+    pub card_h: f32,
+}
+
 pub struct RightControlState {
     pub wifi_on: bool,
     pub bt_on: bool,
@@ -79,6 +89,7 @@ pub struct RightControlState {
     pub dnd_on: bool,
     pub recording: bool,
     pub view: CcView,
+    pub layout: crate::appearance::CcLayout,
     pub wifi_nets: Vec<WifiNet>,
     pub bt_devices: Vec<BtDevice>,
     pub hover_ramp: crate::appearance::HoverRamp,
@@ -105,11 +116,41 @@ impl RightControlState {
             dnd_on: false,
             recording: false,
             view: CcView::Main,
+            layout: crate::appearance::CcLayout::Classic,
             wifi_nets: Vec::new(),
             bt_devices: Vec::new(),
             hover_ramp: crate::appearance::HoverRamp::new(),
             poll_rx: None,
             poll_in_flight: false,
+        }
+    }
+
+    pub fn rows(&self) -> CcRows {
+        match self.layout {
+            crate::appearance::CcLayout::Compact => CcRows {
+                wifi_cy: 74.0,
+                toggles_cy: 144.0,
+                vol_cy: 204.0,
+                bri_cy: 256.0,
+                show_footer: false,
+                card_h: 292.0,
+            },
+            crate::appearance::CcLayout::MediaFirst => CcRows {
+                vol_cy: 68.0,
+                bri_cy: 120.0,
+                wifi_cy: 186.0,
+                toggles_cy: 256.0,
+                show_footer: true,
+                card_h: CC_CARD_H,
+            },
+            crate::appearance::CcLayout::Classic => CcRows {
+                wifi_cy: 74.0,
+                toggles_cy: 144.0,
+                vol_cy: 204.0,
+                bri_cy: 260.0,
+                show_footer: true,
+                card_h: CC_CARD_H,
+            },
         }
     }
 
@@ -327,11 +368,12 @@ impl RightControlState {
         }
         let x0 = 18.0f32;
         let full_w = 324.0f32;
+        let rows = self.rows();
         let key = if (y_rel - 24.0).abs() <= 14.0
             && (x0 + full_w - 28.0..=x0 + full_w + 2.0).contains(&lx)
         {
             Some(1)
-        } else if (y_rel - 74.0).abs() <= 31.0 {
+        } else if (y_rel - rows.wifi_cy).abs() <= 31.0 {
             if (x0..=x0 + 156.0).contains(&lx) {
                 Some(10)
             } else if (x0 + 168.0..=x0 + full_w).contains(&lx) {
@@ -339,15 +381,15 @@ impl RightControlState {
             } else {
                 None
             }
-        } else if (y_rel - 144.0).abs() <= 25.0 && (x0..=x0 + full_w).contains(&lx) {
+        } else if (y_rel - rows.toggles_cy).abs() <= 25.0 && (x0..=x0 + full_w).contains(&lx) {
             let slot_w = (full_w - 30.0) / 4.0;
             let idx = ((lx - x0) / (slot_w + 10.0)).floor().clamp(0.0, 3.0) as u64;
             Some(20 + idx)
-        } else if (y_rel - 204.0).abs() <= 22.0 && (x0..=x0 + full_w).contains(&lx) {
+        } else if (y_rel - rows.vol_cy).abs() <= 22.0 && (x0..=x0 + full_w).contains(&lx) {
             Some(50)
-        } else if (y_rel - 260.0).abs() <= 22.0 && (x0..=x0 + full_w).contains(&lx) {
+        } else if (y_rel - rows.bri_cy).abs() <= 22.0 && (x0..=x0 + full_w).contains(&lx) {
             Some(51)
-        } else if (y_rel - 318.0).abs() <= 21.0 {
+        } else if rows.show_footer && (y_rel - 318.0).abs() <= 21.0 {
             if (x0 + full_w - 48.0..=x0 + full_w).contains(&lx) {
                 Some(31)
             } else if (x0..=x0 + full_w - 58.0).contains(&lx) {
@@ -355,7 +397,10 @@ impl RightControlState {
             } else {
                 None
             }
-        } else if (y_rel - 370.0).abs() <= 20.0 && (x0..=x0 + full_w).contains(&lx) {
+        } else if rows.show_footer
+            && (y_rel - 370.0).abs() <= 20.0
+            && (x0..=x0 + full_w).contains(&lx)
+        {
             let seg_w = (full_w - 16.0) / 3.0;
             let idx = ((lx - x0) / (seg_w + 8.0)).floor().clamp(0.0, 2.0) as u64;
             Some(40 + idx)
@@ -452,9 +497,10 @@ impl RightControlState {
             return (true, ControlAction::OpenSettings);
         }
 
-        // Row 1: Wi-Fi & Bluetooth capsules (cy = 74, h = 62 -> y = 43..105)
+        let rows = self.rows();
+        // Wi-Fi & Bluetooth capsules
         // Right-click OR click right-side chevron (last 34px) to open inline picker.
-        if (y_rel - 74.0).abs() <= 31.0 {
+        if (y_rel - rows.wifi_cy).abs() <= 31.0 {
             if (x0..=x0 + 156.0).contains(&lx) {
                 if button == 273 || lx >= x0 + 122.0 {
                     self.view = CcView::Wifi;
@@ -481,8 +527,8 @@ impl RightControlState {
             }
         }
 
-        // Row 2: Mute, DND, Eco, Style (cy = 144, h = 50 -> y = 119..169)
-        if (y_rel - 144.0).abs() <= 25.0 && (x0..=x0 + full_w).contains(&lx) {
+        // Mute, DND, Eco, Style quick toggles
+        if (y_rel - rows.toggles_cy).abs() <= 25.0 && (x0..=x0 + full_w).contains(&lx) {
             let slot_w = (full_w - 30.0) / 4.0;
             let idx = ((lx - x0) / (slot_w + 10.0)).floor() as i32;
             match idx.clamp(0, 3) {
@@ -502,44 +548,46 @@ impl RightControlState {
             }
         }
 
-        // Row 3: Sound glass rail slider (cy = 208, h = 46)
-        if (x0..=x0 + full_w).contains(&lx) && (y_rel - 208.0).abs() <= 24.0 {
+        // Sound capsule slider
+        if (x0..=x0 + full_w).contains(&lx) && (y_rel - rows.vol_cy).abs() <= 22.0 {
             self.dragging = Some(0);
             self.apply_slider(0, lx);
             return (true, ControlAction::None);
         }
 
-        // Row 4: Display glass rail slider (cy = 264, h = 46)
-        if (x0..=x0 + full_w).contains(&lx) && (y_rel - 264.0).abs() <= 24.0 {
+        // Display capsule slider
+        if (x0..=x0 + full_w).contains(&lx) && (y_rel - rows.bri_cy).abs() <= 22.0 {
             self.dragging = Some(1);
             self.apply_slider(1, lx);
             return (true, ControlAction::None);
         }
 
-        // Row 5: Appearance pill (left) + circular Power menu trigger (right) (cy = 318, h = 38)
-        if (y_rel - 318.0).abs() <= 21.0 {
-            if (x0 + full_w - 48.0..=x0 + full_w).contains(&lx) {
-                return (true, ControlAction::OpenPowerMenu);
+        if rows.show_footer {
+            // Appearance pill (left) + circular Power menu trigger (right) (cy = 318, h = 38)
+            if (y_rel - 318.0).abs() <= 21.0 {
+                if (x0 + full_w - 48.0..=x0 + full_w).contains(&lx) {
+                    return (true, ControlAction::OpenPowerMenu);
+                }
+                if (x0..=x0 + full_w - 58.0).contains(&lx) {
+                    return (true, ControlAction::CycleTheme);
+                }
             }
-            if (x0..=x0 + full_w - 58.0).contains(&lx) {
-                return (true, ControlAction::CycleTheme);
-            }
-        }
 
-        // Row 6: Utilities bar (Record, Shot, Clipboard) (cy = 370, h = 36)
-        if (y_rel - 370.0).abs() <= 20.0 && (x0..=x0 + full_w).contains(&lx) {
-            let seg_w = (full_w - 16.0) / 3.0;
-            let idx = ((lx - x0) / (seg_w + 8.0)).floor() as i32;
-            match idx.clamp(0, 2) {
-                0 => {
-                    self.toggle_recording();
-                    return (true, ControlAction::None);
+            // Utilities bar (Record, Shot, Clipboard) (cy = 370, h = 36)
+            if (y_rel - 370.0).abs() <= 20.0 && (x0..=x0 + full_w).contains(&lx) {
+                let seg_w = (full_w - 16.0) / 3.0;
+                let idx = ((lx - x0) / (seg_w + 8.0)).floor() as i32;
+                match idx.clamp(0, 2) {
+                    0 => {
+                        self.toggle_recording();
+                        return (true, ControlAction::None);
+                    }
+                    1 => {
+                        crate::compositor::take_screenshot();
+                        return (true, ControlAction::None);
+                    }
+                    _ => return (true, ControlAction::OpenClipboard),
                 }
-                1 => {
-                    crate::compositor::take_screenshot();
-                    return (true, ControlAction::None);
-                }
-                _ => return (true, ControlAction::OpenClipboard),
             }
         }
 
@@ -929,7 +977,8 @@ impl RightControlState {
             col_ink,
         );
 
-        // ── Row 1: Wi-Fi & Bluetooth Capsules (cy = 74, h = 62) ──
+        let rows = self.rows();
+        // Wi-Fi & Bluetooth Capsules
         let row1_tiles = [
             (
                 x0,
@@ -957,7 +1006,7 @@ impl RightControlState {
                 content_w,
                 content_h,
                 tx + tw * 0.5,
-                74.0,
+                rows.wifi_cy,
                 tw * 0.5,
                 31.0,
                 22.0,
@@ -971,7 +1020,7 @@ impl RightControlState {
                     content_w,
                     content_h,
                     tx + tw * 0.5,
-                    74.0,
+                    rows.wifi_cy,
                     tw * 0.5,
                     31.0,
                     22.0,
@@ -992,7 +1041,15 @@ impl RightControlState {
                 [255, 255, 255, 10]
             };
             UIFont::draw_rounded_rect_fill(
-                buf, content_w, content_h, badge_cx, 74.0, 18.0, 18.0, 18.0, badge_bg,
+                buf,
+                content_w,
+                content_h,
+                badge_cx,
+                rows.wifi_cy,
+                18.0,
+                18.0,
+                18.0,
+                badge_bg,
             );
             if !is_on {
                 UIFont::draw_rounded_rect_stroke(
@@ -1000,7 +1057,7 @@ impl RightControlState {
                     content_w,
                     content_h,
                     badge_cx,
-                    74.0,
+                    rows.wifi_cy,
                     18.0,
                     18.0,
                     18.0,
@@ -1017,7 +1074,7 @@ impl RightControlState {
                 content_w,
                 content_h,
                 badge_cx,
-                74.0,
+                rows.wifi_cy,
                 15.5,
                 1.7,
                 if is_on { accent_ink } else { col_ink },
@@ -1029,7 +1086,7 @@ impl RightControlState {
                 content_h,
                 title,
                 tx + 54.0,
-                66.0,
+                rows.wifi_cy - 8.0,
                 13.5,
                 col_ink,
                 col_shadow,
@@ -1041,7 +1098,7 @@ impl RightControlState {
                 content_h,
                 sub,
                 tx + 54.0,
-                83.0,
+                rows.wifi_cy + 9.0,
                 11.8,
                 col_sub,
                 col_shadow,
@@ -1054,7 +1111,7 @@ impl RightControlState {
                 content_h,
                 ">",
                 tx + tw - 16.0,
-                74.0,
+                rows.wifi_cy,
                 13.5,
                 col_sub,
                 col_shadow,
@@ -1119,7 +1176,7 @@ impl RightControlState {
                 content_w,
                 content_h,
                 cx,
-                144.0,
+                rows.toggles_cy,
                 slot_w * 0.5,
                 25.0,
                 18.0,
@@ -1133,7 +1190,7 @@ impl RightControlState {
                     content_w,
                     content_h,
                     cx,
-                    144.0,
+                    rows.toggles_cy,
                     slot_w * 0.5,
                     25.0,
                     18.0,
@@ -1162,7 +1219,15 @@ impl RightControlState {
                 col_shadow
             };
             glass_core::font::icons::draw_vector_icon(
-                buf, content_w, content_h, cx, 135.0, 14.5, 1.6, fg, icon,
+                buf,
+                content_w,
+                content_h,
+                cx,
+                rows.toggles_cy - 9.0,
+                14.5,
+                1.6,
+                fg,
+                icon,
             );
             font.draw_text_centered(
                 buf,
@@ -1170,7 +1235,7 @@ impl RightControlState {
                 content_h,
                 lbl,
                 cx,
-                155.0,
+                rows.toggles_cy + 11.0,
                 12.2,
                 fg,
                 t_sh,
@@ -1183,7 +1248,7 @@ impl RightControlState {
         // inline icon + label on left and percentage on right with automatic contrast flip.
         let sliders = [
             (
-                204.0f32,
+                rows.vol_cy,
                 "Sound",
                 if self.vol_muted {
                     0.0
@@ -1198,7 +1263,7 @@ impl RightControlState {
                 true,
             ),
             (
-                260.0f32,
+                rows.bri_cy,
                 "Display",
                 self.bright_pct as f32 / 100.0,
                 format!("{}%", self.bright_pct),
@@ -1364,6 +1429,9 @@ impl RightControlState {
             }
         }
 
+        if !rows.show_footer {
+            return;
+        }
         // ── Row 5: Clean Theme Pill with icon (left) + True Circle Power Trigger (right) ──
         let (mode_lbl, mode_icon) = match theme_mode {
             1 => ("Dark", glass_core::font::icons::ICON_MOON),
@@ -1641,6 +1709,7 @@ pub struct ControlCenterWidget {
     pub pure_bw: bool,
     pub panel_layout: crate::appearance::PanelLayout,
     pub sub_glass: crate::appearance::SubGlassMode,
+    pub radius_preset: crate::appearance::RadiusPreset,
     font: QuicksandFont,
 }
 
@@ -1730,6 +1799,7 @@ impl ControlCenterWidget {
             pure_bw: true,
             panel_layout: crate::appearance::PanelLayout::Unified,
             sub_glass: crate::appearance::SubGlassMode::Flat,
+            radius_preset: crate::appearance::RadiusPreset::Pill,
             font: QuicksandFont::new(),
         }
     }
@@ -2062,7 +2132,7 @@ impl ControlCenterWidget {
             self.size_spring.snap_to_target();
             let t = self.size_spring.value.clamp(0.0, 1.0);
             self.current_w = CC_COMPACT_W + (CC_CARD_W - CC_COMPACT_W) * t;
-            self.current_h = CC_COMPACT_H + (CC_CARD_H - CC_COMPACT_H) * t;
+            self.current_h = CC_COMPACT_H + (self.controls.rows().card_h - CC_COMPACT_H) * t;
             if changed {
                 self.needs_redraw = true;
                 self.needs_input_region_update = true;
@@ -2083,7 +2153,7 @@ impl ControlCenterWidget {
         }
         let t = self.size_spring.value.clamp(0.0, 1.0);
         self.current_w = CC_COMPACT_W + (CC_CARD_W - CC_COMPACT_W) * t;
-        self.current_h = CC_COMPACT_H + (CC_CARD_H - CC_COMPACT_H) * t;
+        self.current_h = CC_COMPACT_H + (self.controls.rows().card_h - CC_COMPACT_H) * t;
         if !self.is_compact
             && !self.is_hovered
             && self.last_hover_time.elapsed().as_secs_f32() > 2.4
@@ -2109,6 +2179,8 @@ impl ControlCenterWidget {
         self.pure_bw.hash(&mut h);
         self.panel_layout.hash(&mut h);
         self.sub_glass.hash(&mut h);
+        self.controls.layout.hash(&mut h);
+        self.radius_preset.hash(&mut h);
         h.finish()
     }
 
@@ -2320,7 +2392,7 @@ impl ControlCenterWidget {
             let cap = self.current_h * 0.5;
             let smooth_t = t * t * (3.0 - 2.0 * t);
             let shape = Shape::RoundedRectangle {
-                radius: cap + (Tokens::RADIUS_OUTER.min(cap) - cap) * smooth_t,
+                radius: cap + (self.radius_preset.outer_radius().min(cap) - cap) * smooth_t,
             };
             let motion_speed = (self.size_spring.velocity.abs() / 4.5).clamp(0.0, 1.0);
             let is_frag = self.panel_layout == crate::appearance::PanelLayout::Fragmented;
@@ -2443,6 +2515,7 @@ impl ControlCenterWidget {
                         }
                     }
                 } else {
+                    let rows = self.controls.rows();
                     // Header Settings gear button
                     push_tile(
                         &mut surfaces,
@@ -2450,39 +2523,93 @@ impl ControlCenterWidget {
                         11.5,
                         25.0,
                         25.0,
-                        8.0,
+                        self.radius_preset.scale(8.0),
                         false,
                     );
-                    // Row 1: Wi-Fi & Bluetooth capsules (cy=74, h=62)
-                    push_tile(&mut surfaces, x0, 43.0, 156.0, 62.0, 22.0, false);
-                    push_tile(&mut surfaces, x0 + 168.0, 43.0, 156.0, 62.0, 22.0, false);
-                    // Row 2: 4 quick toggles (cy=144, h=50)
-                    let slot_w = (full_w - 30.0) / 4.0;
-                    for i in 0..4 {
-                        let tx = x0 + i as f32 * (slot_w + 10.0);
-                        push_tile(&mut surfaces, tx, 119.0, slot_w, 50.0, 18.0, false);
-                    }
-                    // Rows 3 & 4: Full-size inline OSD-style capsule sliders (cy=204/260, h=40, r=20)
-                    push_tile(&mut surfaces, x0, 184.0, full_w, 40.0, 20.0, false);
-                    push_tile(&mut surfaces, x0, 240.0, full_w, 40.0, 20.0, false);
-                    // Row 5: Theme pill + True Circle Power button
-                    let pwr_d = 38.0f32;
-                    let app_w = full_w - pwr_d - 10.0;
-                    push_tile(&mut surfaces, x0, 299.0, app_w, 38.0, 19.0, false);
+                    // Wi-Fi & Bluetooth capsules
+                    let r_wifi = self.radius_preset.scale(22.0);
                     push_tile(
                         &mut surfaces,
-                        x0 + full_w - pwr_d,
-                        299.0,
-                        pwr_d,
-                        pwr_d,
-                        pwr_d * 0.5,
+                        x0,
+                        rows.wifi_cy - 31.0,
+                        156.0,
+                        62.0,
+                        r_wifi,
                         false,
                     );
-                    // Row 6: Record / Shot / Clip
-                    let seg_w = (full_w - 16.0) / 3.0;
-                    for i in 0..3 {
-                        let tx = x0 + i as f32 * (seg_w + 8.0);
-                        push_tile(&mut surfaces, tx, 352.0, seg_w, 36.0, 14.0, false);
+                    push_tile(
+                        &mut surfaces,
+                        x0 + 168.0,
+                        rows.wifi_cy - 31.0,
+                        156.0,
+                        62.0,
+                        r_wifi,
+                        false,
+                    );
+                    // 4 quick toggles
+                    let slot_w = (full_w - 30.0) / 4.0;
+                    let r_tog = self.radius_preset.scale(18.0);
+                    for i in 0..4 {
+                        let tx = x0 + i as f32 * (slot_w + 10.0);
+                        push_tile(
+                            &mut surfaces,
+                            tx,
+                            rows.toggles_cy - 25.0,
+                            slot_w,
+                            50.0,
+                            r_tog,
+                            false,
+                        );
+                    }
+                    // Full-size inline OSD-style capsule sliders
+                    let r_sl = self.radius_preset.scale(20.0);
+                    push_tile(
+                        &mut surfaces,
+                        x0,
+                        rows.vol_cy - 20.0,
+                        full_w,
+                        40.0,
+                        r_sl,
+                        false,
+                    );
+                    push_tile(
+                        &mut surfaces,
+                        x0,
+                        rows.bri_cy - 20.0,
+                        full_w,
+                        40.0,
+                        r_sl,
+                        false,
+                    );
+                    if rows.show_footer {
+                        // Row 5: Theme pill + True Circle Power button
+                        let pwr_d = 38.0f32;
+                        let app_w = full_w - pwr_d - 10.0;
+                        push_tile(
+                            &mut surfaces,
+                            x0,
+                            299.0,
+                            app_w,
+                            38.0,
+                            self.radius_preset.scale(19.0),
+                            false,
+                        );
+                        push_tile(
+                            &mut surfaces,
+                            x0 + full_w - pwr_d,
+                            299.0,
+                            pwr_d,
+                            pwr_d,
+                            pwr_d * 0.5,
+                            false,
+                        );
+                        // Row 6: Record / Shot / Clip
+                        let seg_w = (full_w - 16.0) / 3.0;
+                        let r_seg = self.radius_preset.scale(14.0);
+                        for i in 0..3 {
+                            let tx = x0 + i as f32 * (seg_w + 8.0);
+                            push_tile(&mut surfaces, tx, 352.0, seg_w, 36.0, r_seg, false);
+                        }
                     }
                 }
             }
