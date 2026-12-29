@@ -3521,6 +3521,31 @@ fn main() {
         app.prev_menu_open = now_menu_open;
         app.prev_island_mode = app.island.mode;
 
+        if app.island.needs_wallpaper_recrop {
+            app.island.needs_wallpaper_recrop = false;
+            let loaded_buf = if app.wallpaper_mgr.cached_buffer().is_none() {
+                WallpaperManager::load_wallpaper_1080p(None)
+            } else {
+                None
+            };
+            let buf_ref = app
+                .wallpaper_mgr
+                .cached_buffer()
+                .map(|b| b.as_slice())
+                .or_else(|| loaded_buf.as_deref().map(|b| b.as_slice()));
+            if let Some(cache) = buf_ref {
+                let i = WallpaperManager::get_wallpaper_crop(
+                    cache,
+                    app.island.pos_x.max(0) as u32,
+                    app.island.pos_y.max(0) as u32,
+                    app.island.width,
+                    app.island.height,
+                );
+                app.island.update_wallpaper(i);
+                app.island.needs_redraw = true;
+            }
+        }
+
         let island_active = app.island.update_physics(dt);
         let todo_active = app.todo.update_physics(dt);
         let cc_active = app.control_center.update_physics(dt);

@@ -861,6 +861,7 @@ pub struct IslandWidget {
     pub hover_dwell_start: Option<Instant>,
     pub hot_edge_dwell_start: Option<Instant>,
     pub needs_input_region_update: bool,
+    pub needs_wallpaper_recrop: bool,
     pub hud: Option<IslandHud>,
     pub hover_ramp: crate::appearance::HoverRamp,
 }
@@ -1514,6 +1515,7 @@ impl IslandWidget {
             hover_dwell_start: None,
             hot_edge_dwell_start: None,
             needs_input_region_update: true,
+            needs_wallpaper_recrop: false,
             hud: None,
             hover_ramp: crate::appearance::HoverRamp::new(),
         };
@@ -1609,18 +1611,38 @@ impl IslandWidget {
             .create_renderer(self.window_wrapper.clone(), self.width, self.height)
             .expect("Failed to create GlassRenderer for island");
 
+        let expected = (self.width as usize) * (self.height as usize) * 4;
         if let Some(crop) = &self.wallpaper_crop {
-            renderer.update_background(self.width, self.height, crop);
+            if crop.len() == expected {
+                renderer.update_background(self.width, self.height, crop);
+            } else {
+                self.needs_wallpaper_recrop = true;
+            }
         }
         self.renderer = Some(renderer);
     }
 
     pub fn configure(&mut self, configure: LayerSurfaceConfigure) {
+        let prev_w = self.width;
+        let prev_h = self.height;
         if configure.new_size.0 != 0 {
             self.width = configure.new_size.0;
         }
         if configure.new_size.1 != 0 {
             self.height = configure.new_size.1;
+        }
+        let size_changed = self.width != prev_w || self.height != prev_h;
+        if size_changed {
+            self.overlay_dirty = true;
+            self.last_overlay_key = 0;
+            self.needs_input_region_update = true;
+            self.needs_wallpaper_recrop = true;
+            self.pos_x = if self.bar_style == crate::appearance::BarStyle::Topbar {
+                0
+            } else {
+                let (mw, _) = crate::compositor::monitor_size();
+                ((mw - self.width as i32) / 2).max(0)
+            };
         }
         if self.bar_style == crate::appearance::BarStyle::Topbar
             && self.mode == IslandMode::CompactPill
@@ -1634,15 +1656,25 @@ impl IslandWidget {
             self.overlay_dirty = true;
             self.needs_input_region_update = true;
         }
+        let expected = (self.width as usize) * (self.height as usize) * 4;
         if let Some(renderer) = &mut self.renderer {
             renderer.resize(self.width, self.height);
             if let Some(crop) = &self.wallpaper_crop {
-                renderer.update_background(self.width, self.height, crop);
+                if crop.len() == expected {
+                    renderer.update_background(self.width, self.height, crop);
+                } else {
+                    self.needs_wallpaper_recrop = true;
+                }
             }
         }
     }
 
     pub fn update_wallpaper(&mut self, crop: Vec<u8>) {
+        let expected = (self.width as usize) * (self.height as usize) * 4;
+        if crop.len() != expected {
+            self.needs_wallpaper_recrop = true;
+            return;
+        }
         self.is_wallpaper_light = is_buffer_light(&crop);
         if let Some(renderer) = &mut self.renderer {
             renderer.update_background(self.width, self.height, &crop);
@@ -2012,17 +2044,21 @@ impl IslandWidget {
             return;
         }
         self.bar_style = style;
+        self.needs_wallpaper_recrop = true;
         if let Some(ls) = &self.layer_surface {
             match style {
                 crate::appearance::BarStyle::Topbar => {
                     ls.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
                     ls.set_size(0, 280);
                     ls.set_exclusive_zone(34);
+                    self.pos_x = 0;
                 }
                 crate::appearance::BarStyle::Pill => {
                     ls.set_anchor(Anchor::TOP);
                     ls.set_size(640, 280);
                     ls.set_exclusive_zone(0);
+                    let (mw, _) = crate::compositor::monitor_size();
+                    self.pos_x = ((mw - 640) / 2).max(0);
                 }
             }
             ls.commit();
@@ -2033,6 +2069,7 @@ impl IslandWidget {
             self.target_y = self.compact_target_y();
         }
         self.overlay_dirty = true;
+        self.last_overlay_key = 0;
         self.needs_input_region_update = true;
         self.needs_redraw = true;
         self.animating = true;
@@ -3921,7 +3958,9 @@ impl IslandWidget {
                         col_shadow,
                         FontWeight::SemiBold,
                     );
-                    // Right: Compact system status + bell
+                    // Right: Compact system status + bell (shifted clear of top-right Control Center pill)
+                    let cc_reserve = 108.0f32;
+                    let bell_x = self.width as f32 - cc_reserve - 16.0;
                     let status = if self.sys_stats.vol_muted {
                         format!("Mute  ·  {}%", self.sys_stats.bat_pct)
                     } else {
@@ -3936,14 +3975,13 @@ impl IslandWidget {
                         self.width,
                         self.height,
                         &status,
-                        self.width as f32 - 44.0 - sw,
+                        bell_x - 20.0 - sw,
                         island_cy,
                         11.8,
                         [col_ink[0], col_ink[1], col_ink[2], 200],
                         col_shadow,
                         FontWeight::Medium,
                     );
-                    let bell_x = self.width as f32 - 22.0;
                     UIFont::draw_bell_icon(
                         buf,
                         self.width,
@@ -6821,7 +6859,7 @@ impl IslandWidget {
                         Self::switch_workspace(ws);
                         self.overlay_dirty = true;
                         self.needs_redraw = true;
-                    } else if lx >= self.width as f32 - 42.0 {
+                    } else if lx >= self.width as f32 - 144.0 && lx <= self.width as f32 - 104.0 {
                         self.set_mode(IslandMode::Notifications);
                     } else if self.music.is_playing {
                         self.set_mode(IslandMode::MusicExpanded);
