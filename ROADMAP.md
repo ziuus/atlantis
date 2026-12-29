@@ -8,9 +8,9 @@
 - Native SVG icon rasterization (`resvg`) in Launcher & Dock
 - Wallpaper-adaptive `Auto` color theme with chromatic shadows and sloped icon/label ink
 - Zero-dependency native Rust `org.freedesktop.Notifications` D-Bus daemon
+- Zero-dependency native Rust `org.kde.StatusNotifierWatcher` D-Bus tray daemon (zero Python child processes)
 - Smooth `HoverRamp` easing inside Dynamic Island tabs and controls (`MusicExpanded` transport halos & `Notifications` pills/rows)
 
 ## v0.2 (Next)
 - Custom widget plugin API
-- Native Rust SNI system tray watcher (replace remaining 6.6 MB `atlantis-tray.py`)
 - Prebuilt Linux `x86_64` & Windows `.exe` GitHub Release binaries

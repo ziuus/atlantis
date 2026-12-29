@@ -31,6 +31,7 @@ mod clock;
 mod compositor;
 mod config_store;
 mod dbus_notify;
+mod dbus_tray;
 mod desktop_index;
 mod dock;
 mod dock_activation;
@@ -2387,6 +2388,25 @@ fn handle_cli_if_present() -> Option<i32> {
             }
             Some(0)
         }
+        "tray" => {
+            let sub = args.get(1).map(|s| s.as_str()).unwrap_or("");
+            if matches!(sub, "activate" | "menu") && args.len() >= 3 {
+                let svc = &args[2];
+                let path = args
+                    .get(3)
+                    .map(|s| s.as_str())
+                    .unwrap_or("/StatusNotifierItem");
+                let x = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0);
+                let y = args.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
+                let method = if sub == "menu" {
+                    "ContextMenu"
+                } else {
+                    "Activate"
+                };
+                dbus_tray::invoke_item(method, svc, path, x, y);
+            }
+            Some(0)
+        }
         "pack" | "packs" => {
             let sub = args.get(1).map(|s| s.as_str()).unwrap_or("list");
             match sub {
@@ -2586,23 +2606,8 @@ fn main() {
     }
     let (wakeup_read_fd, wakeup_write_fd) = (pipe_fds[0], pipe_fds[1]);
 
-    // Start async cold-cache wallpaper decode BEFORE GPU init so they overlap
-    // Launch optional lightweight SNI StatusNotifierWatcher helper (exits silently if another owns the bus).
-    if let Some(tray_script) = tray::tray_script_path() {
-        if let Ok(mut child) = std::process::Command::new("python3")
-            .args([&tray_script, "daemon"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            let _ = std::thread::Builder::new()
-                .name("tray-reaper".into())
-                .spawn(move || {
-                    let _ = child.wait();
-                });
-        }
-    }
+    // Start native Rust SNI StatusNotifierWatcher daemon thread (zero Python children).
+    dbus_tray::start();
 
     let mut wallpaper_mgr = WallpaperManager::new_async(Some(wakeup_write_fd));
     let mut hypr_socket2 = connect_hyprland_socket2();

@@ -21,7 +21,6 @@ use smithay_client_toolkit::shell::wlr_layer::{
     LayerSurfaceData,
 };
 use smithay_client_toolkit::shell::WaylandSurface;
-use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use wayland_backend::client::ObjectId;
@@ -34,34 +33,6 @@ pub const TRAY_H: u32 = 54;
 const PILL_H: f32 = 34.0;
 const PILL_PAD_R: f32 = 14.0;
 const SLOT_W: f32 = 30.0;
-
-/// Resolve `atlantis-tray.py` across user-local source installs, sibling binary
-/// installs (`PREFIX`), and Arch/system package installs (`/usr/bin`).
-pub fn tray_script_path() -> Option<String> {
-    if let Ok(home) = std::env::var("HOME") {
-        let local = format!("{home}/.local/bin/atlantis-tray.py");
-        if std::path::Path::new(&local).exists() {
-            return Some(local);
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let sibling = dir.join("atlantis-tray.py");
-            if sibling.exists() {
-                return Some(sibling.to_string_lossy().into_owned());
-            }
-        }
-    }
-    for sys_path in [
-        "/usr/bin/atlantis-tray.py",
-        "/usr/local/bin/atlantis-tray.py",
-    ] {
-        if std::path::Path::new(sys_path).exists() {
-            return Some(sys_path.to_string());
-        }
-    }
-    None
-}
 const ICON_SZ: u32 = 20;
 const MAX_ITEMS: usize = 6;
 const RIGHT_MARGIN: i32 = 102;
@@ -359,19 +330,18 @@ impl TrayWidget {
     }
 
     fn run_helper(cmd: &str, item: &TrayItem, x: i32, y: i32) {
-        let Some(script) = tray_script_path() else {
-            return;
+        let method = if cmd == "menu" {
+            "ContextMenu"
+        } else {
+            "Activate"
         };
-        let _ = Command::new("python3")
-            .args([
-                &script,
-                cmd,
-                &item.service,
-                &item.path,
-                &x.to_string(),
-                &y.to_string(),
-            ])
-            .spawn();
+        let service = item.service.clone();
+        let path = item.path.clone();
+        let _ = std::thread::Builder::new()
+            .name("tray-invoke".into())
+            .spawn(move || {
+                crate::dbus_tray::invoke_item(method, &service, &path, x, y);
+            });
     }
 
     pub fn on_pointer_event(&mut self, event: &PointerEvent) -> bool {

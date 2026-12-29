@@ -12,10 +12,9 @@ if [[ ! -x "$BIN" ]]; then
 fi
 
 rm -rf "$DIST"
-mkdir -p "$STAGE/packs" "$STAGE/scripts"
+mkdir -p "$STAGE/packs"
 
 cp "$BIN" "$STAGE/atlantis"
-cp "$ROOT/scripts/atlantis-tray.py" "$STAGE/scripts/"
 cp "$ROOT/install.sh" "$ROOT/LICENSE" "$ROOT/README.md" "$STAGE/"
 cp -r "$ROOT/packs/"* "$STAGE/packs/"
 

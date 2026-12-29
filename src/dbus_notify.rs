@@ -8,9 +8,9 @@ use std::time::Instant;
 
 use crate::island::{IslandIpcEvent, NotificationData};
 
-const DBUS_TYPE_METHOD_CALL: u8 = 1;
-const DBUS_TYPE_METHOD_RETURN: u8 = 2;
-const DBUS_TYPE_SIGNAL: u8 = 4;
+pub(crate) const DBUS_TYPE_METHOD_CALL: u8 = 1;
+pub(crate) const DBUS_TYPE_METHOD_RETURN: u8 = 2;
+pub(crate) const DBUS_TYPE_SIGNAL: u8 = 4;
 
 #[derive(Debug, PartialEq, Eq)]
 enum BusAddr {
@@ -35,7 +35,7 @@ fn parse_unix_bus_address(addr: &str) -> Option<BusAddr> {
     None
 }
 
-fn connect_session_bus() -> Option<UnixStream> {
+pub(crate) fn connect_session_bus() -> Option<UnixStream> {
     let addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok()?;
     match parse_unix_bus_address(&addr)? {
         BusAddr::Path(p) => UnixStream::connect(p).ok(),
@@ -55,16 +55,16 @@ fn connect_session_bus() -> Option<UnixStream> {
     }
 }
 
-fn align_up(pos: usize, align: usize) -> usize {
+pub(crate) fn align_up(pos: usize, align: usize) -> usize {
     (pos + align - 1) & !(align - 1)
 }
 
-fn push_aligned(buf: &mut Vec<u8>, align: usize) {
+pub(crate) fn push_aligned(buf: &mut Vec<u8>, align: usize) {
     let pad = align_up(buf.len(), align) - buf.len();
     buf.resize(buf.len() + pad, 0);
 }
 
-fn push_str(buf: &mut Vec<u8>, s: &str) {
+pub(crate) fn push_str(buf: &mut Vec<u8>, s: &str) {
     push_aligned(buf, 4);
     let bytes = s.as_bytes();
     buf.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
@@ -72,7 +72,7 @@ fn push_str(buf: &mut Vec<u8>, s: &str) {
     buf.push(0);
 }
 
-fn push_sig(buf: &mut Vec<u8>, sig: &str) {
+pub(crate) fn push_sig(buf: &mut Vec<u8>, sig: &str) {
     let bytes = sig.as_bytes();
     buf.push(bytes.len() as u8);
     buf.extend_from_slice(bytes);
@@ -95,7 +95,7 @@ fn push_field_u32(fields: &mut Vec<u8>, code: u8, val: u32) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_msg(
+pub(crate) fn build_msg(
     msg_type: u8,
     serial: u32,
     path: Option<&str>,
@@ -140,7 +140,7 @@ fn build_msg(
     msg
 }
 
-fn read_str(buf: &[u8], pos: &mut usize) -> Option<String> {
+pub(crate) fn read_str(buf: &[u8], pos: &mut usize) -> Option<String> {
     *pos = align_up(*pos, 4);
     if *pos + 4 > buf.len() {
         return None;
@@ -155,7 +155,7 @@ fn read_str(buf: &[u8], pos: &mut usize) -> Option<String> {
     Some(s)
 }
 
-fn read_u32(buf: &[u8], pos: &mut usize) -> Option<u32> {
+pub(crate) fn read_u32(buf: &[u8], pos: &mut usize) -> Option<u32> {
     *pos = align_up(*pos, 4);
     if *pos + 4 > buf.len() {
         return None;
@@ -176,18 +176,20 @@ fn parse_notify_body(body: &[u8]) -> Option<(String, u32, String, String)> {
     Some((app, replaces_id, summary, text))
 }
 
-struct ParsedHeader {
-    msg_type: u8,
-    serial: u32,
-    member: String,
-    sender: String,
-    reply_serial: Option<u32>,
+pub(crate) struct ParsedHeader {
+    pub(crate) msg_type: u8,
+    pub(crate) serial: u32,
+    pub(crate) interface: String,
+    pub(crate) member: String,
+    pub(crate) sender: String,
+    pub(crate) reply_serial: Option<u32>,
 }
 
 fn parse_header_fields(fields: &[u8], msg_type: u8, serial: u32) -> ParsedHeader {
     let mut hdr = ParsedHeader {
         msg_type,
         serial,
+        interface: String::new(),
         member: String::new(),
         sender: String::new(),
         reply_serial: None,
@@ -213,6 +215,7 @@ fn parse_header_fields(fields: &[u8], msg_type: u8, serial: u32) -> ParsedHeader
                     break;
                 };
                 match code {
+                    2 => hdr.interface = val,
                     3 => hdr.member = val,
                     7 => hdr.sender = val,
                     _ => {}
@@ -239,7 +242,7 @@ fn parse_header_fields(fields: &[u8], msg_type: u8, serial: u32) -> ParsedHeader
     hdr
 }
 
-fn read_message(stream: &mut UnixStream) -> Option<(ParsedHeader, Vec<u8>)> {
+pub(crate) fn read_message(stream: &mut UnixStream) -> Option<(ParsedHeader, Vec<u8>)> {
     let mut fixed = [0u8; 16];
     stream.read_exact(&mut fixed).ok()?;
     if fixed[0] != b'l' {
@@ -260,7 +263,7 @@ fn read_message(stream: &mut UnixStream) -> Option<(ParsedHeader, Vec<u8>)> {
     Some((hdr, body))
 }
 
-fn authenticate(stream: &mut UnixStream) -> bool {
+pub(crate) fn authenticate(stream: &mut UnixStream) -> bool {
     let uid = unsafe { libc::getuid() }.to_string();
     let uid_hex: String = uid.bytes().map(|b| format!("{b:02x}")).collect();
     let auth = format!("\0AUTH EXTERNAL {uid_hex}\r\n");
