@@ -603,9 +603,13 @@ impl RightControlState {
         } else {
             crate::theme::sloped_shadow(accent == [0, 0, 0], accent, 108)
         };
-        // Zero flat-grey opacity fill on nested glass wells (linear alpha 16 -> 30% grey bug).
+        // Subtle translucent glass capsule fill in Glass mode so buttons separate cleanly from busy backdrops
         let tile_bg = if use_glass_tiles {
-            [0, 0, 0, 0]
+            if is_light {
+                [255, 255, 255, 26]
+            } else {
+                [0, 0, 0, 22]
+            }
         } else if is_light {
             [0, 0, 0, 6]
         } else {
@@ -2252,6 +2256,11 @@ impl ControlCenterWidget {
             let is_sub_glass = self.sub_glass == crate::appearance::SubGlassMode::Glass;
             let mut surfaces: Vec<GlassSurface> = Vec::with_capacity(16);
 
+            let cc_blur = if eff_style >= 1.5 && !self.power_save {
+                self.blur_radius.max(7.5)
+            } else {
+                self.blur_radius
+            };
             if !is_frag || t <= 0.35 {
                 let outer_alpha = if is_frag {
                     ((0.35 - t) / 0.35).clamp(0.0, 1.0)
@@ -2268,16 +2277,16 @@ impl ControlCenterWidget {
                             self.current_w / self.width as f32,
                             self.current_h / self.height as f32,
                         )
-                        .curvature(20.0)
-                        .bevel(22.0 + motion_speed * 6.0)
-                        .refraction(24.0 + motion_speed * 10.0)
-                        .dispersion(0.16 + motion_speed * 0.06)
-                        .blur(self.blur_radius)
+                        .curvature(22.0)
+                        .bevel(26.0 + motion_speed * 6.0)
+                        .refraction(30.0 + motion_speed * 10.0)
+                        .dispersion(0.18 + motion_speed * 0.06)
+                        .blur(cc_blur)
                         .tint(0.0, 0.0, outer_alpha, is_light_f32)
                         .roughness(-1.0)
-                        .specular(1.65 + motion_speed * 0.65)
-                        .fresnel(0.85 + motion_speed * 0.15)
-                        .rim_boost(1.45 + motion_speed * 0.35)
+                        .specular(1.75 + motion_speed * 0.65)
+                        .fresnel(0.90 + motion_speed * 0.10)
+                        .rim_boost(1.55 + motion_speed * 0.35)
                         .style_mode(eff_style)
                         .element_type(27.0)
                         .deformation(0.0)
@@ -2293,7 +2302,7 @@ impl ControlCenterWidget {
                 let gp = crate::appearance::GlassParams {
                     surf_w: self.width as f32,
                     surf_h: self.height as f32,
-                    blur_radius: self.blur_radius,
+                    blur_radius: cc_blur,
                     style_mode: eff_style,
                     is_light: is_light_f32,
                     alpha: tile_a,
