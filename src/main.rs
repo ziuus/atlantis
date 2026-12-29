@@ -2358,25 +2358,6 @@ fn handle_cli_if_present() -> Option<i32> {
     }
 }
 
-fn is_on_battery_cached() -> bool {
-    use std::sync::Mutex;
-    static BAT_STATE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
-    if let Ok(mut guard) = BAT_STATE.lock() {
-        if let Some((checked_at, val)) = *guard {
-            if checked_at.elapsed() < Duration::from_secs(5) {
-                return val;
-            }
-        }
-        let discharging = std::fs::read_to_string("/sys/class/power_supply/BAT0/status")
-            .or_else(|_| std::fs::read_to_string("/sys/class/power_supply/BAT1/status"))
-            .map(|s| s.trim().eq_ignore_ascii_case("Discharging"))
-            .unwrap_or(false);
-        *guard = Some((Instant::now(), discharging));
-        return discharging;
-    }
-    false
-}
-
 fn main() {
     if let Some(code) = handle_cli_if_present() {
         std::process::exit(code);
@@ -3556,7 +3537,6 @@ fn main() {
             || osd_active
             || dock_active
             || launcher_active;
-        let on_battery = is_on_battery_cached();
         let frame_ms = if !other_motion
             && !ripple_active
             && app.island.music.is_playing
@@ -3565,8 +3545,6 @@ fn main() {
             50
         } else if app.island.power_save {
             22
-        } else if on_battery {
-            18
         } else {
             14
         };
