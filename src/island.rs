@@ -5530,6 +5530,41 @@ impl IslandWidget {
 
                 for (idx, (lbl, val, ratio, alert)) in stat_items.iter().enumerate() {
                     let col_cx = start_x + (idx as f32) * item_w;
+                    // Subtle sculpted well backing + hairline border so stat cards read cleanly
+                    // over both bright skies and busy dark foliage
+                    let card_bg = if is_light {
+                        [0, 0, 0, 14]
+                    } else {
+                        [0, 0, 0, 34]
+                    };
+                    let card_border = if is_light {
+                        [0, 0, 0, 26]
+                    } else {
+                        [255, 255, 255, 28]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        col_cx,
+                        cy + 4.0,
+                        item_w * 0.5 - 5.0,
+                        36.0,
+                        14.0,
+                        card_bg,
+                    );
+                    UIFont::draw_rounded_rect_stroke(
+                        buf,
+                        self.width,
+                        self.height,
+                        col_cx,
+                        cy + 4.0,
+                        item_w * 0.5 - 5.0,
+                        36.0,
+                        14.0,
+                        1.0,
+                        card_border,
+                    );
                     // Subtle 1px vertical hairline between columns (skip when glass tiles already frame them)
                     if idx > 0 && self.sub_glass != crate::appearance::SubGlassMode::Glass {
                         UIFont::draw_rounded_rect_fill(

@@ -1183,22 +1183,46 @@ impl RightControlState {
                 FontWeight::SemiBold,
             );
 
-            // Subtle capsule backing in Flat mode (zero flat grey slab in Glass mode)
-            if !use_glass_tiles {
-                UIFont::draw_rounded_rect_fill(
-                    buf,
-                    content_w,
-                    content_h,
-                    x0 + full_w * 0.5,
-                    sy,
-                    full_w * 0.5,
-                    cap_r,
-                    cap_r,
-                    tile_bg,
-                );
-            }
+            // Crisp recessed capsule trough + subtle border so slider track stays visible over bright skies
+            let trough_bg = if use_glass_tiles {
+                if is_light {
+                    [0, 0, 0, 18]
+                } else {
+                    [255, 255, 255, 14]
+                }
+            } else {
+                tile_bg
+            };
+            let trough_border = if is_light {
+                [0, 0, 0, 34]
+            } else {
+                [255, 255, 255, 26]
+            };
+            UIFont::draw_rounded_rect_fill(
+                buf,
+                content_w,
+                content_h,
+                x0 + full_w * 0.5,
+                sy,
+                full_w * 0.5,
+                cap_r,
+                cap_r,
+                trough_bg,
+            );
+            UIFont::draw_rounded_rect_stroke(
+                buf,
+                content_w,
+                content_h,
+                x0 + full_w * 0.5,
+                sy,
+                full_w * 0.5,
+                cap_r,
+                cap_r,
+                1.0,
+                trough_border,
+            );
 
-            // Rounded full-capsule porcelain white active fill
+            // Rounded full-capsule porcelain white active fill with subtle edge definition
             UIFont::draw_rounded_rect_fill(
                 buf,
                 content_w,
@@ -1210,6 +1234,20 @@ impl RightControlState {
                 cap_r,
                 cap_fill,
             );
+            if is_light {
+                UIFont::draw_rounded_rect_stroke(
+                    buf,
+                    content_w,
+                    content_h,
+                    x0 + fill_w * 0.5,
+                    sy,
+                    fill_w * 0.5,
+                    cap_r,
+                    cap_r,
+                    1.0,
+                    [0, 0, 0, 26],
+                );
+            }
 
             // Icon always rests cleanly inside the left rounded end of the white capsule
             if is_vol {
@@ -2052,28 +2090,39 @@ impl ControlCenterWidget {
                     self.last_content_key = ckey;
                 }
                 let alpha = ((t - 0.1) / 0.9).clamp(0.0, 1.0);
+                let alpha_q = (alpha * 256.0).round() as u32;
                 let slide_y = ((1.0 - t) * -16.0) as i32;
                 let dst_x = self.card_left_expanded() as usize;
                 let stride_src = cw * 4;
                 let stride_dst = self.width as usize * 4;
-                for row in 0..ch {
+                let vis_rows = ((ch as f32 * t).ceil() as usize).clamp(1, ch);
+                for row in 0..vis_rows {
                     let ty = (row as i32 + card_top as i32 + slide_y)
                         .clamp(0, self.height as i32 - 1) as usize;
                     let ss = row * stride_src;
                     let ds = ty * stride_dst + dst_x * 4;
-                    if ds + stride_src <= self.overlay_buffer.len() {
-                        for i in 0..cw {
-                            let si = ss + i * 4;
-                            let di = ds + i * 4;
-                            let a = (self.content_buffer[si + 3] as f32 * alpha).round() as u8;
-                            if a > 0 {
-                                self.overlay_buffer[di] =
-                                    (self.content_buffer[si] as f32 * alpha).round() as u8;
-                                self.overlay_buffer[di + 1] =
-                                    (self.content_buffer[si + 1] as f32 * alpha).round() as u8;
-                                self.overlay_buffer[di + 2] =
-                                    (self.content_buffer[si + 2] as f32 * alpha).round() as u8;
-                                self.overlay_buffer[di + 3] = a;
+                    if ds + stride_src <= self.overlay_buffer.len() && alpha_q > 0 {
+                        if alpha_q >= 255 {
+                            self.overlay_buffer[ds..ds + stride_src]
+                                .copy_from_slice(&self.content_buffer[ss..ss + stride_src]);
+                        } else {
+                            for i in 0..cw {
+                                let si = ss + i * 4;
+                                let src_a = self.content_buffer[si + 3] as u32;
+                                if src_a == 0 {
+                                    continue;
+                                }
+                                let a = (src_a * alpha_q) >> 8;
+                                if a > 0 {
+                                    let di = ds + i * 4;
+                                    self.overlay_buffer[di] =
+                                        ((self.content_buffer[si] as u32 * alpha_q) >> 8) as u8;
+                                    self.overlay_buffer[di + 1] =
+                                        ((self.content_buffer[si + 1] as u32 * alpha_q) >> 8) as u8;
+                                    self.overlay_buffer[di + 2] =
+                                        ((self.content_buffer[si + 2] as u32 * alpha_q) >> 8) as u8;
+                                    self.overlay_buffer[di + 3] = a as u8;
+                                }
                             }
                         }
                     }
