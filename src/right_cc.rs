@@ -1789,6 +1789,7 @@ pub struct ControlCenterWidget {
     pub sub_glass: crate::appearance::SubGlassMode,
     pub radius_preset: crate::appearance::RadiusPreset,
     pub radius_px: Option<f32>,
+    pub enabled: bool,
     font: QuicksandFont,
 }
 
@@ -1880,6 +1881,7 @@ impl ControlCenterWidget {
             sub_glass: crate::appearance::SubGlassMode::Flat,
             radius_preset: crate::appearance::RadiusPreset::Pill,
             radius_px: None,
+            enabled: true,
             font: QuicksandFont::new(),
         }
     }
@@ -2098,6 +2100,12 @@ impl ControlCenterWidget {
     {
         self.needs_input_region_update = false;
         let region = compositor.wl_compositor().create_region(qh, ());
+        if !self.enabled {
+            self.surface.set_input_region(Some(&region));
+            region.destroy();
+            self.surface.commit();
+            return;
+        }
         let top = self.card_top() as i32;
         if self.is_hidden_by_window && self.is_compact {
             let x = (self.card_right() - CC_COMPACT_W) as i32;
@@ -2279,6 +2287,17 @@ impl ControlCenterWidget {
     }
 
     pub fn draw(&mut self) -> bool {
+        if !self.enabled {
+            if let Some(renderer) = &mut self.renderer {
+                if !self.overlay_buffer.is_empty() && self.overlay_buffer.iter().any(|&b| b != 0) {
+                    self.overlay_buffer.fill(0);
+                    renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                }
+                let _ = renderer.render(&[]);
+            }
+            self.last_overlay_key = 0;
+            return false;
+        }
         if !self.is_compact && self.controls.poll() {
             self.overlay_dirty = true;
         }

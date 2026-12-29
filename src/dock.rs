@@ -207,6 +207,7 @@ pub struct DockWidget {
     pub pure_bw: bool,
     pub blur_radius: f32,
     pub anim_speed: f32,
+    pub enabled: bool,
 
     pub is_compact: bool,
     pub hover_to_expand: bool,
@@ -373,6 +374,7 @@ impl DockWidget {
             last_window_check: Instant::now() - Duration::from_secs(60),
             hot_edge_dwell_start: None,
             needs_redraw: true,
+            enabled: true,
         };
 
         widget.load_config();
@@ -859,6 +861,12 @@ impl DockWidget {
     {
         self.needs_input_region_update = false;
         let region = compositor.wl_compositor().create_region(qh, ());
+        if !self.enabled {
+            self.surface.set_input_region(Some(&region));
+            region.destroy();
+            self.surface.commit();
+            return;
+        }
         let cx = self.width as i32 / 2;
         if self.is_window_overlapping && self.is_compact && !self.is_hovered {
             // Invisible 2px hair strip at bottom edge so apps are 100% clickable
@@ -1476,6 +1484,18 @@ impl DockWidget {
     }
 
     pub fn draw(&mut self) -> bool {
+        if !self.enabled {
+            if self.last_overlay_key != u64::MAX {
+                if let Some(renderer) = &mut self.renderer {
+                    self.overlay_buffer.fill(0);
+                    renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                    self.overlay_dirty = true;
+                    self.last_overlay_key = u64::MAX;
+                    let _ = renderer.render(&[]);
+                }
+            }
+            return false;
+        }
         if self.is_window_overlapping
             && self.is_compact
             && !self.is_hovered

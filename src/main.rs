@@ -1681,6 +1681,10 @@ impl ShellApp {
                 }
 
                 if let Some(td) = val.get("todo") {
+                    if let Some(e) = td.get("enabled").and_then(|v| v.as_bool()) {
+                        self.todo.enabled = e;
+                        self.todo.needs_input_region_update = true;
+                    }
                     if let Some(s) = td.get("style_mode").and_then(|v| v.as_f64()) {
                         self.todo.style_mode = s as f32;
                     }
@@ -1751,7 +1755,20 @@ impl ShellApp {
                     }
                 }
 
+                if let Some(dk) = val.get("dock") {
+                    if let Some(e) = dk.get("enabled").and_then(|v| v.as_bool()) {
+                        self.dock.enabled = e;
+                        self.dock.needs_input_region_update = true;
+                        self.dock.needs_redraw = true;
+                    }
+                }
+
                 if let Some(cc) = val.get("control_center") {
+                    if let Some(e) = cc.get("enabled").and_then(|v| v.as_bool()) {
+                        self.control_center.enabled = e;
+                        self.control_center.needs_input_region_update = true;
+                        self.control_center.needs_redraw = true;
+                    }
                     if let Some(ly) = cc.get("layout").and_then(|v| v.as_str()) {
                         self.control_center.controls.layout =
                             crate::appearance::CcLayout::from_str(ly);

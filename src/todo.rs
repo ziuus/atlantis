@@ -129,6 +129,7 @@ pub struct TodoWidget {
     pub anim_speed: f32,
     pub panel_layout: crate::appearance::PanelLayout,
     pub sub_glass: crate::appearance::SubGlassMode,
+    pub enabled: bool,
 
     // Liquid Edge Emergence
     pub is_docked: bool,
@@ -321,6 +322,7 @@ impl TodoWidget {
             last_window_check: Instant::now() - std::time::Duration::from_secs(60),
             is_hidden_by_window: false,
             needs_redraw: true,
+            enabled: true,
             dock_mode: crate::island::IslandDockMode::AttachedCurved,
             edge_position: crate::clock::EdgePosition::Middle,
         };
@@ -667,6 +669,12 @@ impl TodoWidget {
     {
         self.needs_input_region_update = false;
         let region = compositor.wl_compositor().create_region(qh, ());
+        if !self.enabled {
+            self.surface.set_input_region(Some(&region));
+            region.destroy();
+            self.surface.commit();
+            return;
+        }
         let right = self.card_right() as i32;
         if self.is_hidden_by_window && self.is_compact {
             let pill_h = COMPACT_H as i32 + 12;
@@ -2637,6 +2645,16 @@ impl TodoWidget {
     }
 
     pub fn draw(&mut self) -> bool {
+        if !self.enabled {
+            if let Some(renderer) = &mut self.renderer {
+                self.overlay_buffer.fill(0);
+                renderer.update_overlay(self.width, self.height, &self.overlay_buffer);
+                self.overlay_dirty = true;
+                self.last_overlay_key = 0;
+                let _ = renderer.render(&[]);
+            }
+            return false;
+        }
         if self.is_hidden_by_window && self.is_compact {
             if let Some(renderer) = &mut self.renderer {
                 self.overlay_buffer.fill(0);

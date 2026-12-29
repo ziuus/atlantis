@@ -2,13 +2,13 @@
   "schema_version": 1,
   "id": "minimal-lite",
   "name": "Minimal Lite",
-  "tagline": "Flush full-width opaque top bar with compact controls and sharp corners (Free tier).",
+  "tagline": "Single floating Dynamic Island holding everything — zero extra bars, pills, or dock (Free tier).",
   "author": "Atlantis Studio",
   "price_tier": "free",
   "min_atlantis_version": "0.1.0",
   "platforms": ["linux", "windows"],
   "supported_compositors": ["hyprland", "sway", "niri", "wlroots"],
-  "features": ["topbar_shell", "opaque_panels", "sharp_geometry", "compact_cc", "auto_hide_dock"],
+  "features": ["single_island", "opaque_panels", "low_power", "zero_clutter"],
   "settings": {
     "style_mode": 0.0,
     "theme_mode": 0,
@@ -16,22 +16,32 @@
     "pure_bw": false,
     "blur_radius": 0.0,
     "app_backdrop_solid": true,
-    "hover_effects": false,
+    "hover_effects": true,
     "panel_layout": "unified",
     "sub_glass": "flat",
-    "radius_preset": "sharp",
-    "dock_mode": "auto_hide",
-    "dock_icon_style": "mono",
-    "edge_position": "top",
+    "radius_preset": "pill",
+    "tray_strip": false,
     "font_scale": 1.0,
-    "island": {
-      "bar_style": "topbar",
-      "auto_hide": false,
-      "hover_to_expand": false,
-      "anim_speed": 1.15
+    "clock": {
+      "enabled": false
+    },
+    "todo": {
+      "enabled": false
+    },
+    "dock": {
+      "enabled": false,
+      "mode": "auto_hide",
+      "icon_style": "mono"
     },
     "control_center": {
+      "enabled": false,
       "layout": "compact"
+    },
+    "island": {
+      "bar_style": "pill",
+      "auto_hide": false,
+      "hover_to_expand": true,
+      "anim_speed": 1.15
     },
     "center_hero": {
       "enabled": false,
