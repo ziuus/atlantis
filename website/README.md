@@ -12,4 +12,4 @@ python3 -m http.server 4173 --bind 127.0.0.1
 
 1. Replace `media/*.jpg` screenshots with captures taken on owned or commercially licensed 4K wallpapers (current demo captures use third-party desktop artwork).
 2. Capture a true `minimal-lite` opaque-mode screenshot instead of reusing the dimmed `daybreak-glass.jpg` preview.
-3. Point `#buyBtn` in `index.html` to the live Polar.sh or Lemon Squeezy checkout URL.
+3. Point `#buyBtn` in `index.html` to your live Dodo Payments or Gumroad checkout URL.
