@@ -2652,7 +2652,12 @@ impl TodoWidget {
             let (_, visible_indices) = self.paged_indices();
             let mut bm = 0u32;
             for (display_row, &actual_idx) in visible_indices.iter().enumerate() {
-                if self.task_store.items().get(actual_idx).is_some_and(|t| t.done) {
+                if self
+                    .task_store
+                    .items()
+                    .get(actual_idx)
+                    .is_some_and(|t| t.done)
+                {
                     bm |= 1 << display_row;
                 }
             }

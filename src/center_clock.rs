@@ -457,8 +457,8 @@ impl CenterHeroClock {
         let is_multi_tone_overall = self.zone_profile.map(|p| p.is_multi_tone).unwrap_or(false);
         // Remap clock_theme to a theme_mode override for text color computation
         let effective_theme = match &self.clock_theme {
-            ClockTheme::White => 1,             // Force dark mode (white text)
-            ClockTheme::Black => 2,             // Force light mode (dark text)
+            ClockTheme::White => 1,                     // Force dark mode (white text)
+            ClockTheme::Black => 2,                     // Force light mode (dark text)
             ClockTheme::LiquidGlass => self.theme_mode, // Adaptive date/AM-PM labels
             ClockTheme::Auto => self.theme_mode,
         };
@@ -572,7 +572,8 @@ impl CenterHeroClock {
                     return (dark_ink, [0, 0, 0, 0], None);
                 }
                 if bright_frac > 0.04 || avg > 0.22 {
-                    let light_ink = crate::theme::sloped_ink(false, self.pure_bw, self.accent_color);
+                    let light_ink =
+                        crate::theme::sloped_ink(false, self.pure_bw, self.accent_color);
                     let sh = crate::theme::sloped_shadow(self.pure_bw, self.accent_color, 185);
                     return (light_ink, sh, None);
                 }
@@ -822,9 +823,7 @@ impl CenterHeroClock {
                     if is_liquid_glass_theme {
                         // Clear crystal liquid glass: ultra-low blur (<8.0 triggers clear lens path),
                         // strong convex refraction & dispersion, crisp Fresnel specular edge.
-                        (
-                            26.0f32, 18.0f32, 38.0f32, 0.24f32, 2.0f32, 1.65f32, 0.90f32,
-                        )
+                        (26.0f32, 18.0f32, 38.0f32, 0.24f32, 2.0f32, 1.65f32, 0.90f32)
                     } else {
                         // Default (white/black/auto): crisp Apple glass numerals
                         (

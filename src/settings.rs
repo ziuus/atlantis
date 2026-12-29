@@ -552,7 +552,9 @@ impl SettingsWidget {
                         };
                         self.pending_action = SettingsAction::SetBlur(r);
                     }
-                    Hit::ColorTheme(idx) => self.pending_action = SettingsAction::SetColorTheme(idx),
+                    Hit::ColorTheme(idx) => {
+                        self.pending_action = SettingsAction::SetColorTheme(idx)
+                    }
                     Hit::LauncherDet => self.pending_action = SettingsAction::ToggleLauncherDetails,
                     Hit::LauncherDesc => self.pending_action = SettingsAction::ToggleLauncherDesc,
                     Hit::IslandAutoHide => {
@@ -1322,10 +1324,26 @@ impl SettingsWidget {
                     448.0,
                     "Clock",
                     &[
-                        ("Auto", self.hero_clock_enabled && self.hero_clock_theme == 0, Hit::ClockMode(0)),
-                        ("White", self.hero_clock_enabled && self.hero_clock_theme == 1, Hit::ClockMode(1)),
-                        ("Black", self.hero_clock_enabled && self.hero_clock_theme == 2, Hit::ClockMode(2)),
-                        ("Glass", self.hero_clock_enabled && self.hero_clock_theme == 3, Hit::ClockMode(3)),
+                        (
+                            "Auto",
+                            self.hero_clock_enabled && self.hero_clock_theme == 0,
+                            Hit::ClockMode(0),
+                        ),
+                        (
+                            "White",
+                            self.hero_clock_enabled && self.hero_clock_theme == 1,
+                            Hit::ClockMode(1),
+                        ),
+                        (
+                            "Black",
+                            self.hero_clock_enabled && self.hero_clock_theme == 2,
+                            Hit::ClockMode(2),
+                        ),
+                        (
+                            "Glass",
+                            self.hero_clock_enabled && self.hero_clock_theme == 3,
+                            Hit::ClockMode(3),
+                        ),
                         ("Off", !self.hero_clock_enabled, Hit::ClockMode(4)),
                     ],
                 );

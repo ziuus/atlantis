@@ -33,8 +33,8 @@ use smithay_client_toolkit::{
     delegate_seat, delegate_session_lock, registry_handlers,
 };
 use std::ffi::{CStr, CString};
-use std::os::raw::{c_char, c_int, c_void};
 use std::io::{BufRead, BufReader};
+use std::os::raw::{c_char, c_int, c_void};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -248,11 +248,25 @@ fn lerp_col(a: [u8; 4], b: [u8; 4], t: f32) -> [u8; 4] {
 }
 
 fn fade_col(c: [u8; 4], alpha: f32) -> [u8; 4] {
-    [c[0], c[1], c[2], (c[3] as f32 * alpha.clamp(0.0, 1.0)) as u8]
+    [
+        c[0],
+        c[1],
+        c[2],
+        (c[3] as f32 * alpha.clamp(0.0, 1.0)) as u8,
+    ]
 }
 
 #[allow(clippy::too_many_arguments)]
-fn zone_is_light(crop: Option<&[u8]>, w: u32, h: u32, cx: f32, cy: f32, hw: i32, hh: i32, fallback: bool) -> bool {
+fn zone_is_light(
+    crop: Option<&[u8]>,
+    w: u32,
+    h: u32,
+    cx: f32,
+    cy: f32,
+    hw: i32,
+    hh: i32,
+    fallback: bool,
+) -> bool {
     let Some(buf) = crop else {
         return fallback;
     };
@@ -288,7 +302,6 @@ fn zone_is_light(crop: Option<&[u8]>, w: u32, h: u32, cx: f32, cy: f32, hw: i32,
         (sum / count as f64) > 0.50
     }
 }
-
 
 fn blend_px(buf: &mut [u8], w: u32, h: u32, x: i32, y: i32, col: [u8; 4], cov: f32) {
     if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
@@ -491,7 +504,10 @@ fn draw_fingerprint_badge(
         }
     } else {
         // Concentric fingerprint ridges with organic breathing shimmer
-        let ridge_col = fade_col(ring_col, (0.76 + 0.20 * breath) * (1.0 - match_t * 2.0).max(0.0) * alpha);
+        let ridge_col = fade_col(
+            ring_col,
+            (0.76 + 0.20 * breath) * (1.0 - match_t * 2.0).max(0.0) * alpha,
+        );
         draw_ring_arc(buf, w, h, fx, cy + 1.0, 12.2, 1.65, 3.65, 2.55, ridge_col);
         draw_ring_arc(buf, w, h, fx, cy + 1.0, 12.2, 1.65, 0.28, 1.25, ridge_col);
         draw_ring_arc(buf, w, h, fx, cy + 1.0, 8.6, 1.65, 3.25, 3.10, ridge_col);
@@ -707,8 +723,10 @@ impl LockConfig {
                         cfg.wallpaper_accent = true;
                         cfg.pure_bw = false;
                     } else {
-                        cfg.pure_bw =
-                            matches!(low.as_str(), "bw" | "black_white" | "monochrome" | "default");
+                        cfg.pure_bw = matches!(
+                            low.as_str(),
+                            "bw" | "black_white" | "monochrome" | "default"
+                        );
                     }
                 }
             }
@@ -873,7 +891,16 @@ impl LockApp {
                 match theme_mode {
                     1 => false,
                     2 => true,
-                    _ => zone_is_light(st.wallpaper_crop.as_deref(), w, h, x, y, hw, hh, default_light),
+                    _ => zone_is_light(
+                        st.wallpaper_crop.as_deref(),
+                        w,
+                        h,
+                        x,
+                        y,
+                        hw,
+                        hh,
+                        default_light,
+                    ),
                 }
             };
             let cx = w as f32 * 0.5;
@@ -1277,7 +1304,12 @@ impl LockApp {
                         .fresnel(0.90)
                         .style_mode(2.0)
                         .pointer_pos(ptr[0], ptr[1])
-                        .tint(hour_12 as f32, now.minute() as f32, now.second() as f32, 0.0)
+                        .tint(
+                            hour_12 as f32,
+                            now.minute() as f32,
+                            now.second() as f32,
+                            0.0,
+                        )
                         .element_type(40.25);
                     if !matches!(fp_state, FpState::Off) {
                         let puck = 64.0f32;

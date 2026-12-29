@@ -1442,7 +1442,9 @@ impl ShellApp {
                         "emerald" | "green" => (false, [34, 197, 94], false),
                         "crimson" | "red" => (false, [239, 68, 68], false),
                         "amber" | "gold" => (false, [245, 158, 11], false),
-                        "wallpaper" | "auto" | "dynamic" => (false, self.last_wallpaper_accent, true),
+                        "wallpaper" | "auto" | "dynamic" => {
+                            (false, self.last_wallpaper_accent, true)
+                        }
                         _ => (true, [0, 0, 0], false),
                     };
                     self.wallpaper_accent_mode = wall_mode;
@@ -2393,12 +2395,19 @@ fn main() {
     // Start async cold-cache wallpaper decode BEFORE GPU init so they overlap
     // Launch optional lightweight SNI StatusNotifierWatcher helper (exits silently if another owns the bus).
     if let Some(tray_script) = tray::tray_script_path() {
-        let _ = std::process::Command::new("python3")
+        if let Ok(mut child) = std::process::Command::new("python3")
             .args([&tray_script, "daemon"])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn();
+            .spawn()
+        {
+            let _ = std::thread::Builder::new()
+                .name("tray-reaper".into())
+                .spawn(move || {
+                    let _ = child.wait();
+                });
+        }
     }
 
     let mut wallpaper_mgr = WallpaperManager::new_async(Some(wakeup_write_fd));
@@ -2588,8 +2597,7 @@ fn main() {
         );
         launcher.update_wallpaper(launcher_crop);
         let (mw, mh) = compositor::monitor_size();
-        startup_accent =
-            theme::extract_wallpaper_accent(cache, mw.max(1) as u32, mh.max(1) as u32);
+        startup_accent = theme::extract_wallpaper_accent(cache, mw.max(1) as u32, mh.max(1) as u32);
     }
     wallpaper_mgr.release_full_buffer();
 
@@ -3317,7 +3325,8 @@ fn main() {
                     app.power_menu.needs_redraw = true;
                 }
             }
-            if island_expanded && (!app.prev_menu_open[6] || app.island.mode != app.prev_island_mode)
+            if island_expanded
+                && (!app.prev_menu_open[6] || app.island.mode != app.prev_island_mode)
             {
                 if let Some(rgba) = app.live_backdrop.capture_region(
                     app.island.pos_x,

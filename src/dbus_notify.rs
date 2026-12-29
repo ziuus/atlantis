@@ -385,7 +385,8 @@ pub fn start(ipc_tx: Sender<IslandIpcEvent>, wakeup_fd: i32) {
                 let dest = (!hdr.sender.is_empty()).then_some(hdr.sender.as_str());
                 match hdr.member.as_str() {
                     "Notify" => {
-                        if let Some((raw_app, replaces_id, summary, text)) = parse_notify_body(&body)
+                        if let Some((raw_app, replaces_id, summary, text)) =
+                            parse_notify_body(&body)
                         {
                             let nid = if replaces_id > 0 {
                                 replaces_id

@@ -209,7 +209,10 @@ mod tests {
 
     #[test]
     fn sloped_ink_and_shadow_track_accent_when_enabled() {
-        assert_eq!(sloped_ink(false, true, [240, 120, 30]), [255, 255, 255, 255]);
+        assert_eq!(
+            sloped_ink(false, true, [240, 120, 30]),
+            [255, 255, 255, 255]
+        );
         let warm_white = sloped_ink(false, false, [240, 120, 30]);
         assert!(warm_white[0] > warm_white[2], "warm_white={warm_white:?}");
         let warm_shadow = sloped_shadow(false, [240, 120, 30], 110);

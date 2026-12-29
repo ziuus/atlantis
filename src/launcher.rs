@@ -1796,12 +1796,8 @@ impl LauncherWidget {
                 .apps
                 .iter()
                 .filter_map(|app| {
-                    let terms = crate::launcher_search::SearchTerms::new(
-                        &app.name,
-                        "",
-                        "",
-                        &app.comment,
-                    );
+                    let terms =
+                        crate::launcher_search::SearchTerms::new(&app.name, "", "", &app.comment);
                     let (tier, sum) = terms.score(&query)?;
                     let freq_boost = (*self.freq.get(&app.name).unwrap_or(&0) as i32) * 10;
                     Some(((tier as i32) * 1000 + (sum as i32) * 20 + freq_boost, app))

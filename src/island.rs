@@ -3074,7 +3074,10 @@ impl IslandWidget {
                     if res.is_playing {
                         if let Ok(pos_out) = Command::new("playerctl").args(["position"]).output() {
                             if pos_out.status.success() {
-                                res.pos_sec = String::from_utf8_lossy(&pos_out.stdout).trim().parse::<f32>().ok();
+                                res.pos_sec = String::from_utf8_lossy(&pos_out.stdout)
+                                    .trim()
+                                    .parse::<f32>()
+                                    .ok();
                             }
                         }
                     }
@@ -3156,7 +3159,10 @@ impl IslandWidget {
                     player_name.as_str(),
                     "mpv" | "vlc" | "celluloid" | "totem" | "haruna"
                 );
-            let art_url = parts.get(3).map(|s| s.trim().to_string()).unwrap_or_default();
+            let art_url = parts
+                .get(3)
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
             let art_key = if !art_url.is_empty() {
                 art_url.clone()
             } else {

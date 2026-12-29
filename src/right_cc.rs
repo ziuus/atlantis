@@ -2112,7 +2112,8 @@ impl ControlCenterWidget {
                 let stride_src = cw * 4;
                 let stride_dst = self.width as usize * 4;
                 for row in 0..ch {
-                    let ty = (row as i32 + card_top as i32).clamp(0, self.height as i32 - 1) as usize;
+                    let ty =
+                        (row as i32 + card_top as i32).clamp(0, self.height as i32 - 1) as usize;
                     let ss = row * stride_src;
                     let ds = ty * stride_dst + dst_x * 4;
                     if ds + stride_src <= self.overlay_buffer.len() {
@@ -2124,8 +2125,7 @@ impl ControlCenterWidget {
 
             if t < 0.35 {
                 let comp_a = ((0.35 - t) / 0.35).clamp(0.0, 1.0);
-                let base_ink =
-                    crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
+                let base_ink = crate::theme::sloped_ink(is_light, self.pure_bw, self.accent_color);
                 let ink = [
                     base_ink[0],
                     base_ink[1],
