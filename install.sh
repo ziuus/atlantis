@@ -379,18 +379,24 @@ if [ "$DRY_RUN" = true ]; then
     exit 0
 fi
 
-check_prerequisites
+if [ -x "./atlantis" ]; then
+    BIN_SRC="./atlantis"
+    echo "==> Using prebuilt Atlantis binary ($BIN_SRC)..."
+else
+    check_prerequisites
 
-if [ "$LOCAL_BUILD" = false ]; then
-    BUILD_TEMP="$(mktemp -d)"
-    trap 'rm -rf "$BUILD_TEMP"' EXIT
-    echo "==> Cloning Atlantis ($BRANCH)..."
-    git clone --depth 1 -b "$BRANCH" https://github.com/ziuus/atlantis.git "$BUILD_TEMP"
-    cd "$BUILD_TEMP"
+    if [ "$LOCAL_BUILD" = false ]; then
+        BUILD_TEMP="$(mktemp -d)"
+        trap 'rm -rf "$BUILD_TEMP"' EXIT
+        echo "==> Cloning Atlantis ($BRANCH)..."
+        git clone --depth 1 -b "$BRANCH" https://github.com/ziuus/atlantis.git "$BUILD_TEMP"
+        cd "$BUILD_TEMP"
+    fi
+
+    echo "==> Building Atlantis (release profile)..."
+    cargo build --release --bin atlantis
+    BIN_SRC="target/release/atlantis"
 fi
-
-echo "==> Building Atlantis (release profile)..."
-cargo build --release --bin atlantis
 
 begin_snapshot
 
@@ -417,10 +423,14 @@ for dest in \
     backup_before_write "$dest"
 done
 
-install -Dm755 "target/release/atlantis" "$BIN_DIR/atlantis"
+install -Dm755 "$BIN_SRC" "$BIN_DIR/atlantis"
 ln -sf atlantis "$BIN_DIR/liquid-shell"
-if [ -f "scripts/atlantis-tray.py" ]; then
-    install -Dm755 "scripts/atlantis-tray.py" "$BIN_DIR/atlantis-tray.py"
+rm -f "$BIN_DIR/atlantis-tray.py"
+if [ -d "packs" ]; then
+    PACKS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/atlantis/packs"
+    mkdir -p "$PACKS_DIR"
+    cp -r packs/* "$PACKS_DIR/"
+    echo "==> Installed Living Desktop Packs to $PACKS_DIR"
 fi
 if [ -f "bin/atlantis-ctl" ]; then
     install -Dm755 "bin/atlantis-ctl" "$BIN_DIR/atlantis-ctl"
