@@ -50,6 +50,7 @@ pub enum SettingsAction {
     ToggleTrayStrip,
     ToggleLauncherDetails,
     ToggleLauncherDesc,
+    ToggleSnowfall,
     ToggleIslandAutoHide,
     ToggleIslandHover,
     ToggleIslandTopbar,
@@ -90,6 +91,7 @@ enum Hit {
     Tray,
     LauncherDet,
     LauncherDesc,
+    Snowfall,
     IslandAutoHide,
     IslandHover,
     IslandTopbar,
@@ -162,6 +164,7 @@ pub struct SettingsWidget {
     pub color_theme_idx: u8,
     pub launcher_details: bool,
     pub launcher_descriptions: bool,
+    pub snowfall: bool,
     pub island_auto_hide: bool,
     pub island_hover_expand: bool,
     pub island_topbar: bool,
@@ -260,6 +263,7 @@ impl SettingsWidget {
             color_theme_idx: 0,
             launcher_details: false,
             launcher_descriptions: true,
+            snowfall: false,
             island_auto_hide: false,
             island_hover_expand: true,
             island_topbar: false,
@@ -500,10 +504,10 @@ impl SettingsWidget {
                         });
                     }
                     if (316.0..=356.0).contains(&ly) {
-                        return Some(if seg2() == 0 {
-                            Hit::LauncherDet
-                        } else {
-                            Hit::LauncherDesc
+                        return Some(match seg3() {
+                            0 => Hit::LauncherDet,
+                            1 => Hit::LauncherDesc,
+                            _ => Hit::Snowfall,
                         });
                     }
                     if (372.0..=412.0).contains(&ly) {
@@ -592,6 +596,7 @@ impl SettingsWidget {
                     }
                     Hit::LauncherDet => self.pending_action = SettingsAction::ToggleLauncherDetails,
                     Hit::LauncherDesc => self.pending_action = SettingsAction::ToggleLauncherDesc,
+                    Hit::Snowfall => self.pending_action = SettingsAction::ToggleSnowfall,
                     Hit::IslandAutoHide => {
                         self.pending_action = SettingsAction::ToggleIslandAutoHide
                     }
@@ -742,6 +747,7 @@ impl SettingsWidget {
         self.color_theme_idx.hash(&mut h);
         self.launcher_details.hash(&mut h);
         self.launcher_descriptions.hash(&mut h);
+        self.snowfall.hash(&mut h);
         self.island_auto_hide.hash(&mut h);
         self.island_hover_expand.hash(&mut h);
         self.island_topbar.hash(&mut h);
@@ -1352,6 +1358,7 @@ impl SettingsWidget {
                             self.launcher_descriptions,
                             Hit::LauncherDesc,
                         ),
+                        ("Snowfall", self.snowfall, Hit::Snowfall),
                     ],
                 );
                 toggle_row(

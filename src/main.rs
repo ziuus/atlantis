@@ -914,6 +914,7 @@ impl ShellApp {
         };
         self.settings.launcher_details = self.launcher.show_details;
         self.settings.launcher_descriptions = self.launcher.show_descriptions;
+        self.settings.snowfall = self.ripple.snowfall_enabled;
         self.settings.island_auto_hide = self.island.auto_hide;
         self.settings.island_hover_expand = self.island.hover_to_expand;
         self.settings.island_topbar = self.island.bar_style == crate::appearance::BarStyle::Topbar;
@@ -1099,6 +1100,16 @@ impl ShellApp {
                     v["launcher_descriptions"] = serde_json::json!(d);
                 });
                 self.launcher.static_dirty = true;
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::ToggleSnowfall => {
+                let sf = !self.ripple.snowfall_enabled;
+                self.ripple.set_snowfall(sf);
+                self.settings.snowfall = sf;
+                self.persist_config_patch(|v| {
+                    v["snowfall"] = serde_json::json!(sf);
+                });
                 self.settings.overlay_dirty = true;
                 self.settings.needs_redraw = true;
             }
@@ -1441,6 +1452,7 @@ impl ShellApp {
                 }
                 if let Some(ps) = val.get("power_save").and_then(|v| v.as_bool()) {
                     self.island.power_save = ps;
+                    self.ripple.power_save = ps;
                     if let Some(r) = &mut self.island.renderer {
                         r.set_power_save(ps);
                     }
@@ -1590,6 +1602,9 @@ impl ShellApp {
                         self.tray.needs_input_region_update = true;
                         self.tray.needs_redraw = true;
                     }
+                }
+                if let Some(sf) = val.get("snowfall").and_then(|v| v.as_bool()) {
+                    self.ripple.set_snowfall(sf);
                 }
                 if let Some(sg_s) = val.get("sub_glass").and_then(|v| v.as_str()) {
                     let sg = crate::appearance::SubGlassMode::from_str(sg_s);
@@ -3351,6 +3366,8 @@ fn main() {
             app.power_menu.power_save = ps;
             app.dock.power_save = ps;
             app.launcher.power_save = ps;
+            app.ripple.power_save = ps;
+            app.ripple.needs_redraw = true;
             app.island.needs_redraw = true;
             app.clock.needs_redraw = true;
             app.todo.needs_redraw = true;
@@ -3635,7 +3652,7 @@ fn main() {
             app.center_hero.hidden_by_launcher = hide_hero;
             app.center_hero.needs_redraw = true;
         }
-        let ripple_active = app.ripple.update_physics();
+        let ripple_active = app.ripple.update_physics(dt);
 
         // Check wallpaper updates across all widgets
         if app.wallpaper_mgr.check_update() {
@@ -3822,6 +3839,8 @@ fn main() {
             && app.island.mode == island::IslandMode::CompactPill
         {
             50
+        } else if !other_motion && !island_active && app.ripple.is_snow_only() {
+            33
         } else if app.island.power_save {
             22
         } else {
