@@ -15,7 +15,7 @@ rm -rf "$DIST"
 mkdir -p "$STAGE/packs"
 
 cp "$BIN" "$STAGE/atlantis"
-cp "$ROOT/install.sh" "$ROOT/LICENSE" "$ROOT/README.md" "$STAGE/"
+cp "$ROOT/install.sh" "$ROOT/uninstall.sh" "$ROOT/LICENSE" "$ROOT/README.md" "$STAGE/"
 cp -r "$ROOT/packs/"* "$STAGE/packs/"
 
 (
