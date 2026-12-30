@@ -2465,6 +2465,25 @@ fn handle_cli_if_present() -> Option<i32> {
             }
             Some(0)
         }
+        "snowfall" | "snow" => {
+            let arg = args.get(1).map(|s| s.to_ascii_lowercase());
+            let mut result = false;
+            update_config_json(|obj| {
+                let current = obj
+                    .get("snowfall")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let next = match arg.as_deref() {
+                    Some("on" | "1" | "true") => true,
+                    Some("off" | "0" | "false") => false,
+                    _ => !current,
+                };
+                obj.insert("snowfall".into(), serde_json::json!(next));
+                result = next;
+            });
+            println!("snowfall: {}", if result { "on" } else { "off" });
+            Some(0)
+        }
         "widget" | "widgets" => Some(plugins::handle_widget_cli(&args[1..])),
         "pack" | "packs" => {
             let sub = args.get(1).map(|s| s.as_str()).unwrap_or("list");

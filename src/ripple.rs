@@ -147,12 +147,12 @@ impl RippleOverlay {
                 Snowflake {
                     x: u * w,
                     y: v * h,
-                    r: 2.2 + depth * 2.6,
-                    vy: 26.0 + depth * 32.0,
+                    r: 1.6 + depth * 2.0,
+                    vy: 24.0 + depth * 30.0,
                     sway_amp: 8.0 + depth * 12.0,
                     sway_freq: 0.7 + (i % 5) as f32 * 0.18,
                     phase: fi * 1.37,
-                    alpha: 0.34 + depth * 0.42,
+                    alpha: 0.28 + depth * 0.40,
                 }
             })
             .collect();

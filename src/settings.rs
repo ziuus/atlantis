@@ -500,14 +500,14 @@ impl SettingsWidget {
                             0 => Hit::Eco,
                             1 => Hit::Hover,
                             2 => Hit::AppBg,
-                            _ => Hit::Tray,
+                            _ => Hit::Snowfall,
                         });
                     }
                     if (316.0..=356.0).contains(&ly) {
                         return Some(match seg3() {
                             0 => Hit::LauncherDet,
                             1 => Hit::LauncherDesc,
-                            _ => Hit::Snowfall,
+                            _ => Hit::Tray,
                         });
                     }
                     if (372.0..=412.0).contains(&ly) {
@@ -1344,21 +1344,17 @@ impl SettingsWidget {
                         ("Eco", self.power_save, Hit::Eco),
                         ("Hover", self.hover_effects, Hit::Hover),
                         ("Solid BG", self.app_backdrop_solid, Hit::AppBg),
-                        ("Tray", self.tray_strip, Hit::Tray),
+                        ("Snowfall", self.snowfall, Hit::Snowfall),
                     ],
                 );
                 toggle_row(
                     buf,
                     336.0,
-                    "Launcher",
+                    "Shell UI",
                     &[
                         ("Details", self.launcher_details, Hit::LauncherDet),
-                        (
-                            "Descriptions",
-                            self.launcher_descriptions,
-                            Hit::LauncherDesc,
-                        ),
-                        ("Snowfall", self.snowfall, Hit::Snowfall),
+                        ("Desc", self.launcher_descriptions, Hit::LauncherDesc),
+                        ("Tray", self.tray_strip, Hit::Tray),
                     ],
                 );
                 toggle_row(
