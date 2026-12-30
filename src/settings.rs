@@ -52,6 +52,8 @@ pub enum SettingsAction {
     ToggleLauncherDesc,
     ToggleIslandAutoHide,
     ToggleIslandHover,
+    ToggleIslandTopbar,
+    ToggleIslandClock,
     SetClockMode(u8),
     SetFontScale(f32),
     OpenWallpaper,
@@ -90,6 +92,8 @@ enum Hit {
     LauncherDesc,
     IslandAutoHide,
     IslandHover,
+    IslandTopbar,
+    IslandClock,
     ClockMode(u8),
     FontMinus,
     FontPlus,
@@ -160,6 +164,8 @@ pub struct SettingsWidget {
     pub launcher_descriptions: bool,
     pub island_auto_hide: bool,
     pub island_hover_expand: bool,
+    pub island_topbar: bool,
+    pub island_show_clock: bool,
     pub hero_clock_enabled: bool,
     /// 0=Auto, 1=White, 2=Black, 3=LiquidGlass
     pub hero_clock_theme: u8,
@@ -256,6 +262,8 @@ impl SettingsWidget {
             launcher_descriptions: true,
             island_auto_hide: false,
             island_hover_expand: true,
+            island_topbar: false,
+            island_show_clock: false,
             hero_clock_enabled: true,
             hero_clock_theme: 0,
             dock_icon_style: DockIconStyle::Color,
@@ -499,10 +507,11 @@ impl SettingsWidget {
                         });
                     }
                     if (372.0..=412.0).contains(&ly) {
-                        return Some(if seg2() == 0 {
-                            Hit::IslandAutoHide
-                        } else {
-                            Hit::IslandHover
+                        return Some(match seg4() {
+                            0 => Hit::IslandAutoHide,
+                            1 => Hit::IslandHover,
+                            2 => Hit::IslandTopbar,
+                            _ => Hit::IslandClock,
                         });
                     }
                     if (428.0..=468.0).contains(&ly) {
@@ -587,6 +596,8 @@ impl SettingsWidget {
                         self.pending_action = SettingsAction::ToggleIslandAutoHide
                     }
                     Hit::IslandHover => self.pending_action = SettingsAction::ToggleIslandHover,
+                    Hit::IslandTopbar => self.pending_action = SettingsAction::ToggleIslandTopbar,
+                    Hit::IslandClock => self.pending_action = SettingsAction::ToggleIslandClock,
                     Hit::ClockMode(m) => self.pending_action = SettingsAction::SetClockMode(m),
                     Hit::PanelLayout(i) => {
                         let pl = if i == 0 {
@@ -733,6 +744,8 @@ impl SettingsWidget {
         self.launcher_descriptions.hash(&mut h);
         self.island_auto_hide.hash(&mut h);
         self.island_hover_expand.hash(&mut h);
+        self.island_topbar.hash(&mut h);
+        self.island_show_clock.hash(&mut h);
         self.hero_clock_enabled.hash(&mut h);
         self.hero_clock_theme.hash(&mut h);
         (self.dock_icon_style as u8).hash(&mut h);
@@ -1347,7 +1360,9 @@ impl SettingsWidget {
                     "Island",
                     &[
                         ("Auto-hide", self.island_auto_hide, Hit::IslandAutoHide),
-                        ("Hover Expand", self.island_hover_expand, Hit::IslandHover),
+                        ("Hover", self.island_hover_expand, Hit::IslandHover),
+                        ("Topbar", self.island_topbar, Hit::IslandTopbar),
+                        ("Clock", self.island_show_clock, Hit::IslandClock),
                     ],
                 );
                 seg_row(

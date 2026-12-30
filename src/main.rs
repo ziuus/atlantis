@@ -916,6 +916,8 @@ impl ShellApp {
         self.settings.launcher_descriptions = self.launcher.show_descriptions;
         self.settings.island_auto_hide = self.island.auto_hide;
         self.settings.island_hover_expand = self.island.hover_to_expand;
+        self.settings.island_topbar = self.island.bar_style == crate::appearance::BarStyle::Topbar;
+        self.settings.island_show_clock = self.island.show_clock;
         self.settings.hero_clock_enabled = self.center_hero.enabled;
         self.settings.hero_clock_theme = match self.center_hero.clock_theme {
             center_clock::ClockTheme::Auto => 0,
@@ -1123,6 +1125,45 @@ impl ShellApp {
                         v["island"] = serde_json::json!({});
                     }
                     v["island"]["hover_to_expand"] = serde_json::json!(he);
+                });
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::ToggleIslandTopbar => {
+                let next = if self.island.bar_style == crate::appearance::BarStyle::Topbar {
+                    crate::appearance::BarStyle::Pill
+                } else {
+                    crate::appearance::BarStyle::Topbar
+                };
+                self.island.set_bar_style(next);
+                self.settings.island_topbar = next == crate::appearance::BarStyle::Topbar;
+                self.persist_config_patch(|v| {
+                    if !v.get("island").is_some_and(|x| x.is_object()) {
+                        v["island"] = serde_json::json!({});
+                    }
+                    v["island"]["bar_style"] = serde_json::json!(next.as_str());
+                });
+                self.settings.overlay_dirty = true;
+                self.settings.needs_redraw = true;
+            }
+            SettingsAction::ToggleIslandClock => {
+                let sc = !self.island.show_clock;
+                self.island.show_clock = sc;
+                self.settings.island_show_clock = sc;
+                if self.island.mode == island::IslandMode::CompactPill
+                    && self.island.bar_style != crate::appearance::BarStyle::Topbar
+                {
+                    self.island.target_w = if sc { 286.0 } else { island::COMPACT_PILL_W };
+                    self.island.animating = true;
+                }
+                self.island.overlay_dirty = true;
+                self.island.needs_input_region_update = true;
+                self.island.needs_redraw = true;
+                self.persist_config_patch(|v| {
+                    if !v.get("island").is_some_and(|x| x.is_object()) {
+                        v["island"] = serde_json::json!({});
+                    }
+                    v["island"]["show_clock"] = serde_json::json!(sc);
                 });
                 self.settings.overlay_dirty = true;
                 self.settings.needs_redraw = true;
