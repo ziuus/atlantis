@@ -743,31 +743,11 @@ impl CenterHeroClock {
         } else {
             match self.clock_layout {
                 crate::appearance::ClockLayout::Stacked => {
-                    // Vertical two-line editorial tower: bold hour above minute, tracked date below
-                    let hr = format!("{:02}", hour_12);
-                    let min = format!("{:02}", now.minute());
-                    let _ = self.font.draw_lens_text(
-                        buf,
-                        [self.width, self.height],
-                        [cx, cy - 68.0],
-                        &hr,
-                        132.0,
-                    );
-                    let _ = self.font.draw_lens_text(
-                        buf,
-                        [self.width, self.height],
-                        [cx, cy + 54.0],
-                        &min,
-                        132.0,
-                    );
-                    let date_line = format!(
-                        "{}  {}",
-                        now.format("%a %b %-d").to_string().to_uppercase(),
-                        ampm
-                    );
+                    // Vertical two-line editorial tower: date above in clear sky, bold HH/MM below
+                    let date_line = format!("{}  {}", now.format("%a, %b %-d"), ampm);
                     let dw = self
                         .font
-                        .measure_text(&date_line, 18.0, FontWeight::SemiBold);
+                        .measure_text(&date_line, 22.0, FontWeight::SemiBold);
                     draw_glyph(
                         buf,
                         &self.font,
@@ -775,12 +755,28 @@ impl CenterHeroClock {
                         self.height,
                         &date_line,
                         cx - dw * 0.5,
-                        cy + 148.0,
-                        18.0,
+                        cy - 144.0,
+                        22.0,
                         col_date,
                         col_date_shadow,
                         col_date_halo,
                         FontWeight::SemiBold,
+                    );
+                    let hr = format!("{:02}", hour_12);
+                    let min = format!("{:02}", now.minute());
+                    let _ = self.font.draw_lens_text(
+                        buf,
+                        [self.width, self.height],
+                        [cx, cy - 58.0],
+                        &hr,
+                        124.0,
+                    );
+                    let _ = self.font.draw_lens_text(
+                        buf,
+                        [self.width, self.height],
+                        [cx, cy + 68.0],
+                        &min,
+                        124.0,
                     );
                 }
                 crate::appearance::ClockLayout::Editorial => {
