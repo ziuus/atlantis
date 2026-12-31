@@ -755,7 +755,7 @@ impl CenterHeroClock {
                         self.height,
                         &date_line,
                         cx - dw * 0.5,
-                        cy - 144.0,
+                        cy - 174.0,
                         22.0,
                         col_date,
                         col_date_shadow,
@@ -769,14 +769,14 @@ impl CenterHeroClock {
                         [self.width, self.height],
                         [cx, cy - 58.0],
                         &hr,
-                        124.0,
+                        112.0,
                     );
                     let _ = self.font.draw_lens_text(
                         buf,
                         [self.width, self.height],
-                        [cx, cy + 68.0],
+                        [cx, cy + 82.0],
                         &min,
-                        124.0,
+                        112.0,
                     );
                 }
                 crate::appearance::ClockLayout::Editorial => {
