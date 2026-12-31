@@ -6996,7 +6996,7 @@ impl IslandWidget {
                     if self.music.is_playing {
                         self.set_mode(IslandMode::MusicExpanded);
                     } else {
-                        self.set_mode(IslandMode::ControlCenter);
+                        self.set_mode(IslandMode::SystemOverview);
                     }
                 } else {
                     self.set_mode(IslandMode::CompactPill);
@@ -7041,7 +7041,7 @@ impl IslandWidget {
                     } else if self.music.is_playing {
                         self.set_mode(IslandMode::MusicExpanded);
                     } else {
-                        self.set_mode(IslandMode::ControlCenter);
+                        self.set_mode(IslandMode::SystemOverview);
                     }
                     return;
                 }
@@ -7069,7 +7069,7 @@ impl IslandWidget {
                 } else if self.music.is_playing {
                     self.set_mode(IslandMode::MusicExpanded);
                 } else {
-                    self.set_mode(IslandMode::ControlCenter);
+                    self.set_mode(IslandMode::SystemOverview);
                 }
             }
             IslandMode::MusicExpanded => {
