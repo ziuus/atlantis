@@ -2079,7 +2079,7 @@ impl IslandWidget {
         } else if self.music.is_playing {
             236.0
         } else if self.show_clock {
-            286.0
+            308.0
         } else {
             COMPACT_PILL_W
         }
@@ -4162,7 +4162,7 @@ impl IslandWidget {
                     let ws_id = Self::query_active_workspace().clamp(1, 5) as usize;
                     let total_dots = 5usize;
                     let step = 11.0f32;
-                    let start_x = island_cx - ((total_dots - 1) as f32 * step) * 0.5 - 6.0;
+                    let start_x = island_cx - ((total_dots - 1) as f32 * step) * 0.5 - 16.0;
                     let active_dot_col = if self.pure_bw {
                         col_ink
                     } else {
@@ -4210,15 +4210,39 @@ impl IslandWidget {
                     let bat_s = format!("{}%", self.sys_stats.bat_pct);
                     let bw = self.font.measure_text(&bat_s, 11.4, FontWeight::Medium);
                     let bell_x = pill_right - 19.0;
+                    let bat_x = bell_x - 14.0 - bw;
+                    let status_col = if self.sys_stats.vol_muted {
+                        [255, 95, 86, 235]
+                    } else if !self.sys_stats.wifi_enabled || !self.sys_stats.is_online {
+                        [255, 179, 64, 235]
+                    } else {
+                        [52, 199, 89, 215]
+                    };
+                    UIFont::draw_rounded_rect_fill(
+                        buf,
+                        self.width,
+                        self.height,
+                        bat_x - 11.0,
+                        island_cy,
+                        2.6,
+                        2.6,
+                        2.6,
+                        status_col,
+                    );
+                    let bat_col = if self.sys_stats.bat_charging {
+                        [52, 199, 89, 230]
+                    } else {
+                        [col_ink[0], col_ink[1], col_ink[2], 195]
+                    };
                     self.font.draw_text_centered_y(
                         buf,
                         self.width,
                         self.height,
                         &bat_s,
-                        bell_x - 14.0 - bw,
+                        bat_x,
                         island_cy,
                         11.4,
-                        [col_ink[0], col_ink[1], col_ink[2], 195],
+                        bat_col,
                         col_shadow,
                         FontWeight::Medium,
                     );
@@ -4229,13 +4253,15 @@ impl IslandWidget {
                         bell_x,
                         island_cy,
                         6.2,
-                        if self.notif_history.is_empty() {
+                        if self.dnd_enabled {
+                            [255, 179, 64, 220]
+                        } else if self.notif_history.is_empty() {
                             [col_ink[0], col_ink[1], col_ink[2], 185]
                         } else {
                             col_ink
                         },
                     );
-                    if !self.notif_history.is_empty() {
+                    if !self.notif_history.is_empty() && !self.dnd_enabled {
                         UIFont::draw_rounded_rect_fill(
                             buf,
                             self.width,
@@ -6623,6 +6649,10 @@ impl IslandWidget {
         self.sys_stats.cpu_temp_c.hash(&mut h);
         ((self.sys_stats.ram_used_gb * 10.0) as i32).hash(&mut h);
         self.sys_stats.bat_pct.hash(&mut h);
+        self.sys_stats.bat_charging.hash(&mut h);
+        self.sys_stats.vol_muted.hash(&mut h);
+        self.sys_stats.wifi_enabled.hash(&mut h);
+        self.sys_stats.is_online.hash(&mut h);
         self.sys_stats.bat_charging.hash(&mut h);
         self.sys_stats.vol_pct.hash(&mut h);
         self.sys_stats.vol_muted.hash(&mut h);
